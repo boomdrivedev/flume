@@ -216,7 +216,7 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
         ("StageStarted", "/setting_sources" | "/allowed_addressees") => Counts(first),
         ("StageStarted", "/allowed_addressees/*")
         | ("RoleWakeFailed", "/role")
-        | ("WaitStalled", "/answerer") => Refuses(200, role),
+        | ("WaitOverdue", "/answerer") => Refuses(200, role),
         // A caller, who only says who asked.
         (_, "/answered_by" | "/requested_by") => Fits(giver),
         // The merge queue.

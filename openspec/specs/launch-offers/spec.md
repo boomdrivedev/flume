@@ -127,6 +127,15 @@ flume host SHALL decide, take, decline and renew a `v9.LaunchOffered` as it does
 - **WHEN** the engine scenario `an_offer_withdrawn_or_tried_again_starts_nothing` brings an offer of version 9 that nobody renews until it expired, and then an offer whose work a later launch tries again, both live
 - **THEN** the first is neither taken nor launched, and of the two the later launch alone is
 
+### Requirement: An offer that names a computer is that computer's alone
+
+flume host SHALL neither take nor decline an offer of version 10 whose `host` names another computer, whatever it lacks for it, and SHALL decide one that names itself as any other.
+
+#### Scenario: Another computer's offer, and this one's
+
+- **WHEN** the engine scenario `an_offer_of_another_computer_is_left` brings two offers that name another computer, one of a repository the fake host has no clone of, and one that names this host
+- **THEN** the store holds a take of the last alone, and no decline
+
 ### Requirement: An event that does not read holds up no other launch
 
 An offer, a take or a decline in the store that its version's schema refuses SHALL change no launch, and every other launch SHALL be decided as it is without it. While it can be an offer of its launch at a newer lease, or another host's take of the launch's newest lease, flume host SHALL take and launch nothing of that launch.

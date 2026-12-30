@@ -1417,6 +1417,11 @@ impl Places {
             | Event::V9LaunchOffered(_)
             | Event::V10LaunchOffered(_)
             | Event::V10LaunchDeclined(_)
+            | Event::ElaborationCloseRequested(_)
+            | Event::MemberMessageAnswered(_)
+            | Event::MemberMessageSent(_)
+            | Event::V10MoveMade(_)
+            | Event::QuestionAskedBack(_)
             | Event::MergeCancelRequested(_)
             | Event::MergeRequested(_)
             | Event::MergeStatusChanged(_)
@@ -1474,13 +1479,11 @@ impl Places {
             | Event::WorkBecameReadyToSubmit(_)
             | Event::BaseMergeEnded(_)
             | Event::BaseMergeQueued(_)
-            | Event::TakeRequested(_)
             | Event::TransitionApplied(_)
             | Event::WaitStarted(_)
             | Event::WaitChanged(_)
             | Event::WaitEnded(_)
-            | Event::WaitLimitPassed(_)
-            | Event::WaitStalled(_)
+            | Event::WaitOverdue(_)
             | Event::WorkSentBack(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {

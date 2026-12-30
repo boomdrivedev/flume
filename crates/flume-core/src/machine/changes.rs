@@ -829,9 +829,6 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         // A take that flume found in the merge queue was asked by no act of
         // flume's, and its id names none.
         let act = asked.clone().unwrap_or_else(|| turn.new_id());
-        if turn.take.asked.is_none() || turn.take.asked != take.asked {
-            turn.take_asked(take.takes);
-        }
         turn.take_queued(
             &act,
             take.takes,
@@ -1196,7 +1193,7 @@ fn reported(turn: &mut Turn, next: &HeldState) {
             _ => continue,
         };
         let id = turn.wait(wait);
-        turn.wait_limit_passed(&id);
+        turn.wait_overdue(&id, None, None, None);
     }
 }
 
@@ -1491,7 +1488,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
                 (!read).then_some("the roles that the host's sources declare were not read");
             let asked = turn.waits.iter().find(|wait| wait.id == id);
             let question = asked.and_then(|wait| wait.question.clone());
-            turn.wait_stalled(&id, question, answerer, unread);
+            turn.wait_overdue(&id, question, answerer, unread);
         }
     }
 }

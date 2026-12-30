@@ -127,8 +127,8 @@ pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;
 pub use start_record::{
     read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
-    OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
-    STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
+    CORRELATION_VARIABLE, OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE,
+    RECORD_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use turned::TAKE_GONE;
 pub use typed::question_notes;
@@ -702,6 +702,7 @@ mod tests {
             params: None,
             claims_origin: None,
             launch_id: None,
+            elaboration: None,
             take_up: None,
             title: None,
             goals: None,

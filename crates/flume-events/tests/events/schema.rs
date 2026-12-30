@@ -322,8 +322,8 @@ fn version_five_holds_a_hosts_decline() {
 /// drive-store-schema's "The spoken versions and the maker of a move":
 /// flume writes each version whose folder the pinned copy holds, the
 /// version of a delivery's events and that of a decline among them, and
-/// the events that name their maker are `v1.MoveMade` and `v9.MoveSigned`,
-/// each by its field `by`, which its schema requires
+/// the events that name their maker are the two moves, the signed one and a
+/// member's message, each by its field `by`, which its schema requires
 /// (a-tool-builds-each-schema-only-from-its-pinned-set,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
 /// an-event-that-names-its-maker-is-pushed-by-its-maker).
@@ -336,7 +336,12 @@ fn the_store_as_the_cloud_speaks_it() {
     assert!(flume_events::VERSIONS.contains(&flume_events::DECLINES));
     assert_eq!(
         flume_events::MAKERS,
-        [("v1.MoveMade", "by"), ("v9.MoveSigned", "by")]
+        [
+            ("v1.MoveMade", "by"),
+            ("v9.MoveSigned", "by"),
+            ("v10.MoveMade", "by"),
+            ("v10.MemberMessageSent", "by")
+        ]
     );
     for (name, field) in flume_events::MAKERS {
         let (number, event) = name
@@ -357,7 +362,8 @@ fn the_store_as_the_cloud_speaks_it() {
 }
 
 /// drive-store-schema's "The makers held to the definition": the makers
-/// are the field `by` of `v1.MoveMade` and of `v9.MoveSigned`, and the check
+/// are the field `by` of each move, of `v9.MoveSigned` and of
+/// `v10.MemberMessageSent`, and the check
 /// of the makers' events as read answers nothing
 /// (an-event-that-names-its-maker-is-pushed-by-its-maker,
 /// a-reader-names-each-event-by-its-stores-generated-definition).
@@ -365,7 +371,12 @@ fn the_store_as_the_cloud_speaks_it() {
 fn the_makers_are_held_to_the_definition() {
     assert_eq!(
         flume_events::MAKERS,
-        [("v1.MoveMade", "by"), ("v9.MoveSigned", "by")]
+        [
+            ("v1.MoveMade", "by"),
+            ("v9.MoveSigned", "by"),
+            ("v10.MoveMade", "by"),
+            ("v10.MemberMessageSent", "by")
+        ]
     );
     let read: Vec<&str> = flume_events::MAKERS.iter().map(|(name, _)| *name).collect();
     assert_eq!(flume_events::unclassed(&read, &[]), Vec::<&str>::new());
@@ -419,8 +430,9 @@ fn the_schemas_versions_and_names_are_weirs() {
 
 /// The events of version 10, as the design of the change
 /// `flume-decides-each-change-of-a-place-in-one-function` lists them, the two
-/// of a place's amendments, and a launch's offer and its decline.
-const TEN: [&str; 74] = [
+/// of a place's amendments, a launch's offer and its decline, and those of an
+/// elaboration and of a member.
+const TEN: [&str; 77] = [
     "AccountChanged",
     "AgentDialogClosed",
     "AgentDialogOpened",
@@ -438,6 +450,7 @@ const TEN: [&str; 74] = [
     "CheckoutMoved",
     "ConversationCarryFailed",
     "DecisionAnswered",
+    "ElaborationCloseRequested",
     "ExternalCallFinished",
     "ExternalCallStarted",
     "FinishRequested",
@@ -446,9 +459,12 @@ const TEN: [&str; 74] = [
     "LandingRefused",
     "LaunchDeclined",
     "LaunchOffered",
+    "MemberMessageAnswered",
+    "MemberMessageSent",
     "MergeForecastChanged",
     "MoveApplied",
     "MoveClaimed",
+    "MoveMade",
     "PlaceCleanedUp",
     "PlaceEnded",
     "PlaceLaunched",
@@ -459,6 +475,7 @@ const TEN: [&str; 74] = [
     "PromptSent",
     "QuestionAnswered",
     "QuestionAsked",
+    "QuestionAskedBack",
     "RetryRequested",
     "RoleWakeFailed",
     "RoleWakeFailureEnded",
@@ -484,12 +501,10 @@ const TEN: [&str; 74] = [
     "SubmissionBlocked",
     "SubmissionEnded",
     "SubmissionQueued",
-    "TakeRequested",
     "TransitionApplied",
     "WaitChanged",
     "WaitEnded",
-    "WaitLimitPassed",
-    "WaitStalled",
+    "WaitOverdue",
     "WaitStarted",
     "WorkBecameReadyToSubmit",
     "WorkSentBack",
@@ -582,9 +597,18 @@ fn version_10_holds_the_designs_events() {
         assert_eq!(names(&files), listed, "{}", store.schema);
         for (name, file) in &files {
             assert_eq!(file["additionalProperties"], false, "{name} is not closed");
-            // An offer and its decline name a launch, and no place.
-            let of_a_launch = ["LaunchDeclined", "LaunchOffered"].contains(&name.as_str());
-            for field in shared.iter().filter(|_| !of_a_launch) {
+            // Of a launch or a member's message, and of no place. A member's
+            // move has no cause.
+            let of_no_place = [
+                "ElaborationCloseRequested",
+                "LaunchDeclined",
+                "LaunchOffered",
+                "MemberMessageAnswered",
+                "MemberMessageSent",
+                "MoveMade",
+            ]
+            .contains(&name.as_str());
+            for field in shared.iter().filter(|_| !of_no_place) {
                 assert!(
                     file["required"]
                         .as_array()

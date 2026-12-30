@@ -1447,6 +1447,7 @@ impl Engine {
                 params: params.clone(),
                 claims_origin,
                 launch_id: launch.id.clone(),
+                elaboration: launch.elaboration.clone(),
                 take_up: take_up.as_ref().map(|of| of.head.clone()),
                 title: launch.title.clone(),
                 goals,

@@ -74,6 +74,8 @@ impl Event {
             Event::PromptSent(event) => Some(&event.place_id),
             Event::V10QuestionAnswered(event) => Some(&event.place_id),
             Event::V10QuestionAsked(event) => Some(&event.place_id),
+            Event::QuestionAskedBack(event) => Some(&event.place_id),
+            Event::V10MoveMade(event) => Some(&event.place_id),
             Event::SetupStepFinished(event) => Some(&event.place_id),
             Event::RetryRequested(event) => Some(&event.place_id),
             Event::RoleWakeFailed(event) => Some(&event.place_id),
@@ -102,13 +104,11 @@ impl Event {
             Event::WorkBecameReadyToSubmit(event) => Some(&event.place_id),
             Event::BaseMergeEnded(event) => Some(&event.place_id),
             Event::BaseMergeQueued(event) => Some(&event.place_id),
-            Event::TakeRequested(event) => Some(&event.place_id),
             Event::TransitionApplied(event) => Some(&event.place_id),
             Event::WaitStarted(event) => Some(&event.place_id),
             Event::WaitChanged(event) => Some(&event.place_id),
             Event::WaitEnded(event) => Some(&event.place_id),
-            Event::WaitLimitPassed(event) => Some(&event.place_id),
-            Event::WaitStalled(event) => Some(&event.place_id),
+            Event::WaitOverdue(event) => Some(&event.place_id),
             Event::WorkSentBack(event) => Some(&event.place_id),
             Event::StageEnded(_)
             | Event::V2StageEnded(_)
@@ -130,6 +130,9 @@ impl Event {
             | Event::V9LaunchOffered(_)
             | Event::V10LaunchOffered(_)
             | Event::V10LaunchDeclined(_)
+            | Event::ElaborationCloseRequested(_)
+            | Event::MemberMessageAnswered(_)
+            | Event::MemberMessageSent(_)
             | Event::MergeCancelRequested(_)
             | Event::MergeRequested(_) => None,
         }

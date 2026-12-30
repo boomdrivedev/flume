@@ -126,7 +126,8 @@ word() {
   sed -n "s/^$1=//p" "$envfile" | tr -d "'"
 }
 # The words of flume's own that the agent's command gives its environment
-# ($given): each FLUME_* word of the file that the printed line reads whole.
+# ($given): each FLUME_* word, and BOOM_CORRELATION, of the file that the
+# printed line reads whole.
 # FLUME_RECORD among them names the start's record, by which alone a hook
 # finds the place's folder, and which lists the others, so an agent without
 # one of them is not its start's. FLUME_BRANCH is there only where the
@@ -137,7 +138,7 @@ given() {
   given=()
   while IFS= read -r name; do
     given+=("$name=$(word "$name")")
-  done < <(sed -n 's/^\(FLUME_[A-Z_]*\)=.*/\1/p' "$envfile")
+  done < <(sed -n 's/^\(FLUME_[A-Z_]*\)=.*/\1/p; s/^\(BOOM_CORRELATION\)=.*/\1/p' "$envfile")
 }
 # The start's lease, held as the printed line holds it while its agent
 # runs: `flume ack leased` in the start's environment (the words given),

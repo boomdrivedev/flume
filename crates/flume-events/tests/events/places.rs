@@ -1306,6 +1306,50 @@ fn a_signed_move_changes_no_place() {
     assert_eq!(places, before);
 }
 
+/// drive-store-schema's "A member's events beside a place": the guard passes
+/// each event of version 10 that flume does nothing of yet, and none changes a
+/// place.
+#[test]
+fn a_members_events_of_version_10_change_no_place() {
+    let mut places = Places::of([
+        &launched("fix/store-drives", "2026-11-30T09:15:00Z"),
+        &asked(
+            "stage/code/1/ended-short",
+            QUESTION,
+            "2026-11-30T09:20:00Z",
+            Some("Which base?"),
+            &["answer"],
+        ),
+    ]);
+    let before = places.clone();
+    for (name, of_a_place) in [
+        ("ElaborationCloseRequested", false),
+        ("MemberMessageAnswered", false),
+        ("MemberMessageSent", false),
+        ("MoveMade", true),
+        ("QuestionAskedBack", true),
+    ] {
+        let mut given = examples(10, name);
+        assert!(!given.is_empty(), "no example of {name}");
+        for event in &mut given {
+            if of_a_place {
+                let mut args = event.args();
+                args["place_id"] = json!(PLACE);
+                args["question_id"] = json!(QUESTION);
+                *event = Event::read(&format!("v10.{name}"), args).unwrap();
+            }
+            assert_eq!(event.place(), of_a_place.then_some(PLACE), "{name}");
+            assert_eq!(
+                Places::admit(std::slice::from_ref(event), &before.places()),
+                Ok(vec![event.clone()]),
+                "{name}"
+            );
+            places.apply(event);
+            assert_eq!(places, before, "{name}");
+        }
+    }
+}
+
 const CONTROL: &str = "ctl-0001";
 const SECOND_CONTROL: &str = "ctl-0002";
 

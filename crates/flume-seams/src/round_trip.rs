@@ -309,6 +309,7 @@ pub(crate) fn held() -> HeldState {
             params: None,
             claims_origin: None,
             launch_id: None,
+            elaboration: None,
             take_up: None,
             title: None,
             goals: None,
@@ -877,6 +878,7 @@ fn a_launch() {
         intent_brief: Some("The surfaces are quick".into()),
         rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         priority_from: PriorityFrom::Launch,
+        elaboration: None,
         id: Some("unit-7f3a".into()),
     });
     // A launch that names no drive writes none, and reads back with none
@@ -907,8 +909,10 @@ fn a_launchs_id_and_its_take_up_round_trip() {
     let mut place = held().place;
     let json = serde_json::to_value(&place).expect("a place as JSON");
     assert!(json.get("launch_id").is_none(), "{json}");
+    assert!(json.get("elaboration").is_none(), "{json}");
     assert!(json.get("take_up").is_none(), "{json}");
     place.launch_id = Some("unit-7f3a".into());
+    place.elaboration = Some("5e0c3b1f9a2d47c8b6e1d0a4f7c92b35".into());
     place.take_up = Some(head.clone());
     round_trips(place);
     round_trips(EndOf::Over {

@@ -71,8 +71,7 @@ pub struct OpenWait {
     pub since: Seconds,
     /// What it waits for, in its own words.
     pub words: Option<String>,
-    pub stalled: bool,
-    pub limit_passed: bool,
+    pub overdue: bool,
     /// Whether it is the place's wait on a move of its caller: on a person,
     /// on the role that its question names, or after a stop. A wait on an
     /// agent's own look names its run.
@@ -616,6 +615,7 @@ impl PlaceState {
                 params: settings.params,
                 claims_origin: of.claims_origin.0.clone(),
                 launch_id: of.launch_id.0.clone(),
+                elaboration: of.elaboration.clone(),
                 take_up: settings.take_up,
                 title: settings.title,
                 goals: settings.goals,
@@ -1037,18 +1037,7 @@ impl PlaceState {
             WaitStarted(of) => self.wait_began(of, files),
             WaitChanged(of) => self.wait_changed(of, files),
             WaitEnded(of) => self.wait_ended(of),
-            WaitLimitPassed(of) => {
-                let wait = self.waits.iter_mut().find(|wait| wait.id == *of.wait_id);
-                let reports = wait.and_then(|wait| {
-                    wait.limit_passed = true;
-                    wait.reports.clone()
-                });
-                if let Some(of_wait) = reports {
-                    self.report(of_wait, at(&of.at));
-                }
-                at(&of.at)
-            }
-            WaitStalled(of) => self.wait_stalled(of, files),
+            WaitOverdue(of) => self.wait_overdue(of, files),
             StageStartRefused(of) => {
                 let words = text(files, &of.reason);
                 if let Some(index) = self.stage_at(&of.stage) {
@@ -1357,13 +1346,12 @@ impl PlaceState {
                 at(&of.at)
             }
             SubmissionEnded(of) => self.submission_ended(of, files),
-            TakeRequested(of) => {
-                let take = &mut self.held.take;
-                take.asked = Some(at(&of.at));
-                at(&of.at)
-            }
             BaseMergeQueued(of) => {
                 let take = &mut self.held.take;
+                // Its number can come later, in an event of its own.
+                if count(*of.base_merge_number) > take.takes {
+                    take.asked = Some(at(&of.at));
+                }
                 take.takes = count(*of.base_merge_number);
                 take.id = of.merge_queue_number.0.clone();
                 take.request = of.queue_request_id.0.clone();
@@ -1629,7 +1617,7 @@ impl PlaceState {
             self.held.waiting = None;
             return;
         };
-        let (since, stalled, words) = (wait.since, wait.stalled, wait.words.clone());
+        let (since, stalled, words) = (wait.since, wait.overdue, wait.words.clone());
         let earlier = || {
             crate::machine::asks::runs::at_its_end(&self.held)
                 .then(|| crate::status::waits_for_done(Some(since)))
@@ -2071,8 +2059,7 @@ impl PlaceState {
             }),
             since,
             words: words.clone(),
-            stalled: false,
-            limit_passed: false,
+            overdue: false,
             contests: of.merge_problem.is_some(),
             fix_waits: on == "places_on_branch",
             blocked: self.held.submission.waiting.is_some(),
@@ -2174,7 +2161,7 @@ impl PlaceState {
             }
             "merge_queue" => {
                 if let Some(contested) = &mut self.held.contested {
-                    contested.with = contesters(&of.queue_entries);
+                    contested.with = contesters(&of.conflicting_submissions);
                     if let Some(words) = words {
                         contested.words = words;
                     }
@@ -2223,13 +2210,21 @@ impl PlaceState {
         at(&of.at)
     }
 
-    fn wait_stalled(&mut self, of: &v10::WaitStalled, files: Files) -> Seconds {
+    /// A wait on the place's caller is a stall of the place, and any other
+    /// reports what it says of itself.
+    fn wait_overdue(&mut self, of: &v10::WaitOverdue, files: Files) -> Seconds {
         let stalled_at = at(&of.at);
         let Some(wait) = self.waits.iter_mut().find(|wait| wait.id == *of.wait_id) else {
             return stalled_at;
         };
-        wait.stalled = true;
+        wait.overdue = true;
         let since = wait.since;
+        if !wait.caller {
+            if let Some(reports) = wait.reports.clone() {
+                self.report(reports, stalled_at);
+            }
+            return stalled_at;
+        }
         self.read_waiting();
         let Some(waiting) = &self.held.waiting else {
             return stalled_at;

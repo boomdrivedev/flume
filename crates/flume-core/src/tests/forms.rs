@@ -71,7 +71,7 @@ fn a_rounds_claims_of_long_names_read_back() {
     });
     let changed = changed.expect("the wait's change");
     assert_eq!(changed.unanswered_claim_count.0, Some(602));
-    assert!(changed.queue_entries.is_empty(), "{changed:?}");
+    assert!(changed.conflicting_submissions.is_empty(), "{changed:?}");
 }
 
 /// A wait on a person's round says the entry of Boom's log that it began at,
@@ -1021,7 +1021,7 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
         let none = (on == "restart_after_stop").then_some("the change changes nothing");
         assert_eq!(late.err().as_deref(), none, "{on}");
         let events = world.drive.events();
-        let stalled = |event: &Event| matches!(event, Event::WaitStalled(_));
+        let stalled = |event: &Event| matches!(event, Event::WaitOverdue(_));
         assert_eq!(
             events.iter().any(stalled),
             on != "restart_after_stop",

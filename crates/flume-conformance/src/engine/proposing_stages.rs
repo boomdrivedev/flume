@@ -2267,7 +2267,7 @@ fn a_place_stalled_for_its_done_is_over_at_the_first_look(_: &()) -> Outcome {
         events.iter().filter(|event| event.name() == name).count()
     };
     ensure_eq!(
-        ["v10.StageEnded", "v10.WaitStalled", "v10.PlaceEnded"].map(count),
+        ["v10.StageEnded", "v10.WaitOverdue", "v10.PlaceEnded"].map(count),
         [1, 1, 1],
         "the ends of draft, the stalls and the ends of the place"
     );

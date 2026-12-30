@@ -97,6 +97,14 @@ pub const NEVER: &[Never] = &[
     never("WaitEnded", "/prerequisite_end", &[]),
     // turn.rs, `launch_event`: the launch says these one way.
     never("PlaceLaunched", "/planned_work", &[]),
+    // turn.rs, `finish_asked`: a finish is no close of an elaboration yet.
+    never("FinishRequested", "/close", &["given"]),
+    never("FinishRequested", "/close/boom_entry", &[]),
+    never("FinishRequested", "/close/runs_later_stages", &[]),
+    // A member's events, which the cloud writes and flume keeps, and the one
+    // that nobody writes yet.
+    never("MoveMade", "", &[]),
+    never("QuestionAskedBack", "", &[]),
     never("PlaceLaunched", "/promotion_policy", &["manual"]),
     // turn.rs, `account_changed`: a move is a stage's.
     never("AccountChanged", "/changed_for", &["launch"]),
@@ -197,12 +205,11 @@ pub const NEVER: &[Never] = &[
     never("StageStarted", "/program_settings_status", &["refused"]),
     never("WaitStarted", "/waiting_on", &["prerequisite"]),
     // changes.rs, `rounds`: a wait on a round alone changes, by its claims.
-    never("WaitChanged", "/queue_entries", &["largest"]),
-    never("WaitChanged", "/queue_entries/*", &[]),
+    never("WaitChanged", "/conflicting_submissions", &["largest"]),
+    never("WaitChanged", "/conflicting_submissions/*", &[]),
     never("WaitChanged", "/unanswered_claim_count", &["empty"]),
-    // changes.rs, `waits`: a stall names the answerer and no more.
-    never("WaitStalled", "/question_id", &["empty"]),
-    never("WaitStalled", "/answerer_unknown_reason", &["largest"]),
+    // changes.rs, `waits`: a stall gives one reason why nobody is known.
+    never("WaitOverdue", "/answerer_unknown_reason", &["largest"]),
     // amendments.rs, `past_its_form`: an amendment names a claim at least.
     never("AmendmentKept", "/amendment/claims", &["empty"]),
     // changes.rs: each problem has its words.
@@ -1090,6 +1097,10 @@ fn launches(t: &mut Table) {
     t.launch("/launch_id", Empty, FRESH, |h| h.place.launch_id = None);
     t.launch("/launch_id", Given, FRESH, |h| {
         h.place.launch_id = some("lch-1")
+    });
+    t.launch("/elaboration", Empty, FRESH, |h| h.place.elaboration = None);
+    t.launch("/elaboration", Given, FRESH, |h| {
+        h.place.elaboration = some("5e0c3b1f9a2d47c8b6e1d0a4f7c92b35")
     });
     t.launch("/intent", Empty, FRESH, |_| {});
     let intended = |h: &mut HeldState| {
@@ -2354,7 +2365,7 @@ fn waits(t: &mut Table) {
     t.turn("/unanswered_claim_count", Given, ROUND, move |h| {
         round(h).waiting = claims(2)
     });
-    t.turn("/queue_entries", Empty, ROUND, |h| {
+    t.turn("/conflicting_submissions", Empty, ROUND, |h| {
         round(h).unread = some("no")
     });
     t.turn("/unanswered_claims", Empty, ROUND, |h| {
@@ -2373,9 +2384,9 @@ fn waits(t: &mut Table) {
     t.turn("/review_end_boom_entry", Given, ROUND, |h| {
         round(h).taken = Some(9)
     });
-    t.event = "WaitLimitPassed";
+    t.event = "WaitOverdue";
     t.turn("", Written, BEGUN, move |h| unread(h, names(1)));
-    t.event = "WaitStalled";
+    t.turn("/question_id", Empty, BEGUN, move |h| unread(h, names(1)));
     let stalled = |h: &mut HeldState, answerer: Option<String>, answerer_read: bool| {
         let waiting = h.waiting.as_mut().expect("the place waits");
         waiting.stalled = true;
@@ -3512,6 +3523,7 @@ fn asks(t: &mut Table) {
     t.turn("/requested_by", Empty, BEGUN, move |h| {
         finish(h, None, None)
     });
+    t.turn("/close", Empty, BEGUN, move |h| finish(h, None, None));
     t.text("/requested_by", BEGUN, move |h, s| finish(h, None, Some(s)));
 
     t.event = "MoveClaimed";
@@ -3660,8 +3672,6 @@ fn merges(t: &mut Table) {
         move |h, s| conflicts(h, entry("e".into(), s)),
     );
 
-    t.event = "TakeRequested";
-    t.turn("", Written, FRESH, takes);
     t.event = "BaseMergeQueued";
     let taken = |h: &mut HeldState, set: &dyn Fn(&mut TakeHeld)| {
         takes(h);

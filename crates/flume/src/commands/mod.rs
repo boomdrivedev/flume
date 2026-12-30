@@ -2538,6 +2538,7 @@ fn launch_at(
         intent_brief,
         rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
+        elaboration: None,
         id: args.id.clone(),
     })
 }

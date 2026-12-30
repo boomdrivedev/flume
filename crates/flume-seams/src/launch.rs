@@ -111,4 +111,9 @@ pub struct Launch {
     /// or reads it (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(skip)]
     pub priority_from: PriorityFrom,
+    /// The id of the elaboration that the launch runs, which only an offer
+    /// gives, and no caller writes or reads
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+    #[serde(skip)]
+    pub elaboration: Option<String>,
 }

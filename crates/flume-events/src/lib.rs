@@ -84,6 +84,8 @@ pub const MERGES: u32 = 9;
 pub const MAKERS: &[(&str, &str)] = &[
     (name_of::<v1::MoveMade>(), "by"),
     (name_of::<v9::MoveSigned>(), "by"),
+    (name_of::<v10::MoveMade>(), "by"),
+    (name_of::<v10::MemberMessageSent>(), "by"),
 ];
 
 /// The name `v<N>.<Name>` of the event of type `T`, as weir's generator

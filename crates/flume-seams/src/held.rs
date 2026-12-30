@@ -2150,6 +2150,12 @@ pub struct PlaceRecord {
     /// caller gave none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launch_id: Option<String>,
+    /// The id of the elaboration that the place runs, as its offer named it.
+    /// None for a place that no elaboration started, whose own id then is
+    /// the correlation id of what its agents propose
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<String>,
     /// The head of the branch that the launch takes up, so a making that
     /// was cut off goes on from that commit. None for a launch that cuts
     /// its branch from its base.

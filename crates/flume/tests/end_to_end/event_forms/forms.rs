@@ -87,9 +87,17 @@ const OF_ONE_LENGTH: [&str; 18] = [
 /// and `local!`).
 const OF_EVERY_EVENT: [&str; 5] = ["at", "cause", "lease", "place", "place_id"];
 
-/// The events of a launch, which are of no place: the cloud writes an offer,
-/// and a decline is of an offer that made none (flume-core's offers).
-const OF_A_LAUNCH: [&str; 2] = ["LaunchDeclined", "LaunchOffered"];
+/// The events of a launch or of a member's message, which are of no place: the
+/// cloud writes an offer, a request to close and a message, a decline is of an
+/// offer that made none (flume-core's offers), and flume answers no message
+/// yet.
+const OF_A_LAUNCH: [&str; 5] = [
+    "ElaborationCloseRequested",
+    "LaunchDeclined",
+    "LaunchOffered",
+    "MemberMessageAnswered",
+    "MemberMessageSent",
+];
 
 #[derive(Default)]
 struct Field {

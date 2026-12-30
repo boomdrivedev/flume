@@ -26,7 +26,9 @@ use crate::prompt::{
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
-use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
+use crate::start_record::{
+    record_path, start_record, CORRELATION_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
+};
 use crate::{repository_id, Engine};
 use flume_seams::limits::List;
 use flume_seams::*;
@@ -907,6 +909,9 @@ impl Engine {
         };
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
+            if let Some(correlation) = correlation_of(&read.state) {
+                env.insert(CORRELATION_VARIABLE.to_string(), correlation);
+            }
             Ok((resolution, terminal, opens_in))
         });
         // The terminal the start records is asked whether it starts the
@@ -2123,6 +2128,15 @@ impl Engine {
         self.record_of(id, Some(identity));
         written.map(drop)
     }
+}
+
+/// The correlation id of what the agents of the place `held` propose: the
+/// elaboration that it runs, else the place's own id in flume's store. None
+/// for a place that names no trace, which the store does not hold
+/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+fn correlation_of(held: &HeldState) -> Option<String> {
+    let place = || crate::drive::store_id(held.trace.as_ref());
+    held.place.elaboration.clone().or_else(place)
 }
 
 /// The variables of a command's run that its start's record takes as

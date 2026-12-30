@@ -196,7 +196,8 @@ fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 /// `pairs` with the address of the place `id`, as status gives it, in
-/// `FLUME_RECIPIENT`: what every agent of the place is given beside its
+/// `FLUME_RECIPIENT`, and its own id, as no elaboration started it, in
+/// `BOOM_CORRELATION`: what every agent of the place is given beside its
 /// program's own.
 pub(super) fn env_in(
     world: &World,
@@ -205,7 +206,9 @@ pub(super) fn env_in(
 ) -> Result<BTreeMap<String, String>, String> {
     let address = world.address(id)?;
     let recipient = (flume_core::RECIPIENT_VARIABLE, address.as_str());
-    Ok(env_of(&[pairs, &[recipient]].concat()))
+    let own = world.status(id)?.store_id.ok_or("no store_id")?;
+    let correlation = (flume_core::CORRELATION_VARIABLE, own.as_str());
+    Ok(env_of(&[pairs, &[recipient, correlation]].concat()))
 }
 
 /// A fix named `name` naming the drive `drive`, launched and settled once.

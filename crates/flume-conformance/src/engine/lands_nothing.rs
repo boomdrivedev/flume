@@ -358,7 +358,7 @@ fn waited_and_ended(world: &World) -> Vec<&'static str> {
     const NAMES: [&str; 5] = [
         "v10.StageEnded",
         "v10.WaitStarted",
-        "v10.WaitStalled",
+        "v10.WaitOverdue",
         "v10.WaitEnded",
         "v10.PlaceEnded",
     ];
@@ -448,7 +448,7 @@ fn a_place_that_waited_before(_: &()) -> Outcome {
             if stalled {
                 world.host.advance(STALL_AFTER);
                 world.settle(&id);
-                told.push("v10.WaitStalled");
+                told.push("v10.WaitOverdue");
             }
             kept_by_an_earlier_flume(&world)?;
             ensure_eq!(

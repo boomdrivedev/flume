@@ -54,7 +54,7 @@ pub struct SavedFacts {
 /// reads (a-launch-carries-parameters-that-flume-never-reads). Versions 9
 /// and 10 alone give the planned work and the saved commit, and have no hold,
 /// and version 10 alone gives the elaboration that the launch runs, by its id
-/// in Rollway's store.
+/// in Rollway's store, and the one computer that may take it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfferedFacts {
     pub lease: i64,
@@ -75,6 +75,10 @@ pub struct OfferedFacts {
     pub saved: Option<SavedFacts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elaboration: Option<String>,
+    /// The one computer that may take the launch, by its id. None where any
+    /// computer that can may take it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
 
 impl From<&v1::LaunchOffered> for OfferedFacts {
@@ -95,6 +99,7 @@ impl From<&v1::LaunchOffered> for OfferedFacts {
             planned_work: None,
             saved: None,
             elaboration: None,
+            host: None,
         }
     }
 }
@@ -117,6 +122,7 @@ impl From<&v7::LaunchOffered> for OfferedFacts {
             planned_work: None,
             saved: None,
             elaboration: None,
+            host: None,
         }
     }
 }
@@ -146,6 +152,7 @@ impl From<&v9::LaunchOffered> for OfferedFacts {
                 lease: saved.lease,
             }),
             elaboration: None,
+            host: None,
         }
     }
 }
@@ -175,6 +182,7 @@ impl From<&v10::LaunchOffered> for OfferedFacts {
                 lease: saved.lease,
             }),
             elaboration: offered.elaboration.clone(),
+            host: offered.host.clone(),
         }
     }
 }

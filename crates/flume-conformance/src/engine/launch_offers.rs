@@ -92,6 +92,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_first_settled_take_launches_its_place,
         },
         Scenario {
+            name: "launch offers: an_agent_is_given_its_elaboration: the agent of a place whose offer names an elaboration is given that id as BOOM_CORRELATION, and that of a place whose offer names none is given the place's own id, and each PlaceLaunched names what its offer named",
+            cites: &["102"],
+            run: an_agent_is_given_its_elaboration,
+        },
+        Scenario {
+            name: "launch offers: an_offer_of_another_computer_is_left: an offer that names another computer is neither taken nor declined, also where this host has no clone for it, and one that names this host is taken",
+            cites: &["102"],
+            run: an_offer_of_another_computer_is_left,
+        },
+        Scenario {
             name: "launch offers: the_first_of_two_settled_takes_launches_its_place: the host's take, settled before another host's take of the same lease, launches one place under the host's take's id",
             cites: &["2", "102"],
             run: the_first_of_two_settled_takes_launches_its_place,
@@ -1190,6 +1200,65 @@ fn a_place_from_an_offer_names_no_recipient(_: &()) -> Outcome {
         None,
         "where its recipients came from"
     );
+    Ok(())
+}
+
+/// launch-offers' "Another computer's offer, and this one's".
+fn an_offer_of_another_computer_is_left(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let named = |launch: &str, host: &str, repository: &str| {
+        world.bring_offer(&offer(&world, launch, |offer| {
+            offer.elaboration = Some(Some(ELABORATION.into()));
+            offer.host = Some(host.into());
+            offer.repository = repository.into();
+            offer.name = launch.into();
+        }));
+    };
+    named("launch-theirs", OTHER_HOST, "acme/atlas");
+    named("launch-gone", OTHER_HOST, "acme/gone");
+    named("launch-ours", HOST_ID, "acme/atlas");
+    let decided = world.decide_offers()?;
+    ensure!(decided.left.is_empty(), "left: {:?}", decided.left);
+    ensure_eq!(world.declines(), vec![], "the declines");
+    let takes: Vec<String> = world.takes().into_iter().map(|take| take.0).collect();
+    ensure_eq!(takes, vec!["launch-ours".to_string()], "the takes");
+    Ok(())
+}
+
+/// The elaboration that an offer names.
+const ELABORATION: &str = "5e0c3b1f9a2d47c8b6e1d0a4f7c92b35";
+
+/// start-integrity's "An elaboration's agent, and another's".
+fn an_agent_is_given_its_elaboration(_: &()) -> Outcome {
+    for elaboration in [Some(ELABORATION), None] {
+        let world = World::new();
+        world.keep_clone();
+        world.bring_offer(&offer(&world, "launch-a", |offer| {
+            offer.elaboration = Some(elaboration.map(str::to_string));
+        }));
+        world.decide_offers()?;
+        world.decide_offers()?;
+        let id = World::id("fix", "store-drives");
+        world.settle(&id);
+        let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+        let identity = World::identity("fix", "store-drives", "code", 1);
+        let (command, _) = world.terminal.opened(&identity).ok_or("no agent opened")?;
+        ensure_eq!(
+            command.env.get(flume_core::CORRELATION_VARIABLE).cloned(),
+            Some(elaboration.map_or(own, str::to_string)),
+            "the agent's BOOM_CORRELATION"
+        );
+        let named: Vec<Option<String>> = launches(&world)
+            .iter()
+            .map(|event| event.args()["elaboration"].as_str().map(str::to_string))
+            .collect();
+        ensure_eq!(
+            named,
+            vec![elaboration.map(str::to_string)],
+            "the elaboration that PlaceLaunched names"
+        );
+    }
     Ok(())
 }
 

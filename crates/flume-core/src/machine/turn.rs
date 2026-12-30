@@ -446,6 +446,8 @@ fn launch_event(
         },
         uses_merge_queue: place.kind.lands.into(),
         launch_id: place.launch_id.clone().into(),
+        elaboration: place.elaboration.clone(),
+        closes_itself: false.into(),
         lease: lease
             .map(|lease| v10::LeaseOrNoneInner {
                 launch_id: lease.launch.clone().into(),
@@ -1388,7 +1390,7 @@ impl<'a> Turn<'a> {
                 reason: words,
                 unanswered_claim_count: claims.map(|claims| whole(claims.len())),
                 unanswered_claims: first.cloned().collect::<Vec<_>>(),
-                queue_entries: Vec::<v10::Entry>::new(),
+                conflicting_submissions: Vec::<v10::Entry>::new(),
             }
         );
     }
@@ -1413,16 +1415,9 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn wait_limit_passed(&mut self, wait: &str) {
-        drive!(
-            self,
-            WaitLimitPassed {
-                wait_id: wait.to_string()
-            }
-        );
-    }
-
-    pub fn wait_stalled(
+    /// The wait `wait` went past its time. `question`, `answerer` and
+    /// `unread` say more of a wait on the place's caller alone.
+    pub fn wait_overdue(
         &mut self,
         wait: &str,
         question: Option<String>,
@@ -1432,7 +1427,7 @@ impl<'a> Turn<'a> {
         let words = self.text_or(unread);
         drive!(
             self,
-            WaitStalled {
+            WaitOverdue {
                 wait_id: wait.to_string(),
                 question_id: question,
                 answerer: answerer,
@@ -2114,7 +2109,7 @@ impl<'a> Turn<'a> {
             StopRequested {
                 run_id: run_id,
                 requested_by: by,
-                forced: forced
+                forced: forced,
             }
         );
     }
@@ -2134,7 +2129,8 @@ impl<'a> Turn<'a> {
                 run_id: run_id,
                 instructions: words,
                 requested_by: by,
-                forced: forced
+                forced: forced,
+                close: None,
             }
         );
     }
@@ -2222,15 +2218,6 @@ impl<'a> Turn<'a> {
                 conflicting_submissions: Vec::<v10::Entry>::new(),
                 worktree_removed: false,
                 branch_removed: false,
-            }
-        );
-    }
-
-    pub fn take_asked(&mut self, take: u32) {
-        drive!(
-            self,
-            TakeRequested {
-                base_merge_number: i64::from(take)
             }
         );
     }

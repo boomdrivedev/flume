@@ -285,6 +285,12 @@ impl Engine {
             if !live {
                 continue;
             }
+            // An offer that names another computer is that one's alone: this
+            // one neither takes nor declines it.
+            let named = offer.offer.host.as_deref();
+            if named.is_some_and(|named| named != host) {
+                continue;
+            }
             let resolved = match self.offer_resolves(of, offer, again) {
                 // A decline leaves the offer open and its work waiting for a
                 // computer for good, so the take ends it as refused.
@@ -916,6 +922,7 @@ impl Engine {
             params: offered.parameters.clone(),
             drive: Some(of.to_string()),
             id: Some(offer.launch.clone()),
+            elaboration: offered.elaboration.clone(),
             ..Launch::default()
         })
     }

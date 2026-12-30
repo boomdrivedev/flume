@@ -222,7 +222,7 @@ Each integer of each version SHALL give `maximum` 9007199254740991, the greatest
 #### Scenario: The spoken versions and the maker of a move
 
 - **WHEN** the test `the_store_as_the_cloud_speaks_it` reads the versions, the makers, the version of a delivery's events and the version of a decline that flume-events gives
-- **THEN** the versions are those of the folders of the pinned copy's `stores/flume/`, the version of a delivery's events is 4 and that of a decline 5, each among them, and the makers are the field `by` of `v1.MoveMade` and of `v9.MoveSigned`, which each one's schema requires
+- **THEN** the versions are those of the folders of the pinned copy's `stores/flume/`, the version of a delivery's events is 4 and that of a decline 10, each among them, and the makers are the field `by` of `v1.MoveMade`, `v9.MoveSigned`, `v10.MoveMade` and `v10.MemberMessageSent`, which each one's schema requires
 
 ### Requirement: An event made from a place's facts is made whole and checked at its commit
 
@@ -366,7 +366,7 @@ Version 5 SHALL hold `LaunchDeclined`, naming `boomdrive.host.report`, and a `sh
 #### Scenario: The makers held to the definition
 
 - **WHEN** the test `the_makers_are_held_to_the_definition` checks the names of the makers' events as read
-- **THEN** the makers are the field `by` of `v1.MoveMade` and of `v9.MoveSigned`, and the check names nothing
+- **THEN** the makers are the field `by` of `v1.MoveMade`, `v9.MoveSigned`, `v10.MoveMade` and `v10.MemberMessageSent`, and the check names nothing
 
 ### Requirement: A place's launch is made in version 3 and a run's start in version 8
 
@@ -402,11 +402,20 @@ flume SHALL know `v9.MoveSigned`, a member's signed claim of a move, and SHALL d
 
 ### Requirement: Version 10 holds every event of a place
 
-Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store, and `LaunchOffered` and `LaunchDeclined`, which name a launch and no place. Each of a place SHALL be a closed object that holds `place_id`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
+Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store, a member's `MoveMade`, and the events of a launch or of a member's message, which name no place. Each other SHALL be a closed object that holds `place_id`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
 
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
-- **THEN** they are the 74 names of its list, and each but `LaunchOffered` and `LaunchDeclined` holds the four shared fields
+- **THEN** they are the 77 names of its list, and each but `LaunchOffered`, `LaunchDeclined`, `ElaborationCloseRequested`, `MemberMessageSent`, `MemberMessageAnswered` and `MoveMade` holds the four shared fields
+
+### Requirement: What flume does nothing of yet
+
+flume SHALL take `ElaborationCloseRequested`, `MemberMessageSent`, `MemberMessageAnswered`, `QuestionAskedBack` and `MoveMade` of version 10 into its store, and SHALL write none and do nothing of them. It does a member's move from its `v1.MoveMade`.
+
+#### Scenario: A member's events beside a place
+
+- **WHEN** the test `a_members_events_of_version_10_change_no_place` folds a place's launch and its question, and then each example of the five
+- **THEN** the places before and after them are equal
 
 ### Requirement: Version 10 holds a question's set and its answers
 

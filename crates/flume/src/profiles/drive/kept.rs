@@ -71,7 +71,7 @@ pub(super) fn rule_of(name: &str) -> Rule {
         _ if name == name_of::<v1::LiveControlAsked>() => Rule::Asked,
         _ if name == name_of::<v1::LiveControlAnswered>() => Rule::Answered,
         _ if OWN.contains(&name) => Rule::Own,
-        _ if offers.contains(&name) => Rule::Log,
+        _ if offers.contains(&name) || NOT_ACTED_ON.contains(&name) => Rule::Log,
         // A delivery's events, a decline, an account's reading, and what
         // flume does nothing of; a status of a request to merge is read from
         // the log.
@@ -79,6 +79,14 @@ pub(super) fn rule_of(name: &str) -> Rule {
         _ => place(names, None),
     }
 }
+
+/// The events of version 10 that name a launch or a member's message, and no
+/// place. flume keeps them and does nothing of them yet.
+const NOT_ACTED_ON: [&str; 3] = [
+    name_of::<flume_events::v10::ElaborationCloseRequested>(),
+    name_of::<flume_events::v10::MemberMessageAnswered>(),
+    name_of::<flume_events::v10::MemberMessageSent>(),
+];
 
 /// The name of a place's registration on this computer, and of its end.
 pub(super) const PLACED: &str = name_of::<host::v1::PlaceRegistered>();
