@@ -1314,6 +1314,10 @@ impl Offer {
                 }
                 let fields = args.as_object_mut().expect("an object");
                 fields.remove("hold_submission");
+                for (of_nine, of_ten) in [("launch", "launch_id"), ("lease", "lease_number")] {
+                    let value = fields.remove(of_nine).expect("the offer's lease");
+                    fields.insert(of_ten.into(), value);
+                }
                 name_of::<v10::LaunchOffered>()
             }
             parameters if self.work.is_some() || self.saved.is_some() => {
@@ -1420,8 +1424,8 @@ impl World {
             .into_iter()
             .filter_map(|event| match &event {
                 Event::V10LaunchDeclined(decline) => Some((
-                    decline.launch.0.clone(),
-                    decline.lease,
+                    decline.launch_id.0.clone(),
+                    decline.lease_number,
                     decline.host.clone(),
                     event.args()["reason"]
                         .as_str()

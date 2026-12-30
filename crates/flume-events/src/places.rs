@@ -1157,10 +1157,7 @@ impl Places {
             }
             Event::V10PlaceLaunched(launched) => {
                 if !self.places.contains_key(launched.place_id.as_str()) {
-                    let lease = launched.lease.0.as_ref().map(|lease| LeaseFacts {
-                        launch: lease.launch_id.0.clone(),
-                        number: *lease.lease_number,
-                    });
+                    let lease = lease_of_v10(launched);
                     let place =
                         PlaceFacts::launched(&launched.place_id, lease, launch_of_v10(launched));
                     self.places.insert(place.id.clone(), place);
@@ -1975,6 +1972,14 @@ fn ended_of(ended: &v1::PlaceEnded) -> EndedFacts {
         reason: None,
         head: None,
     }
+}
+
+/// The lease that gave the place, or none. A launch has an id without a lease
+/// too, so its number alone says whether one did.
+fn lease_of_v10(launched: &v10::PlaceLaunched) -> Option<LeaseFacts> {
+    let number = launched.lease_number.0?;
+    let launch = launched.launch_id.0.clone()?;
+    Some(LeaseFacts { launch, number })
 }
 
 fn launch_of_v10(launched: &v10::PlaceLaunched) -> LaunchFacts {

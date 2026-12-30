@@ -754,11 +754,7 @@ impl Engine {
             is_branch_kept: false.into(),
             had_nothing_to_land: false.into(),
             launch_id: Some(lease.launch.clone()).into(),
-            lease: Some(v10::LeaseOrNoneInner {
-                launch_id: lease.launch.clone().into(),
-                lease_number: lease.number.into(),
-            })
-            .into(),
+            lease_number: Some(lease.number).into(),
             outcome: v10::Ended::Refused,
             place_id: place.to_string().into(),
             reason: Some(v10::TextOrNoneInner {

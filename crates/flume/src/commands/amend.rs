@@ -326,7 +326,8 @@ fn in_form(amendment: &Amendment, names: &Names) -> Result<(), String> {
         "amendment": amendment,
         "at": "2026-01-01T00:00:00Z",
         "cause": "0".repeat(32),
-        "lease": null,
+        "launch_id": null,
+        "lease_number": null,
         "place_id": "0".repeat(32),
     });
     flume_events::check("v10.AmendmentKept", &args).map_err(|refused| refused.to_string())

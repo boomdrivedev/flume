@@ -1814,7 +1814,7 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v1::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
         .materialize::<v7::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
         .materialize::<v9::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
-        .materialize::<v10::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
+        .materialize::<v10::LaunchOffered, _>(|e, _| offer_row(&e.launch_id, &(&e).into()))
         // A delivery's events are read from the store's log, and make no
         // row of any table.
         .materialize::<v4::Delivery, _>(|e, _| kept(&e))
@@ -2245,7 +2245,7 @@ mod tests {
             ("v4.Delivery", "/key"),
             ("v8.StageStarted", "/lease/launch"),
             ("v10.PlaceLaunched", "/delivery_key_random_part"),
-            ("v10.StageStarted", "/lease/launch_id"),
+            ("v10.StageStarted", "/launch_id"),
             ("v10.WaitStarted", "/conflicting_submissions/*/id"),
         ] {
             assert!(drive.identifiers.contains(&field), "{field:?}");

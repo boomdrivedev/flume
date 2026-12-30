@@ -588,7 +588,7 @@ fn version_10_holds_the_designs_events() {
             pinned::DRIVE,
             10,
             &TEN,
-            &["place_id", "lease", "cause", "at"],
+            &["place_id", "launch_id", "lease_number", "cause", "at"],
         ),
         (pinned::HOST, 1, &HOST_ONE, &["cause", "at"]),
     ];
@@ -634,13 +634,21 @@ fn the_pinned_store_holds_the_amendments_events() {
     let expected: [(&str, &[&str]); 2] = [
         (
             "AmendmentKept",
-            &["place_id", "lease", "amendment", "cause", "at"],
+            &[
+                "place_id",
+                "launch_id",
+                "lease_number",
+                "amendment",
+                "cause",
+                "at",
+            ],
         ),
         (
             "AmendmentReceived",
             &[
                 "place_id",
-                "lease",
+                "launch_id",
+                "lease_number",
                 "run_id",
                 "amendment_id",
                 "by",

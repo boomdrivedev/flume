@@ -43,7 +43,7 @@ fn launch(name: &str) -> Launch {
 }
 
 /// drive-store-schema's `WaitChanged`: a claim's name and version stand whole
-/// in the claims of the round, and in no entry of the merge queue.
+/// in the claims of the round.
 #[test]
 fn a_rounds_claims_of_long_names_read_back() {
     let world = World::new();
@@ -71,7 +71,6 @@ fn a_rounds_claims_of_long_names_read_back() {
     });
     let changed = changed.expect("the wait's change");
     assert_eq!(changed.unanswered_claim_count.0, Some(602));
-    assert!(changed.conflicting_submissions.is_empty(), "{changed:?}");
 }
 
 /// A wait on a person's round says the entry of Boom's log that it began at,

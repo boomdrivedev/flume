@@ -691,13 +691,13 @@ fn out_of_form(value: &Value) -> Vec<String> {
     const FIELD: &str = "/question_set";
     let asked = json!({
         "place_id": "0af7651916cd43dd8448eb211c80319c",
-        "lease": null,
+        "launch_id": null,
+        "lease_number": null,
         "question_id": "019b5404-0011-7a3c-9e21-4f0d6b7c8a91",
         "question_key": "code/1/ended-short",
         "stage": "code",
         "region_state": null,
         "question_text": null,
-        "answerer_kind": null,
         "addressee": null,
         "allowed_moves": [],
         "question_set": value,

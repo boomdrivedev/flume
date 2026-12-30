@@ -1775,7 +1775,7 @@ fn an_answer_not_offered_ends_no_agent(_: &()) -> Outcome {
             Event::V10QuestionAsked(of) if of.region_state.is_some() => said.push(vec![
                 args["region_state"]["region"].clone(),
                 args["stage"].clone(),
-                args["answerer_kind"].clone(),
+                args["addressee"].clone(),
             ]),
             Event::DecisionAnswered(_) | Event::V10QuestionAnswered(_) => {
                 said.push(vec![args["answered_by"].clone()]);

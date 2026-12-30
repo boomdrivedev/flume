@@ -363,7 +363,7 @@ pub const HOMES: &[Fact] = &[
     row(300, "ContestedHeld", "files", Home::Material, "WaitStarted.merge_problem (its files_file)", "6"),
     row(301, "ContestedHeld", "words", Home::Drive, "WaitStarted.reason", "6"),
     row(302, "ContestedHeld", "since", Home::Drive, "WaitStarted.waiting_since_at", "6"),
-    row(303, "AccountMove", "on", Home::Drive, "AccountChanged.changed_for", "2"),
+    row(303, "AccountMove", "on", Home::Drive, "AccountChanged.stage", "2"),
     row(304, "AccountMove", "from", Home::Drive, "AccountChanged.from_account", "2"),
     row(305, "AccountMove", "to", Home::Drive, "AccountChanged.to_account", "2"),
     row(306, "AccountMove", "why", Home::Drive, "AccountChanged.reason", "2"),

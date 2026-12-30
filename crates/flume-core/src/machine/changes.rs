@@ -1148,7 +1148,7 @@ fn reported(turn: &mut Turn, next: &HeldState) {
                 since,
                 unread,
             } => Wait {
-                on: "agent",
+                on: "unreadable_agent",
                 stage: Some(stage.clone()),
                 run_id: run(stage, *start),
                 since: *since,
@@ -1173,7 +1173,7 @@ fn reported(turn: &mut Turn, next: &HeldState) {
                 start,
                 since,
             } => Wait {
-                on: "agent",
+                on: "agent_still_running",
                 stage: Some(stage.clone()),
                 run_id: run(stage, *start),
                 since: *since,
@@ -1453,7 +1453,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
             question,
             on: match (on.why, role) {
                 (Waits::Stopped, _) => "restart_after_stop",
-                (_, Some(_)) => "agent",
+                (_, Some(_)) => "answering_agent",
                 (_, None) => "person",
             },
             stage: on

@@ -670,10 +670,13 @@ impl PlaceState {
         PlaceState {
             id,
             held,
-            lease: of.lease.as_ref().map(|lease| LeaseHeld {
-                launch: lease.launch_id.to_string(),
-                number: *lease.lease_number,
-            }),
+            // A launch has an id without a lease too, so the number says
+            // whether a lease gave the place.
+            lease: of
+                .lease_number
+                .0
+                .zip(of.launch_id.0.clone())
+                .map(|(number, launch)| LeaseHeld { launch, number }),
             registered: false,
             runs: BTreeMap::new(),
             looks: BTreeMap::new(),
@@ -739,6 +742,13 @@ impl PlaceState {
     pub fn current_run(&self, index: usize) -> Option<&str> {
         let n = self.held.stages.get(index)?.start.as_ref()?.n;
         self.run_id(index, n)
+    }
+
+    /// The launch that gave the place, by its id: its lease's, or the one that
+    /// the caller gave it.
+    pub fn launch_id(&self) -> Option<String> {
+        let leased = self.lease.as_ref().map(|lease| lease.launch.clone());
+        leased.or_else(|| self.held.place.launch_id.clone())
     }
 
     /// The act of `kind` that runs, of the run `run_id` where it is given.
@@ -2039,11 +2049,10 @@ impl PlaceState {
             }
             _ => {}
         }
-        let caller = match on.as_str() {
-            "person" | "restart_after_stop" => true,
-            "agent" => of.run_id.is_none(),
-            _ => false,
-        };
+        let caller = matches!(
+            on.as_str(),
+            "person" | "answering_agent" | "restart_after_stop"
+        );
         self.waits.push(OpenWait {
             id: of.wait_id.to_string(),
             caller,
@@ -2108,13 +2117,17 @@ impl PlaceState {
                     })
                     .collect(),
             },
-            (_, Some(words)) => EndOf::Unread {
+            (v10::WaitOn::UnreadableAgent, words) => EndOf::Unread {
                 stage,
                 start,
                 since,
-                unread: words.lines().map(str::to_string).collect(),
+                unread: words
+                    .iter()
+                    .flat_map(|words| words.lines())
+                    .map(str::to_string)
+                    .collect(),
             },
-            (_, None) => EndOf::Outlives {
+            _ => EndOf::Outlives {
                 stage,
                 start,
                 since,
@@ -2161,7 +2174,6 @@ impl PlaceState {
             }
             "merge_queue" => {
                 if let Some(contested) = &mut self.held.contested {
-                    contested.with = contesters(&of.conflicting_submissions);
                     if let Some(words) = words {
                         contested.words = words;
                     }

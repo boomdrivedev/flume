@@ -86,15 +86,16 @@ impl Reads for With<'_> {
     }
 }
 
-/// Writes the event `$name` of version 10, its time, its cause, its lease
-/// and its place filled.
+/// Writes the event `$name` of version 10, its time, its cause, its launch,
+/// the number of its lease and its place filled.
 macro_rules! drive {
     ($turn:ident, $name:ident { $($field:ident: $value:expr),* $(,)? }) => {{
         // One match, so no value's words mean a field already read.
         let event = match ($($value,)*) { ($($field,)*) => v10::$name {
             at: rfc3339_of($turn.given.now).into(),
             cause: $turn.given.cause.clone().into(),
-            lease: $turn.lease_field(),
+            launch_id: $turn.state.launch_id().into(),
+            lease_number: $turn.state.lease.as_ref().map(|lease| lease.number).into(),
             place_id: $turn.state.id.clone().into(),
             $($field: $field.into(),)*
         }};
@@ -445,15 +446,13 @@ fn launch_event(
             source: name(from.map_or(place.kind.name.as_str(), |from| &from.source)).into(),
         },
         uses_merge_queue: place.kind.lands.into(),
-        launch_id: place.launch_id.clone().into(),
+        launch_id: lease
+            .map(|lease| lease.launch.clone())
+            .or_else(|| place.launch_id.clone())
+            .into(),
         elaboration: place.elaboration.clone(),
         closes_itself: false.into(),
-        lease: lease
-            .map(|lease| v10::LeaseOrNoneInner {
-                launch_id: lease.launch.clone().into(),
-                lease_number: lease.number.into(),
-            })
-            .into(),
+        lease_number: lease.map(|lease| lease.number).into(),
         caller_reference: place.mark.as_deref().map(name).into(),
         place_name: name(&place.name).into(),
         notes_reference: place
@@ -686,17 +685,6 @@ impl<'a> Turn<'a> {
         };
         self.state.apply_local(&event, &with);
         self.local.push(event);
-    }
-
-    fn lease_field(&self) -> v10::LeaseOrNone {
-        self.state
-            .lease
-            .as_ref()
-            .map(|lease| v10::LeaseOrNoneInner {
-                launch_id: lease.launch.clone().into(),
-                lease_number: lease.number.into(),
-            })
-            .into()
     }
 
     /// A new id, a UUID version 7 of the turn's time.
@@ -1030,7 +1018,6 @@ impl<'a> Turn<'a> {
         nothing: bool,
     ) {
         let words = self.text_or(words);
-        let launch = self.state.held.place.launch_id.clone();
         drive!(
             self,
             PlaceEnded {
@@ -1038,7 +1025,6 @@ impl<'a> Turn<'a> {
                 branch_head: revision_or(head),
                 is_branch_kept: head.is_some() && !nothing,
                 had_nothing_to_land: nothing,
-                launch_id: launch,
                 outcome: outcome,
                 reason: words,
             }
@@ -1390,7 +1376,6 @@ impl<'a> Turn<'a> {
                 reason: words,
                 unanswered_claim_count: claims.map(|claims| whole(claims.len())),
                 unanswered_claims: first.cloned().collect::<Vec<_>>(),
-                conflicting_submissions: Vec::<v10::Entry>::new(),
             }
         );
     }
@@ -1787,7 +1772,6 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             AccountChanged {
-                changed_for: v10::AccountOn::Stage,
                 stage: Some(stage.clone()),
                 pool: pool.to_string(),
                 from_account: of.from.clone(),
@@ -1888,7 +1872,6 @@ impl<'a> Turn<'a> {
                 stage: stage,
                 region_state: region,
                 question_text: words,
-                answerer_kind: addressee.as_ref().map(|_| "agent".to_string()),
                 addressee: addressee,
                 allowed_moves: moves,
                 question_set: set.map(v10::Set::from),
@@ -2121,7 +2104,7 @@ impl<'a> Turn<'a> {
         by: Option<String>,
         forced: bool,
     ) {
-        let run_id = self.run(index);
+        let run_id = self.state.current_run(index).map(str::to_string);
         let words = self.text_or(words);
         drive!(
             self,

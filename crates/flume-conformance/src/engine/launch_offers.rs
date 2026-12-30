@@ -921,15 +921,12 @@ fn launches(world: &World) -> Vec<Event> {
 /// The launch and the number of the lease that an event names, by the names
 /// that its version gives them.
 fn lease_of(event: &Event) -> (Option<String>, Option<i64>) {
+    let args = event.args();
     let (launch, number) = match event.name().starts_with("v10.") {
-        true => ("launch_id", "lease_number"),
-        false => ("launch", "number"),
+        true => (&args["launch_id"], &args["lease_number"]),
+        false => (&args["lease"]["launch"], &args["lease"]["number"]),
     };
-    let lease = &event.args()["lease"];
-    (
-        lease[launch].as_str().map(str::to_string),
-        lease[number].as_i64(),
-    )
+    (launch.as_str().map(str::to_string), number.as_i64())
 }
 
 /// The lease `number` of `launch`.

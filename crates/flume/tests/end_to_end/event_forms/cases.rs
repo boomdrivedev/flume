@@ -107,7 +107,6 @@ pub const NEVER: &[Never] = &[
     never("QuestionAskedBack", "", &[]),
     never("PlaceLaunched", "/promotion_policy", &["manual"]),
     // turn.rs, `account_changed`: a move is a stage's.
-    never("AccountChanged", "/changed_for", &["launch"]),
     never("AccountChanged", "/stage", &["empty"]),
     // The acts that a turn begins (changes.rs), and how each ends. The queue
     // alone ends one timed out (act_limits.rs holds that).
@@ -141,6 +140,9 @@ pub const NEVER: &[Never] = &[
     never("QuestionAsked", "/region_state/state", &["largest"]),
     // changes.rs, `questions`: at most the three moves.
     never("QuestionAsked", "/allowed_moves", &["empty", "largest"]),
+    // Nobody does version 10's `MoveMade` yet, the only event that asks back.
+    never("QuestionAsked", "/allowed_moves/*", &["ask"]),
+    never("WaitStarted", "/awaited_move", &["ask"]),
     // questions.rs, `QuestionSet::read`: a list of a set has an item or is
     // left out, and `answer` and `takes` are each a word that flume knows.
     never("QuestionAsked", "/question_set/questions", &["empty"]),
@@ -198,15 +200,12 @@ pub const NEVER: &[Never] = &[
     never("PlaceStreamChanged", "/stream_selector/repository", &[]),
     never("PlaceStreamChanged", "/stream_selector/kind", &[]),
     never("PlaceStreamChanged", "/control_id", &["empty"]),
-    never("RetryRequested", "/retry_target", &["current"]),
     // Kinds, seams::Layer: the source of a setting is one of nine words.
     never("StageStarted", "/setting_sources/*/source", &["largest"]),
     // turn.rs, `started`: a program that refuses its settings starts nothing.
     never("StageStarted", "/program_settings_status", &["refused"]),
     never("WaitStarted", "/waiting_on", &["prerequisite"]),
     // changes.rs, `rounds`: a wait on a round alone changes, by its claims.
-    never("WaitChanged", "/conflicting_submissions", &["largest"]),
-    never("WaitChanged", "/conflicting_submissions/*", &[]),
     never("WaitChanged", "/unanswered_claim_count", &["empty"]),
     // changes.rs, `waits`: a stall gives one reason why nobody is known.
     never("WaitOverdue", "/answerer_unknown_reason", &["largest"]),
@@ -223,8 +222,6 @@ pub const NEVER: &[Never] = &[
     // answers a decision, by a word of its kind and by somebody (drive.rs).
     never("QuestionAnswered", "/answer_text", &["largest"]),
     never("QuestionAnswered", "/answered_by", &["empty"]),
-    // turn.rs, `asked`: a question of no addressee names nobody.
-    never("QuestionAsked", "/answerer_kind", &["person"]),
     // A drive's id has at most 128 characters (weir-drive-id).
     never("PlaceRegistered", "/drive_id", &["largest"]),
     never("NotesRead", "/drive_id", &["largest"]),
@@ -2144,17 +2141,24 @@ fn waits(t: &mut Table) {
     };
     let asked = |h: &mut HeldState| stops_short(h);
     t.turn("/waiting_on", word("person"), BEGUN, asked);
-    t.turn("/waiting_on", word("agent"), BEGUN, move |h| {
+    t.turn("/waiting_on", word("unreadable_agent"), BEGUN, move |h| {
         unread(h, names(2))
     });
-    t.turn("/waiting_on", word("agent"), BEGUN, |h| {
+    t.turn("/waiting_on", word("answering_agent"), BEGUN, |h| {
         let end = StageEnd {
             addressee: some("ops"),
             ..short_end()
         };
         ended(h, StageState::EndedShort, end);
-    })
-    .what = " whose question names a role";
+    });
+    t.turn("/waiting_on", word("agent_still_running"), BEGUN, |h| {
+        let name = stage(h).name.clone();
+        h.ends.push(end(EndOf::Outlives {
+            stage: name,
+            start: 1,
+            since: now(),
+        }));
+    });
     t.turn("/waiting_on", word("restart_after_stop"), BEGUN, |h| {
         stage(h).state = StageState::Stopped
     });
@@ -2364,9 +2368,6 @@ fn waits(t: &mut Table) {
     t.text("/reason", ROUND, |h, s| round(h).unread = Some(s));
     t.turn("/unanswered_claim_count", Given, ROUND, move |h| {
         round(h).waiting = claims(2)
-    });
-    t.turn("/conflicting_submissions", Empty, ROUND, |h| {
-        round(h).unread = some("no")
     });
     t.turn("/unanswered_claims", Empty, ROUND, |h| {
         round(h).unread = some("no")
@@ -2777,9 +2778,6 @@ fn starts(t: &mut Table) {
         set(&mut of);
         h.moves.push(of);
     };
-    t.turn("/changed_for", word("stage"), BEGUN, move |h| {
-        moves(h, &|_| {})
-    });
     t.text_of_launch("/stage", BEGUN, renamed, move |h| moves(h, &|_| {}));
     t.text_of_launch(
         "/pool",
@@ -3397,10 +3395,6 @@ fn asks(t: &mut Table) {
         asked(h, None, None)
     });
     t.text("/question_text", BEGUN, move |h, s| asked(h, Some(s), None));
-    t.turn("/answerer_kind", Empty, BEGUN, stops_short);
-    t.turn("/answerer_kind", word("agent"), BEGUN, move |h| {
-        asked(h, some("which?"), some("ops"))
-    });
     t.turn("/addressee", Empty, BEGUN, stops_short);
     t.text("/addressee", BEGUN, move |h, s| {
         asked(h, some("which?"), Some(s))
@@ -3524,6 +3518,8 @@ fn asks(t: &mut Table) {
         finish(h, None, None)
     });
     t.turn("/close", Empty, BEGUN, move |h| finish(h, None, None));
+    t.turn("/run_id", Empty, FRESH, move |h| finish(h, None, None));
+    t.turn("/run_id", Given, BEGUN, move |h| finish(h, None, None));
     t.text("/requested_by", BEGUN, move |h, s| finish(h, None, Some(s)));
 
     t.event = "MoveClaimed";

@@ -402,11 +402,29 @@ flume SHALL know `v9.MoveSigned`, a member's signed claim of a move, and SHALL d
 
 ### Requirement: Version 10 holds every event of a place
 
-Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store, a member's `MoveMade`, and the events of a launch or of a member's message, which name no place. Each other SHALL be a closed object that holds `place_id`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
+Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store, a member's `MoveMade`, and the events of a launch or of a member's message, which name no place. Each other SHALL be a closed object that holds `place_id`, `launch_id`, `lease_number`, `cause` and `at` beside its own fields. None SHALL be of a hold.
 
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
-- **THEN** they are the 77 names of its list, and each but `LaunchOffered`, `LaunchDeclined`, `ElaborationCloseRequested`, `MemberMessageSent`, `MemberMessageAnswered` and `MoveMade` holds the four shared fields
+- **THEN** they are the 77 names of its list, and each but `LaunchOffered`, `LaunchDeclined`, `ElaborationCloseRequested`, `MemberMessageSent`, `MemberMessageAnswered` and `MoveMade` holds the five shared fields
+
+### Requirement: A lease's number says whether a lease gave the place
+
+`lease_number` of a place's event of version 10 SHALL be null where no lease gave the place. `launch_id` can stand beside a null number, since a caller can give a launch its id, so flume SHALL read a lease only where the number stands.
+
+#### Scenario: A launch with an id and no lease
+
+- **WHEN** the test `a_launch_with_an_id_and_no_lease_has_no_lease` folds a `v10.PlaceLaunched` with a `launch_id` and no `lease_number`, and one with both
+- **THEN** the first place has its launch's id and no lease, and the second the lease of that launch at that number
+
+### Requirement: A question of version 10 lists no way to ask back yet
+
+The `allowed_moves` of a `QuestionAsked` that flume writes SHALL NOT hold `ask`, though the form has it, since flume does no `v10.MoveMade` yet.
+
+#### Scenario: The moves of a question
+
+- **WHEN** the test `every_event_that_flume_can_write_goes_through_its_store` writes each form of flume's events that a place can give
+- **THEN** no question's `allowed_moves` holds `ask`
 
 ### Requirement: What flume does nothing of yet
 

@@ -190,7 +190,8 @@ fn past_its_form(amendment: &Amendment) -> Option<String> {
         amendment: amendment.into(),
         at: "2026-01-01T00:00:00Z".to_string().into(),
         cause: id.clone().into(),
-        lease: None.into(),
+        launch_id: None::<String>.into(),
+        lease_number: None.into(),
         place_id: id.into(),
     };
     Event::from(event)

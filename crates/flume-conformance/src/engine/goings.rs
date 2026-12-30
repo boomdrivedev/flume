@@ -441,8 +441,8 @@ fn a_landed_fix_that_stops_reading_has_landed(_: &()) -> Outcome {
         "v10.PlaceEnded",
         serde_json::json!({
             "place_id": one,
-            "lease": null,
             "launch_id": null,
+            "lease_number": null,
             "outcome": "landed",
             "landed_revision": commit.0,
             "branch_head": null,

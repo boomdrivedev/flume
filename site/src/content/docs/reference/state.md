@@ -307,9 +307,10 @@ never reads. In version 9 it holds no hold, and can hold the
 `elaboration` that the launch runs, or null, and the `host` that alone may
 take it, or null. Another host neither takes nor declines such an offer.
 It offers it again at the same number with a later expiry for each renewal
-of a taken lease, and at the next number once a lease lapses. flume host reads each launch's offers, takes and declines from
-its store's log, of every writer, planning's and each host's, in the
-store's settled order: those the cloud confirmed, where the store has a
+of a taken lease, and at the next number once a lease lapses.
+flume host reads each launch's offers, takes and declines from its store's
+log, of every writer, planning's and each host's, in the store's settled
+order: those the cloud confirmed, where the store has a
 backend, and every event of its log where it has none, so every host of
 the drive reads one order. A lease's expiry is the newest offered at its
 number, and flume commits no renewal of its own.

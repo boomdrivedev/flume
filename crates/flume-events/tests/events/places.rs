@@ -16,8 +16,14 @@ fn event(name: &str, mut fields: Value) -> Event {
     {
         fields["place"] = json!(PLACE);
     }
-    if fields.get("lease").is_none() {
-        fields["lease"] = Value::Null;
+    let of_a_lease: &[&str] = match name.starts_with("v10.") {
+        true => &["launch_id", "lease_number"],
+        false => &["lease"],
+    };
+    for field in of_a_lease {
+        if fields.get(field).is_none() {
+            fields[field] = Value::Null;
+        }
     }
     Event::read(name, fields).unwrap_or_else(|why| panic!("{why}"))
 }
@@ -1306,6 +1312,22 @@ fn a_signed_move_changes_no_place() {
     assert_eq!(places, before);
 }
 
+/// drive-store-schema's "A launch with an id and no lease": the number alone
+/// says whether a lease gave the place.
+#[test]
+fn a_launch_with_an_id_and_no_lease_has_no_lease() {
+    let mut launched = examples(10, "PlaceLaunched").remove(0).args();
+    launched["launch_id"] = json!("lch-1");
+    for (number, lease) in [(None, None), (Some(3), Some(("lch-1", 3)))] {
+        launched["lease_number"] = json!(number);
+        let places = Places::of([&Event::read("v10.PlaceLaunched", launched.clone()).unwrap()]);
+        let place = &places.places()[0];
+        assert_eq!(place.launch.launch_id.as_deref(), Some("lch-1"));
+        let read = place.lease.as_ref();
+        assert_eq!(read.map(|read| (read.launch.as_str(), read.number)), lease);
+    }
+}
+
 /// drive-store-schema's "A member's events beside a place": the guard passes
 /// each event of version 10 that flume does nothing of yet, and none changes a
 /// place.
@@ -1679,7 +1701,7 @@ fn asked_v10(set: Option<Value>) -> Event {
         "place_id": PLACE, "question_id": QUESTION,
         "question_key": "stage/code/1/ended-short", "stage": "code", "region_state": null,
         "question_text": { "text": "Who may give a refund?", "full_text_file": null },
-        "answerer_kind": "person", "addressee": null, "allowed_moves": ["answer", "drop"],
+        "addressee": null, "allowed_moves": ["answer", "drop"],
         "cause": SECOND, "at": "2026-12-28T09:30:00Z"
     });
     if let Some(set) = set {
