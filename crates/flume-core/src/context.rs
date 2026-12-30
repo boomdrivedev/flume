@@ -378,6 +378,10 @@ impl Remembered {
 pub(crate) struct ContextWait {
     pub unread: ContextUnread,
     pub at: Seconds,
+    /// The place's repository, and the sources as the ask read them: where
+    /// they are others now, the ask may go another way.
+    pub repository: String,
+    pub sources: Sources,
 }
 
 impl ContextWait {
@@ -429,6 +433,40 @@ impl ContextsUnread {
             Some(wait) => waits.insert(of.clone(), wait),
             None => waits.remove(of),
         };
+    }
+
+    /// Has the sources that the stages of `place` wait on be asked again at
+    /// the next wake of the seats: something came that could mend them.
+    /// Whether any stage of it waits so.
+    pub(crate) fn ask_again(&self, place: &PlaceId) -> bool {
+        self.now_due(|of, _| &of.0 == place)
+    }
+
+    /// Has each wait that `of` holds for be due, whenever its ask failed.
+    fn now_due(&self, of: impl Fn(&StageOf, &ContextWait) -> bool) -> bool {
+        let mut any = false;
+        for (stage, wait) in &mut lock(&self.0).waits {
+            if of(stage, wait) {
+                wait.at = 0;
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Has each wait be due whose repository's sources, as `now_of` reads
+    /// them once for each repository, are others than those that it was asked
+    /// by.
+    pub(crate) fn sources_moved(&self, now: Seconds, now_of: impl Fn(&str) -> Sources) {
+        let repositories: BTreeSet<String> = {
+            let memory = lock(&self.0);
+            let waits = memory.waits.values().filter(|wait| !wait.due(now));
+            waits.map(|wait| wait.repository.clone()).collect()
+        };
+        for repository in repositories {
+            let sources = now_of(&repository);
+            self.now_due(|_, wait| wait.repository == repository && wait.sources != sources);
+        }
     }
 
     /// Lets go of the wait of each stage that is not among `waiting`. One
@@ -568,6 +606,8 @@ impl Engine {
         let wait = read.as_ref().err().map(|unread| ContextWait {
             unread: unread.clone(),
             at: self.host.now(),
+            repository: wanted.place.repository.clone(),
+            sources: wanted.sources.clone(),
         });
         self.unread_contexts.keep(of, wait);
         read
@@ -687,6 +727,8 @@ mod tests {
                 set_in: None,
             },
             at: 1000,
+            repository: "/r".into(),
+            sources: Ok(Named::new()),
         };
         memory.keep(&of, Some(wait.clone()));
         assert_eq!(memory.next(1045), Some(15), "45 seconds after");
@@ -702,6 +744,36 @@ mod tests {
         assert_eq!(memory.next(1075), Some(25), "the one still to come");
         memory.keep_only(&BTreeSet::from([of]));
         assert_eq!(memory.next(1075), None, "a stage that waits no longer");
+    }
+
+    /// stage-context's "What could mend a source".
+    #[test]
+    fn a_source_is_due_at_once_where_something_could_mend_it() {
+        let memory = ContextsUnread::default();
+        let of = |name: &str| (PlaceId::new(format!("/r/places/{name}")), 0);
+        let wait = |repository: &str| ContextWait {
+            unread: ContextUnread {
+                source: "boom".into(),
+                why: "no store".into(),
+                set_in: None,
+            },
+            at: 1000,
+            repository: repository.into(),
+            sources: Ok(Named::new()),
+        };
+        let due = |name: &str| memory.wait_of(&of(name)).is_some_and(|wait| wait.due(1010));
+        memory.keep(&of("fix--one"), Some(wait("/r")));
+        memory.keep(&of("fix--two"), Some(wait("/s")));
+        memory.sources_moved(1010, |_| Ok(Named::new()));
+        assert!(!due("fix--one") && !due("fix--two"), "nothing changed");
+        memory.sources_moved(1010, |repository| match repository {
+            "/s" => Err("no table".into()),
+            _ => Ok(Named::new()),
+        });
+        assert!(!due("fix--one") && due("fix--two"), "the settings of /s");
+        assert!(memory.ask_again(&of("fix--one").0), "a message to one");
+        assert!(due("fix--one"));
+        assert!(!memory.ask_again(&of("fix--three").0), "none waits there");
     }
 
     /// stage-context's "A list that cannot stand", for each form of it.

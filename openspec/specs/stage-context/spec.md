@@ -140,6 +140,20 @@ Flume host SHALL ask again as the seats first wake with room for the stage, 60 s
 - **WHEN** the unit test `a_wait_on_a_source_is_due_a_minute_after_its_read` asks 45 seconds after a failed ask, and again 75 seconds after it
 - **THEN** the first answers 15 seconds, and the second rings the clock at once, and only once
 
+### Requirement: What could mend a source has it asked at once
+
+A stage that waits on a source SHALL have it asked again before its 60 seconds end, at the seats' next wake, where the sources of its repository or its host read other than at the ask that failed, or a message came for the place. A retry SHALL ask at once. No other settle SHALL ask it before then.
+
+#### Scenario: What could mend a source
+
+- **WHEN** the engine scenario "stage context: what could mend a source asks it at once" settles five times in five seconds, then names another command for the source, then sends the place a message, then retries it, settling as often after each
+- **THEN** each of the four gives one ask and no more, and a retry with words once the source answers starts the agent with them
+
+#### Scenario: Only the stages that it could mend
+
+- **WHEN** the unit test `a_source_is_due_at_once_where_something_could_mend_it` changes the sources of one of two repositories, and has a message come for a place of the other
+- **THEN** the change has the first alone asked again, and the message the second
+
 ### Requirement: An entry that nobody gives is left out and named
 
 An entry whose text the launch does not give and whose source nobody names, or whose command exits 0 and prints white space alone, SHALL be left out, and the start SHALL go on. The launch's answer and status SHALL name each entry that nobody gives, and status each that was left out of a start, with why.

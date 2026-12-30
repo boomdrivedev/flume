@@ -349,7 +349,8 @@ The caller gets one notice of it, once the wait stalls. Mend what the
 words name: the command on the repository's default branch, or what it
 needs on the host. The stage then goes on by itself. flume runs the
 command again a minute after it failed, once there is room for the
-stage, or at once on a retry. A stage whose sources cannot be read at
+stage, and before that where the sources changed, a message came for the
+place, or a retry asked for it. A stage whose sources cannot be read at
 all, such as for a key that flume does not know in `[context]`, waits
 the same way.
 

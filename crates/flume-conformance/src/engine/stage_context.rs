@@ -69,6 +69,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_unread_source_waits_on_the_caller,
         },
         Scenario {
+            name: "stage context: what could mend a source asks it at once",
+            cites: &["28"],
+            run: what_could_mend_a_source,
+        },
+        Scenario {
             name: "stage context: sources that cannot be read hold a stage that lists one",
             cites: &["28"],
             run: sources_that_cannot_be_read,
@@ -789,6 +794,45 @@ fn an_unread_source_waits_on_the_caller(_: &()) -> Outcome {
         "once the source answers"
     );
     Ok(())
+}
+
+/// stage-context's "What could mend a source".
+fn what_could_mend_a_source(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    world.place.fail_answer(COMMAND, NO_STORE);
+    let id = begins(&world, "plan", "one")?;
+    let settled = |times: usize| {
+        (0..times).for_each(|_| {
+            world.host.advance(1);
+            world.engine().settle(None);
+        });
+        commands(&world)
+    };
+    ensure_eq!(settled(5), 1, "the commands of five settles");
+    // The settings: another command gives the source.
+    world
+        .kinds
+        .set_command_source(REPOSITORY, "boom", &["rules", "again", COMMAND]);
+    ensure_eq!(settled(5), 2, "the commands once the settings changed");
+    launched_or_acted(&world.engine().message(&id, "the store is there now"))?;
+    ensure_eq!(settled(5), 3, "the commands after a message");
+    let answer = world.engine().retry(&id, Retry::Current, None, false);
+    launched_or_acted(&answer)?;
+    ensure_eq!(settled(5), 4, "the commands after a retry");
+    world.place.set_answer(COMMAND, RULES);
+    let words = Some("mind the tabs".to_string());
+    launched_or_acted(&world.engine().retry(&id, Retry::Current, words, false))?;
+    let prompt = prompt_of(&world, &id, &code("plan", "one", 1))?;
+    ensure!(prompt.contains("mind the tabs"), "the words: {prompt}");
+    Ok(())
+}
+
+/// The act was not refused.
+fn launched_or_acted(answer: &Answer) -> Outcome {
+    match answer.refusal() {
+        Some(reason) => Err(format!("refused: {reason}")),
+        None => Ok(()),
+    }
 }
 
 fn sources_that_cannot_be_read(_: &()) -> Outcome {

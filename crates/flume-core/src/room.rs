@@ -1455,7 +1455,8 @@ impl Engine {
     /// stage's context asks are asked under no lock, and its claim is then
     /// made only where its turn still stands. A stage with a source that
     /// could not be asked is passed over for a minute, and the source is
-    /// asked again after it once the room that the stage needs is free.
+    /// asked again after it once the room that the stage needs is free, or
+    /// before it where the repository's or the host's sources changed.
     /// Whether any stage waits comes from memory, once every place was read
     /// into it, so no place is read where none does.
     pub fn start_waiting(&self) {
@@ -1476,6 +1477,8 @@ impl Engine {
         if waiting.is_empty() {
             return;
         }
+        let now = self.host.now();
+        (self.unread_contexts).sources_moved(now, |repository| self.sources_of(repository));
         let mut tried = BTreeSet::new();
         let mut contexts = BTreeMap::new();
         while let Some((of, claim)) = self.claim_waiting(&mut tried, &contexts) {
