@@ -2886,6 +2886,13 @@ pub struct SubmissionStatus {
     pub verdict: Option<Verdict>,
     /// Why the place waits for its caller.
     pub waiting: Option<String>,
+    /// The submits in a row that got no answer, while flume asks again by
+    /// itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<SubmitUnanswered>,
+    /// When flume asks again after them, by the host's clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again_at: Option<Seconds>,
 }
 
 /// What a tidy removed and kept, a kept branch named once

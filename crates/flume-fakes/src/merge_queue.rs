@@ -79,6 +79,13 @@ pub enum Plan {
     /// read is answered. A take, a round and a decision read it as the
     /// inner plan.
     AnswerLost(Box<Plan>),
+    /// Submit answers that it got no answer, with the words, and makes
+    /// nothing.
+    NoAnswer(String),
+    /// Submit makes it as the inner plan makes it, as
+    /// [`Plan::AnswerLost`] does, and answers that it got no answer, with
+    /// the words.
+    MadeWithNoAnswer(Box<Plan>, String),
 }
 
 /// What a request that was not taken in reads as.
@@ -97,7 +104,7 @@ impl Plan {
     /// inner plan of a lost answer.
     fn made(&self) -> &Plan {
         match self {
-            Plan::AnswerLost(inner) => inner.made(),
+            Plan::AnswerLost(inner) | Plan::MadeWithNoAnswer(inner, _) => inner.made(),
             plan => plan,
         }
     }
@@ -1285,7 +1292,9 @@ impl FakeMergeQueue {
             | Plan::Refuse(_)
             | Plan::ConflictAtSubmit(..)
             | Plan::Request { .. }
-            | Plan::AnswerLost(_) => return,
+            | Plan::AnswerLost(_)
+            | Plan::NoAnswer(_)
+            | Plan::MadeWithNoAnswer(..) => return,
             Plan::Land => {
                 let head = taken.clone().unwrap_or_else(|| {
                     self.git
@@ -1378,6 +1387,9 @@ impl FakeMergeQueue {
     ) -> Submitted {
         if let Plan::Refuse(reason) = plan {
             return Submitted::Refused { reason };
+        }
+        if let Plan::NoAnswer(reason) = plan {
+            return Submitted::Unanswered { reason };
         }
         // A later submission of the branch to its base withdraws its live
         // one there, held or open; a request is no entry yet, so it leaves
@@ -1556,6 +1568,7 @@ impl FakeMergeQueue {
             Plan::AnswerLost(_) => Submitted::Refused {
                 reason: ANSWER_LOST.into(),
             },
+            Plan::MadeWithNoAnswer(_, reason) => Submitted::Unanswered { reason },
             _ => made,
         }
     }
@@ -1583,12 +1596,19 @@ impl FakeMergeQueue {
                         reason: reason.clone(),
                     }
                 }
+                Plan::NoAnswer(reason) => {
+                    return Submitted::Unanswered {
+                        reason: reason.clone(),
+                    }
+                }
                 Plan::Request { .. } => {
                     queue.next_request += 1;
                     let request = queue.next_request.to_string();
                     return Submitted::Requested { request };
                 }
-                Plan::Land | Plan::Hold | Plan::AnswerLost(_) => SubmissionState::UnderTest,
+                Plan::Land | Plan::Hold | Plan::AnswerLost(_) | Plan::MadeWithNoAnswer(..) => {
+                    SubmissionState::UnderTest
+                }
                 Plan::Fail(words) => SubmissionState::Failed {
                     words: words.clone(),
                 },

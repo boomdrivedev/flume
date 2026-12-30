@@ -709,6 +709,7 @@ impl Decides for StageEnded {
         if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
             held.submission.due = true;
             held.submission.cut_off = false;
+            held.submission.unanswered = None;
         }
         Step::Write(true)
     }

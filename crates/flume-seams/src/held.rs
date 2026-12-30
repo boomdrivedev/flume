@@ -3747,6 +3747,22 @@ pub struct SubmissionHeld {
     /// reads it again only after a time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_read: Option<Seconds>,
+    /// The submits in a row that got no answer, while flume asks again by
+    /// itself: none once one is answered, or once the place waits on its
+    /// caller for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<SubmitUnanswered>,
+}
+
+/// The submits of one submission that got no answer, one after another.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmitUnanswered {
+    /// How many there were.
+    pub times: u32,
+    /// When the last one ended, by the host's clock.
+    pub at: Seconds,
+    /// What was said of the last one.
+    pub words: String,
 }
 
 /// One of the place's submissions that a later one followed before flume

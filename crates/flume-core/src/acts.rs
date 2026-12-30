@@ -2075,6 +2075,15 @@ impl Engine {
         self.settle_place(place);
         let after = self.store.read(place).map(|read| read.state);
         let refused = after.as_ref().and_then(|held| crate::submit::refusal(held));
+        let unanswered = after
+            .as_ref()
+            .and_then(|held| held.submission.unanswered.as_ref());
+        if let (Ok(()), Some(unanswered)) = (&made, unanswered) {
+            return Submitted::NotKnown(format!(
+                "{}. flume asks again by itself",
+                unanswered.words
+            ));
+        }
         // A place gone or over by now had its work landed.
         let shown = after
             .as_ref()
@@ -2266,6 +2275,7 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
     let submission = &mut held.submission;
     submission.due = false;
     submission.cut_off = false;
+    submission.unanswered = None;
     submission.waiting = None;
     submission.landing_refused = false;
 }

@@ -14,6 +14,7 @@ family!(
     Merges: NewerFollowed,
     NothingHeld,
     RequestReadAgain,
+    NoAnswer,
     BranchHoldRead,
     UnheldEnded,
     InboxUnread,
@@ -487,6 +488,7 @@ fn count_made(ours: &mut SubmissionHeld, made: &Submission) -> bool {
         return false;
     }
     ours.cut_off = false;
+    ours.unanswered = None;
     ours.due = false;
     ours.submits += 1;
     ours.id = Some(made.id.clone());
@@ -529,6 +531,7 @@ impl Decides for StaysOpen {
         let (open, prior) = (&self.open, &self.prior);
         let ours = &mut held.submission;
         ours.submitting = false;
+        ours.unanswered = None;
         ours.submits = self.number;
         ours.id = Some(open.id.clone());
         ours.request = open.request.clone().or_else(|| prior.request.clone());
@@ -562,6 +565,7 @@ impl Decides for SubmitAnswered {
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
         let submission = self.submission.as_ref();
         held.submission.submitting = false;
+        held.submission.unanswered = None;
         held.submission.request_read = self.request.as_ref().map(|_| now);
         held.submission.submits = self.number;
         match &self.refused {
@@ -594,6 +598,37 @@ impl Decides for SubmitAnswered {
             landing_ends(&mut held.submission, commit);
         }
         Step::Write(())
+    }
+}
+
+/// The submit that is being asked got no answer, `words` what was said of
+/// it: it is not counted, and its submission is due again under the same
+/// number, as one that a stop cut off is
+/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+#[derive(Clone, Debug)]
+pub(crate) struct NoAnswer {
+    pub words: String,
+}
+
+impl Decides for NoAnswer {
+    /// Whether it was recorded now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let ours = &mut held.submission;
+        if !ours.submitting {
+            return Step::Keep(false);
+        }
+        ours.submitting = false;
+        ours.cut_off = true;
+        ours.due = true;
+        let times = ours.unanswered.as_ref().map_or(0, |earlier| earlier.times);
+        ours.unanswered = Some(SubmitUnanswered {
+            times: times + 1,
+            at: now,
+            words: self.words.clone(),
+        });
+        Step::Write(true)
     }
 }
 
@@ -814,6 +849,7 @@ impl OverWith {
                     return false;
                 }
                 held.submission.cut_off = false;
+                held.submission.unanswered = None;
                 held.ends.push(EndHeld {
                     of: EndOf::Nothing {
                         words: words.clone(),
@@ -828,6 +864,7 @@ impl OverWith {
             }
             OverWith::SubmitCounted(number) => {
                 held.submission.submitting = false;
+                held.submission.unanswered = None;
                 held.submission.submits = *number;
                 true
             }
@@ -1178,6 +1215,7 @@ impl Decides for LeftSubmissionEnded {
         ours.waiting_since = None;
         ours.landing_refused = false;
         ours.cut_off = false;
+        ours.unanswered = None;
         Step::Write(true)
     }
 }
