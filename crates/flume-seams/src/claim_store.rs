@@ -37,15 +37,29 @@ pub trait ClaimStore: Send + Sync {
     /// (a-places-drive-is-the-one-its-launch-names).
     fn serves(&self, repository: &str, drive: &str) -> Result<(), String>;
 
-    /// The variables of an agent whose claims carry the origin `origin`, by
-    /// which the store writes it on each version that the agent proposes
+    /// The variables of an agent whose claims carry the correlation id `id`,
+    /// by which the store writes it on each version that the agent proposes,
+    /// and takes no origin of an elaboration beside it. None for an older
+    /// store, which knows no such id, and for one that cannot be asked, since
+    /// a store that takes the id takes an origin alone too. A store is asked
+    /// with nothing written
     /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
-    fn variables(&self, origin: &str) -> BTreeMap<String, String>;
+    fn variables(&self, id: &str) -> BTreeMap<String, String>;
 
-    /// The person's round on `origin`, read once on the drive `drive`,
-    /// with no wait on its end
+    /// The origin by which an agent of a place whose claims carry the id
+    /// `id` names a version in an older store, for the repository at
+    /// `repository` on the drive `drive`. None where the store does not serve
+    /// that repository, so no version of it has one; or the words of a store
+    /// that could not be asked.
+    fn origin(&self, repository: &str, drive: &str, id: &str) -> Result<Option<String>, String>;
+
+    /// The person's round on what one place proposed, read once on the drive
+    /// `drive`, with no wait on its end: the versions of `correlation`, where
+    /// one is given and the store takes one, and those of `origin`, which a
+    /// place that began under an older store named. An `origin` that is the id
+    /// itself names none
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
-    fn round(&self, origin: &str, drive: &str) -> RoundRead;
+    fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead;
 
     /// The person's round on `version` alone, a `<name>@<version>` as a round
     /// names it, or on the newer draft that took its place, read once on the drive
@@ -258,7 +272,8 @@ pub struct SentNote {
     /// The words selected in the paragraph, none where it is on the
     /// whole paragraph.
     pub selected: Option<SelectedWords>,
-    /// The origin of the version it is on, as the store names origins,
-    /// none where that version names none.
+    /// The origin of the version it is on, as the store names origins, else
+    /// the correlation id that the version carries; none where that version
+    /// names neither.
     pub origin: Option<String>,
 }

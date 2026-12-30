@@ -524,18 +524,17 @@ impl Engine {
             .and_then(|bound| bound.merge_queue)
             .filter(|_| !place.branch.is_empty())
             .map(|merge_queue| merge_queue.checks(&place.place_ref()));
-        // A stage that proposes is told its origin and its wait on the
+        // A stage that proposes is told what names its claims and its wait on the
         // person's round just before the way to stop short, wherever its
         // template puts that way
         // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-        let proposing = place
-            .claims_origin
-            .as_deref()
-            .filter(|_| stage.proposes() || stage.talk())
-            .map(|origin| match stage.proposes() {
-                true => crate::prompt::proposing_text(origin, place.elaboration.is_some()),
-                false => crate::prompt::talk_text(origin, place.elaboration.is_some()),
-            });
+        let tells = stage.proposes() || stage.talk();
+        let by = tells.then(|| self.proposed_by(held).ok()).flatten();
+        let elaboration = place.elaboration.is_some();
+        let proposing = by.map(|by| match stage.proposes() {
+            true => crate::prompt::proposing_text(&by, elaboration),
+            false => crate::prompt::talk_text(&by, elaboration),
+        });
         // An agent that starts with the words of its intent is told how to read the
         // intent again
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
@@ -908,18 +907,25 @@ impl Engine {
             Choice::Chose { account, .. } => Some(account.name.as_str()),
             _ => None,
         };
-        // The claim store's variables of the place's origin stand over the
-        // account's, since any agent of the place can propose
+        // The claim store's variables of the place's id, none where the store
+        // takes no such id, stand over the account's, since any agent of the place can propose
         // (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
         let bound = self.bound(place).ok();
         let claims = bound.as_ref().and_then(|bound| bound.claims.as_ref());
-        let claims_variables = match (claims, &place.claims_origin) {
-            (Some(claims), Some(origin)) => claims.variables(origin),
+        let claims_variables = match (claims, crate::proposed::correlation_of(&read.state)) {
+            (Some(claims), Some(id)) => claims.variables(&id),
             _ => BTreeMap::new(),
         };
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
             env.extend(claims_variables);
+            // No agent is asked for claims without the words that say what
+            // names them (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+            if stage.proposes() {
+                self.proposed_by(&read.state).map_err(|why| {
+                    format!("what names the claims of the stage {stage_name} cannot be read: {why}")
+                })?;
+            }
             Ok((resolution, terminal, opens_in))
         });
         // The terminal the start records is asked whether it starts the

@@ -438,8 +438,9 @@ impl Engine {
         let change = change.as_deref().unwrap_or("the place's change");
         Some(match declared.deliverables.first()? {
             Deliverable::Claims => format!(
-                "claims: a version proposed {since} under the origin {}",
-                place.claims_origin.as_deref().unwrap_or("the place keeps")
+                "claims: a version proposed {since} {}",
+                self.proposed_by(held)
+                    .map_or_else(|_| "under the origin the place keeps".into(), |by| by.under())
             ),
             Deliverable::Commits => format!(
                 "commits: a commit on {} made {since}",

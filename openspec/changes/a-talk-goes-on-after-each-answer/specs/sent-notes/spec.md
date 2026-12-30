@@ -2,6 +2,20 @@
 
 ## ADDED Requirements
 
+### Requirement: A note counts under what the notes keep of its place
+
+A note on a version that an older store names by an origin SHALL count under the kept id that makes that origin. Where the notes keep the origin of a place that an earlier flume launched, a note on a version of an id SHALL count under it where the place's launch, in the drive's store, gives that id.
+
+#### Scenario: A note on a version of an older store
+
+- **WHEN** ada's send in entry 3712 holds a note on a version of the origin that the id of `study--cache` makes
+- **THEN** one place is launched, which keeps that id, and its brief names the origin
+
+#### Scenario: A note on a place that an earlier flume launched
+
+- **WHEN** `study--cache` keeps an origin in place of an id, and ada's send holds a note on a version of the place's own id
+- **THEN** one place is launched, for the origin that the drive's notes keep
+
 ### Requirement: A send reaches a place that stands as a message
 
 Where a live place of the origin stands on the host and was not closed, the notes of a send SHALL be one message at the address of its agent, recorded once, and SHALL launch nothing. The message SHALL give the person and each note with its claim, version, paragraph, words and selected words, and ask for versions that answer each note.
@@ -57,12 +71,17 @@ The brief of a place launched for a send SHALL also hold the words that the earl
 
 ### Requirement: Each send launches one place for each origin flume keeps
 
-flume SHALL group each send's notes by the origin of the version each is on, and owe one launch for each origin its drive's notes keep and no live place of the host has. A note whose version names no origin, or one the notes do not keep, SHALL launch nothing. One write SHALL record the read's last entry as the position, with each owed launch, before any launch is made.
+flume SHALL group each send's notes by the origin of the version each is on, and owe one launch for each origin its drive's notes keep and no live place of the host has. A note whose version names neither, or one of no kept place, SHALL launch nothing. One write SHALL record the read's last entry as the position, with each owed launch, before any launch is made.
 
 #### Scenario: Notes on two origins and on none
 
 - **WHEN** `study--cache` and `study--wire` were tidied, and ada's send in entry 3712 holds two notes on the origin of the first, one on the origin of the second, one on an origin which the notes do not keep, and one on a version of no origin, and the read gives 3720 as the last entry
 - **THEN** one place is launched for `study--cache` with its two notes, one for `study--wire` with its note, nothing for the others, and the position is 3720
+
+#### Scenario: A note on a version of a correlation id
+
+- **WHEN** ada's send in entry 3712 holds a note on a version of the id of `study--cache`, and one on a version of an id that no kept place has
+- **THEN** one place is launched, for `study--cache` with its one note, and it names what the drive's notes keep
 
 #### Scenario: A send flume launches nothing for
 
@@ -95,7 +114,7 @@ The new place SHALL run the earlier place's kind, by its source and name, at its
 
 ### Requirement: The new place's brief carries the notes and what the earlier place proposed
 
-The brief SHALL be one line that asks for new versions answering each note, proposed under the same origin; then each note with its claim, version, paragraph, words, its selected words between the words before and after them, and its person; then the earlier place and its origin, with each version of the claim store's last round on that origin and the act that closed it, or each version that waits.
+The brief SHALL be one line that asks for new versions answering each note, named by the same id, or by the same origin where the store takes no id; then each note with its claim, version, paragraph, words, its selected words between the words before and after them, and its person; then the earlier place and its origin, with each version of the claim store's last round on that origin and the act that closed it, or each version that waits.
 
 #### Scenario: The brief of two notes
 

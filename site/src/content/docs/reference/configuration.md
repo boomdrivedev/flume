@@ -1124,10 +1124,13 @@ A name flume holds no profile for refuses the launch, naming it.
 The `boom` profile runs the `boom` on the host's `PATH`, and needs boom
 0.38.0 or later, the first that gives `boom wait`. A launch with a boom
 older than that, or none, is refused, naming the version found and the
-one needed, and so is one of a repository that Boom does not serve. It
-gives each agent the origin of its place's claims as `BOOM_CORRELATION`,
-and reads the person's round on it with
-`boom wait --correlation <origin> --timeout 0s` on the place's drive
+one needed, and so is one of a repository that Boom does not serve. A
+Boom whose `boom wait --help` names `--correlation` gets the id of a
+place's claims in each agent's `BOOM_CORRELATION`, and flume reads the
+person's round with `boom wait --correlation <id> --timeout 0s` on the
+place's drive. It reads by `--origin elaboration:<repository>/<id>` too,
+the repository as Boom finds it for the repository's folder, which alone
+names the claims of an older Boom
 ([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). While a
 stage waits on a round, `flume host` watches the log of Boom's store of
 that drive, `boom/stores/boom_<drive>/eventlog.db` under

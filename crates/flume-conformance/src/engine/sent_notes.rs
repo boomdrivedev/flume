@@ -24,6 +24,7 @@ use super::proposing_stages::{conclude_of, study, ELABORATION, LAUNCHED_BY};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_fakes::{FakeAgent, FakeClaimStore, QUEUE_REMOTE};
+use flume_seams::host_store::Event as HostEvent;
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -72,6 +73,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "sent notes: Notes on two origins and on none: study--cache and study--wire were tidied, and ada's send in entry 3712 holds two notes on the origin of the first, one on the origin of the second, one on an origin which the notes do not keep, and one on a version of no origin, and the read gives 3720 as the last entry, and one place is launched for study--cache with its two notes, one for study--wire with its note, nothing for the others, and the position is 3720",
             cites: &["203"],
             run: notes_on_two_origins_and_on_none,
+        },
+        Scenario {
+            name: "sent notes: A note on a version of a correlation id: ada's send in entry 3712 holds a note on a version of the id of study--cache and one on a version of an id that no kept place has, and one place is launched for study--cache with its note, its launch owed under the origin that the notes keep",
+            cites: &["203"],
+            run: a_note_on_a_version_of_a_correlation_id,
+        },
+        Scenario {
+            name: "sent notes: A note on a version of an older store: ada's send in entry 3712 holds a note on a version of the origin that the id of study--cache makes, and one place is launched for it, which keeps that id and is told the origin",
+            cites: &["203"],
+            run: a_note_on_an_origin_that_an_id_makes,
+        },
+        Scenario {
+            name: "sent notes: A note on a place that an earlier flume launched: study--cache keeps an origin in place of an id, ada's send in entry 3712 holds a note on a version of its own id, and one place is launched for the origin that the notes keep",
+            cites: &["203"],
+            run: a_note_on_a_place_that_an_earlier_flume_launched,
         },
         Scenario {
             name: "sent notes: A send flume launches nothing for: a send holds notes only on origins the drive's notes do not keep, and nothing is launched, and the position moves to the read's last entry",
@@ -641,6 +657,118 @@ fn notes_on_two_origins_and_on_none(_: &()) -> Outcome {
     Ok(())
 }
 
+fn a_note_on_a_version_of_a_correlation_id(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    let id = launched_study(&world, "cache", "main")?;
+    let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+    dropped_and_tidied(&world, &id)?;
+    world.claim_store.give_sends(
+        "local",
+        vec![send_of(
+            3712,
+            vec![
+                note_on(Some(&own), "a", 2, "say why"),
+                note_on(
+                    Some("4bf92f3577b34da6a3ce929d0e0e4736"),
+                    "x",
+                    1,
+                    "elsewhere",
+                ),
+            ],
+        )],
+        3720,
+    );
+    let read = FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]);
+    world.claim_store.answer(&own, read);
+    world.host.advance(60);
+    watch(&world)?;
+    let new = World::id("study", "cache-notes-3712");
+    ensure_eq!(
+        launched_for_notes(&world),
+        vec![(new.clone(), 3712, 1)],
+        "the places launched for notes"
+    );
+    let of = world.held(&new).and_then(|held| held.place.notes_of);
+    ensure_eq!(
+        of.map(|of| of.origin),
+        Some(own),
+        "the origin that the new place answers"
+    );
+    Ok(())
+}
+
+fn a_note_on_an_origin_that_an_id_makes(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    world.claim_store.take_no_correlation();
+    let id = launched_study(&world, "cache", "main")?;
+    let own = world.origin(&id);
+    let origin = FakeClaimStore::origin_of(&own);
+    dropped_and_tidied(&world, &id)?;
+    let sent = send_of(3712, vec![note_on(Some(&origin), "a", 2, "say why")]);
+    world.claim_store.give_sends("local", vec![sent], 3720);
+    accepted(&world, &origin);
+    world.host.advance(60);
+    watch(&world)?;
+    let new = World::id("study", "cache-notes-3712");
+    let held = world.held(&new).ok_or("no place for the notes")?;
+    ensure_eq!(held.place.claims_origin, Some(own), "the new place's id");
+    let brief = held.place.brief.unwrap_or_default();
+    ensure!(
+        brief.contains(&format!("proposed under {origin}: "))
+            && brief.contains("under this same origin."),
+        "the brief: {brief}"
+    );
+    Ok(())
+}
+
+/// What a place that an earlier flume launched keeps in place of an id.
+const EARLIER: &str = "elaboration:acme/study--cache";
+
+fn a_note_on_a_place_that_an_earlier_flume_launched(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    let id = launched_study(&world, "cache", "main")?;
+    world.drive.write_as_earlier(|event| match event {
+        Event::V10PlaceLaunched(of) => {
+            let mut of = of.clone();
+            of.claims_origin = Some(EARLIER.to_string()).into();
+            Event::V10PlaceLaunched(of)
+        }
+        other => other.clone(),
+    });
+    let host = world.drives.host();
+    host.lose_records(|event| matches!(event, HostEvent::OriginAdded(_)));
+    world.restart();
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        held.place.claims_origin.as_deref(),
+        Some(EARLIER),
+        "what the place keeps"
+    );
+    let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+    // The next watch keeps the origin as the place holds it.
+    world.host.advance(60);
+    watch(&world)?;
+    let kept: Vec<String> = notes_of(&world, "local").origins.into_keys().collect();
+    ensure_eq!(kept, vec![EARLIER.to_string()], "the origins kept");
+    dropped_and_tidied(&world, &id)?;
+    let sent = send_of(3712, vec![note_on(Some(&own), "a", 2, "say why")]);
+    world.claim_store.give_sends("local", vec![sent], 3720);
+    accepted(&world, &own);
+    world.host.advance(60);
+    watch(&world)?;
+    let new = World::id("study", "cache-notes-3712");
+    let of = world.held(&new).and_then(|held| held.place.notes_of);
+    ensure_eq!(
+        of.map(|of| of.origin),
+        Some(EARLIER.to_string()),
+        "the origin that the new place answers"
+    );
+    Ok(())
+}
+
 fn a_send_flume_launches_nothing_for(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
@@ -937,7 +1065,7 @@ fn a_send_on_what_a_place_for_notes_proposed(_: &()) -> Outcome {
 /// by ada in entry 12.
 fn brief_of_two_notes(origin: &str) -> String {
     format!(
-        "ada sent notes on what study--cache proposed under {origin}: propose new versions of the claims that answer each note, under this same origin.\n\n\
+        "ada sent notes on what study--cache proposed under {origin}: propose new versions of the claims that answer each note, under this same correlation id.\n\n\
          - a@1, paragraph 2, by ada: say why the cache is read once\n\
          - b@1, paragraph 3, on the words \"a drive\" in \"each place names a drive when it is made\", by ada: say what a drive is\n\n\
          What was said before under {origin}:\n\nstudy--cache was launched with:\nweigh it\n\n\

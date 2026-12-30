@@ -1171,7 +1171,7 @@ impl Engine {
         // nothing for good.
         let brief = match &launch.elaboration {
             Some(elaboration) if notes_of.is_none() && !resolving.decides() => self
-                .brief_going_on(launch, elaboration, &drive, claims.as_deref())
+                .brief_going_on(launch, elaboration, repository, &drive, claims.as_deref())
                 .map_err(|words| Lacking {
                     passes: true,
                     ..kind_lacks(words)

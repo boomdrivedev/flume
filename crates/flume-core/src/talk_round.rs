@@ -262,11 +262,10 @@ impl Engine {
         let Some(held) = self.store.read(id).map(|read| read.state) else {
             return;
         };
-        let (Some(index), Some(origin)) = (open_talk(&held), held.place.claims_origin.as_deref())
-        else {
+        let Some(index) = open_talk(&held) else {
             return;
         };
-        if let Err(why) = self.tell_talk(&held, index, origin) {
+        if let Err(why) = self.tell_talk(&held, index) {
             self.rounds_unread(&held, &why);
             return;
         }
@@ -276,7 +275,7 @@ impl Engine {
 
     /// [`Engine::read_talks_rounds`] for the talk at `index`, or why it is to be
     /// done again.
-    fn tell_talk(&self, held: &HeldState, index: usize, origin: &str) -> Result<(), String> {
+    fn tell_talk(&self, held: &HeldState, index: usize) -> Result<(), String> {
         let drive = &held.place.drive;
         let id = &held.place.id;
         let mut known = self.talk_read(id);
@@ -295,7 +294,7 @@ impl Engine {
         };
         let read = rounds_ended(claims.as_ref(), drive, &known.waits, last)?;
         for acts in &read.ended {
-            self.tell_send_back(held, index, origin, taken, acts)?;
+            self.tell_send_back(held, index, taken, acts)?;
             self.keep_untold(held, index, acts)?;
         }
         // Kept only once each message is recorded, so none is lost between.
@@ -409,14 +408,15 @@ impl Engine {
         send: impl FnOnce(&str) -> Result<T, String>,
     ) -> Result<T, String> {
         let id = &held.place.id;
-        let Some(origin) = held.place.claims_origin.as_deref() else {
+        if held.place.claims_origin.is_none() {
             return send(words);
-        };
+        }
         // A place that reads no round has no such file.
         if self.talk_read(id) == TalkRead::default() {
             return send(words);
         }
         let went = self.went(held)?;
+        let origin = self.round_named(held);
         let begin = self.change_talk_read(id, |read| {
             match (read.telling.take(), went) {
                 (Some(telling), Some(false)) => {
@@ -433,7 +433,7 @@ impl Engine {
             if acts.is_empty() {
                 return None;
             }
-            let begin = untold_words(origin, &acts);
+            let begin = untold_words(&origin, &acts);
             let of = of.to_string();
             read.began = Some((of.clone(), begin.clone()));
             read.telling = Some(Telling { of, acts });
@@ -517,7 +517,7 @@ impl Engine {
         })
     }
 
-    /// Records the message of the round on `origin` that `acts` ended, at the
+    /// Records the message of the round that `acts` ended, at the
     /// address of the agent of the talk at `index`, where one of them sent
     /// something back after the round `taken` and the message is not recorded
     /// yet.
@@ -525,7 +525,6 @@ impl Engine {
         &self,
         held: &HeldState,
         index: usize,
-        origin: &str,
         taken: Option<u64>,
         acts: &[RoundAct],
     ) -> Result<(), String> {
@@ -539,7 +538,8 @@ impl Engine {
         if self.read_store(HOST_STORE)?.holds(&key) {
             return Ok(());
         }
-        let words = talk_sent_back_words(origin, acts);
+        let by = self.proposed_by(held)?;
+        let words = talk_sent_back_words(&by, acts);
         self.record_for_agent(held, key, &address, Some(FLUME), &words)?;
         Ok(())
     }

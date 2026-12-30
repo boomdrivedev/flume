@@ -1,5 +1,16 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: The fake claim store is made an older one
+
+The fake claim store SHALL give an agent the variable of its id, and answer a read with the round scripted under that id, else under its origin. Once a test makes it an older store, it SHALL give no variable and read by the origin alone.
+
+#### Scenario: Before and after
+
+- **WHEN** the test `the_fake_claim_store_scripts_rounds_in_turn` scripts one round under `elb-1` and another under its origin, reads both, and then makes the fake an older store and reads again
+- **THEN** the first read gives the round of `elb-1`, and the second that of its origin
+
 ## MODIFIED Requirements
 
 ### Requirement: The fake claim store scripts origins and rounds

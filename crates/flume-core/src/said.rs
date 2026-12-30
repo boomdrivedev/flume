@@ -7,6 +7,7 @@
 //! an-open-elaboration-stays-with-its-computer).
 
 use crate::notes::proposed_words;
+use crate::proposed::round_of;
 use crate::Engine;
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -94,7 +95,7 @@ impl Engine {
     }
 
     /// The brief of the place that `launch` makes in the elaboration
-    /// `elaboration`, on the drive `drive`: the launch's own words, then what
+    /// `elaboration` of `repository`, on the drive `drive`: the launch's own words, then what
     /// was said before, then what was proposed, as the claim store that
     /// `claims` reads gives its last round. The launch's words alone where no
     /// place of the elaboration was launched before. Or why a read did not
@@ -104,13 +105,15 @@ impl Engine {
         &self,
         launch: &Launch,
         elaboration: &str,
+        repository: &str,
         drive: &str,
         claims: Option<&dyn ClaimStore>,
     ) -> Result<Option<String>, String> {
         let Some(said) = self.said_before(drive, elaboration)? else {
             return Ok(launch.brief.clone());
         };
-        let round = claims.map(|claims| claims.round(elaboration, drive));
+        let round = claims
+            .map(|claims| round_of(claims, repository, drive, elaboration, Some(elaboration)));
         if let Some(RoundRead::CouldNotRead { reason }) = &round {
             return Err(format!(
                 "the claim store's round on {elaboration} could not be read: {reason}"

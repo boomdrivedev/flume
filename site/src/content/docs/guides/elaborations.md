@@ -28,21 +28,20 @@ to the page that holds its rules.
 4. **`flume host` runs.** It alone reads the answers, the messages and the
    close, also those that came while the computer was off.
 
-### Before you update flume
+### Updates of flume and of Boom
 
-A place that waits on its round when you install a flume with elaborations
-has claims under a name that the newer Boom does not know, so its round would
-never end. Before you install it, look for each place that `flume status`
-shows waiting on a person's round. Answer its claims in Boom, or drop the
-place and launch it again after:
+A place that waits on its round goes on after an update of flume, and after
+an update of Boom. flume asks the installed Boom what it can do, and finds the
+claims that a place proposed before the update and those that it proposes
+after it.
+
+To go back to a flume without elaborations, first drop the places that were
+launched since, since it reads no round of theirs:
 
 ```console
 $ flume status
 $ flume drop study--refunds
 ```
-
-To go back to the earlier flume, drop the places that were launched since,
-for the same reason.
 
 ## Its launch
 

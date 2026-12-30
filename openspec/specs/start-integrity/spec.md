@@ -222,7 +222,7 @@ Each start of an agent and of a command's run SHALL be given `FLUME_RECIPIENT`, 
 
 ### Requirement: Each agent is given its correlation id
 
-Each start of an agent SHALL be given `BOOM_CORRELATION`, the id of the elaboration that its place runs, as the offer of its launch named it, or the place's own id in flume's store where no elaboration started it. Its start's record SHALL hold the variable's digest (`a-version-carries-the-correlation-id-of-the-place-that-proposed-it`).
+Each start of an agent SHALL be given `BOOM_CORRELATION`, the id of the elaboration that its place runs, as the offer of its launch named it, or the place's own id in flume's store where no elaboration started it. An agent whose repository binds a store of claims that takes no correlation id SHALL be given none. Its start's record SHALL hold the variable's digest (`a-version-carries-the-correlation-id-of-the-place-that-proposed-it`).
 
 #### Scenario: An elaboration's agent, and another's
 

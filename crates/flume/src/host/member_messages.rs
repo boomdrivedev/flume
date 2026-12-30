@@ -11,8 +11,10 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use flume_core::Signature;
 use flume_seams::MemberMessageFacts;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use weir_ledger::StandingKey;
 
 /// The namespace of the signature.
@@ -127,11 +129,7 @@ fn armored(blob: &str) -> String {
 
 /// Whether one of `keys`, the member's that stand, signed `sent` whole, as it
 /// stands on the drive `drive`; else why not.
-pub(crate) fn signed(
-    drive: &str,
-    keys: &[StandingKey],
-    sent: &MemberMessageFacts,
-) -> Result<(), String> {
+fn signed(drive: &str, keys: &[StandingKey], sent: &MemberMessageFacts) -> Result<(), String> {
     let statement = statement(drive, sent);
     let given = sent
         .signed
@@ -156,13 +154,36 @@ pub(crate) fn signed(
     }
 }
 
+/// What the signature of each of `sent`, by its id, is worth on the drive
+/// `drive`, by `keys`: those that stand for each member, or why the ledger
+/// could not be read.
+pub(crate) fn checked(
+    drive: &str,
+    keys: &Result<BTreeMap<String, Vec<StandingKey>>, String>,
+    sent: &[MemberMessageFacts],
+) -> BTreeMap<String, Signature> {
+    let found = |sent: &MemberMessageFacts| match keys {
+        Err(why) => Signature::Unread(why.clone()),
+        Ok(keys) => {
+            let of = keys.get(&sent.by).map_or(&[][..], Vec::as_slice);
+            match signed(drive, of, sent) {
+                Ok(()) => Signature::Holds,
+                Err(why) => Signature::Fails(why),
+            }
+        }
+    };
+    sent.iter()
+        .map(|sent| (sent.id.clone(), found(sent)))
+        .collect()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use flume_seams::{SaidFacts, SignedFacts};
     use weir_sign::soft::{Made, SoftKey};
 
-    const DRIVE: &str = "4dda2963-77fa-86c9-a057-0333f0587791";
+    pub(crate) const DRIVE: &str = "4dda2963-77fa-86c9-a057-0333f0587791";
 
     fn standing(key: &SoftKey) -> StandingKey {
         StandingKey {
@@ -174,7 +195,7 @@ pub(crate) mod tests {
     }
 
     /// The first example of the event's own form.
-    fn example() -> MemberMessageFacts {
+    pub(crate) fn example() -> MemberMessageFacts {
         let said = |signal: &str, words: &str| SaidFacts {
             signal: signal.into(),
             words: words.into(),
@@ -200,7 +221,12 @@ pub(crate) mod tests {
         }
     }
 
-    /// `sent` signed by `key` in `namespace`, as a page signs it.
+    /// `sent` signed by `key` on the drive [`DRIVE`], as a page signs it.
+    pub(crate) fn sent_by(key: &SoftKey, sent: MemberMessageFacts) -> MemberMessageFacts {
+        signed_by(key, NAMESPACE, sent)
+    }
+
+    /// `sent` signed by `key` in `namespace`.
     fn signed_by(
         key: &SoftKey,
         namespace: &str,

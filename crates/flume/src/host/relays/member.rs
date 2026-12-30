@@ -134,11 +134,7 @@ impl Ledgers {
         attached: &Attached,
         members: BTreeSet<String>,
     ) -> Result<BTreeMap<String, Vec<StandingKey>>, String> {
-        let ledger = self.copy(attached).await?.read().await?;
-        members
-            .into_iter()
-            .map(|member| Ok((member.clone(), standing_in(&ledger, &member)?)))
-            .collect()
+        self.copy(attached).await?.standing(members).await
     }
 
     /// The copy of the ledger of the account `attached`, opened where it is
@@ -193,6 +189,18 @@ impl Copy {
     pub(super) async fn stand(&self, asked: &Asked) -> Result<(), Unstanding> {
         let ledger = self.read().await.map_err(Unstanding::Ledger)?;
         stands_in(&ledger, asked)
+    }
+
+    /// The keys that stand for each of `members` in the ledger, read anew.
+    pub(super) async fn standing(
+        &self,
+        members: BTreeSet<String>,
+    ) -> Result<BTreeMap<String, Vec<StandingKey>>, String> {
+        let ledger = self.read().await?;
+        members
+            .into_iter()
+            .map(|member| Ok((member.clone(), standing_in(&ledger, &member)?)))
+            .collect()
     }
 
     /// The ledger under the newest head that the copy took. A take that

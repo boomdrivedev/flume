@@ -255,9 +255,19 @@ cat "$d/sig.$n"
         self.boom_under(None, args)
     }
 
-    /// [`Harness::boom`] with the variables that the profile gives an agent
-    /// of `origin`, where one is given.
-    fn boom_under(&self, origin: Option<&str>, args: &[&str]) -> Value {
+    /// The origin that an older boom names what `id` proposed by.
+    fn origin(&self, id: &str) -> String {
+        format!("elaboration:{REPOSITORY}/{id}")
+    }
+
+    /// [`Harness::boom`] of `args` that propose, as an agent of `id` runs it,
+    /// where one is given: with the variables that the profile gives it, or
+    /// with the origin where the pinned boom takes no id.
+    fn boom_under(&self, id: Option<&str>, args: &[&str]) -> Value {
+        let given = id.map(|id| self.seam.variables(id)).unwrap_or_default();
+        let origin = id
+            .filter(|_| given.is_empty())
+            .map(|id| ["--origin".to_string(), self.origin(id)]);
         let mut command = Command::new("boom");
         command
             .args(["--drive", DRIVE, "--json"])
@@ -273,9 +283,7 @@ cat "$d/sig.$n"
             command.env(name, value);
         }
         command.env_remove(CORRELATION_VARIABLE);
-        if let Some(origin) = origin {
-            command.envs(self.seam.variables(origin));
-        }
+        command.args(origin.iter().flatten()).envs(given);
         let mut child = command.spawn().expect("the pinned boom runs");
         let reader = |mut pipe: Box<dyn Read + Send>| {
             std::thread::spawn(move || {
@@ -623,11 +631,16 @@ impl ClaimStoreHarness for Harness {
     }
 
     fn unreadable(&self) -> (String, String) {
-        ("elb-cache".into(), "nowhere".into())
+        (self.origin("elb-cache"), "nowhere".into())
     }
 
     fn sent(&self) -> SendMade {
-        let origin = "elb-sent";
+        // A note gives what its version carries: the id, or its origin.
+        let origin = match self.seam.variables("elb-sent").is_empty() {
+            true => self.origin("elb-sent"),
+            false => "elb-sent".to_string(),
+        };
+        let origin = origin.as_str();
         let (version, target) = self.proposed("elb-sent");
         self.boom(&["accept", &target, "--key", &self.key_arg()]);
         self.noted(&target, &version, 1, "say what the cache is", None, origin);
@@ -726,7 +739,9 @@ fn an_entry_moves_the_files_of_the_store_and_a_read_does_not() {
     harness.proposed("elb-moves");
     let proposed = stand();
     assert_ne!(proposed, before, "an entry changes them");
-    let read = harness.seam().round("elb-moves", DRIVE);
+    let read = harness
+        .seam()
+        .round(&harness.origin("elb-moves"), Some("elb-moves"), DRIVE);
     assert!(matches!(read, RoundRead::Waiting { .. }), "{read:?}");
     assert_eq!(stand(), proposed, "a read changes none");
 }

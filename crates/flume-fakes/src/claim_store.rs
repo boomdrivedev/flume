@@ -7,8 +7,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// The variable that the fake gives an agent, holding the origin of its
-/// claims.
+/// The repository that the fake makes every origin under.
+pub const CLAIMS_REPOSITORY: &str = "acme";
+
+/// The variable that the fake gives an agent, holding the id of its claims.
 pub const CLAIMS_VARIABLE: &str = "CLAIMS_ORIGIN";
 
 /// The kinds of claims the fake keeps where a test gives none.
@@ -25,7 +27,11 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// The claim store seam as a test scripts it
 /// (a-fake-is-proved-by-its-seams-suite-alone). It serves each repository,
 /// or refuses one with the words it is given, and gives an agent
-/// [`CLAIMS_VARIABLE`] with its origin. It answers each origin's reads in turn
+/// [`CLAIMS_VARIABLE`] with its id. Told that it is an older store, it gives
+/// none. The origin of an id is `elaboration:acme/<id>`, or as a test gives
+/// it. A round scripted under a read's id answers the read of a store that
+/// takes one, which is logged by the id, else the round of its origin does.
+/// It answers each origin's reads in turn
 /// with the rounds a test scripts, the last answered again, and an origin
 /// with none scripted as waiting on no version, as a store that holds no
 /// version of it answers. It answers a read of the round on one version with
@@ -39,7 +45,8 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// each read of that drive could not run, with its words. It keeps the
 /// kinds of claims a test gives, else [`KEPT_KINDS`]. It holds each intent a
 /// test gives, and no other. While told it cannot read, a read of an
-/// intent could not run either. Each call is logged in order: `serves
+/// intent could not run either. Each call but `variables`
+/// and `origin` is logged in order: `serves
 /// <repository> <drive>`, `round <origin> <drive>`, `round_on
 /// <version> <drive>`, `sends <drive>
 /// <after>`, `proposed_in <version> <drive>`, `withdraw <version> <drive>
@@ -69,6 +76,8 @@ struct ClaimsState {
     files: BTreeMap<String, Vec<PathBuf>>,
     proposed: BTreeMap<String, u64>,
     persons: BTreeSet<String>,
+    older: bool,
+    origins: BTreeMap<String, String>,
 }
 
 impl Default for FakeClaimStore {
@@ -103,6 +112,22 @@ impl FakeClaimStore {
     /// read them and before it answers.
     pub fn after_next_sends(&self, act: impl FnOnce() + Send + 'static) {
         *lock(&self.after_sends) = Some(Box::new(act));
+    }
+
+    /// The origin the fake makes of `id` where a test gives none.
+    pub fn origin_of(id: &str) -> String {
+        format!("elaboration:{CLAIMS_REPOSITORY}/{id}")
+    }
+
+    /// The fake takes no correlation id from now, as an older store does:
+    /// it reads by the origin alone.
+    pub fn take_no_correlation(&self) {
+        lock(&self.state).older = true;
+    }
+
+    /// The fake makes `origin` of `id` from now.
+    pub fn name_origin(&self, id: &str, origin: &str) {
+        lock(&self.state).origins.insert(id.into(), origin.into());
     }
 
     /// The fake refuses `repository` with `reason` from now.
@@ -345,13 +370,32 @@ impl ClaimStore for FakeClaimStore {
         }
     }
 
-    fn variables(&self, origin: &str) -> BTreeMap<String, String> {
-        BTreeMap::from([(CLAIMS_VARIABLE.to_string(), origin.to_string())])
+    fn variables(&self, id: &str) -> BTreeMap<String, String> {
+        match lock(&self.state).older {
+            true => BTreeMap::new(),
+            false => BTreeMap::from([(CLAIMS_VARIABLE.to_string(), id.to_string())]),
+        }
     }
 
-    fn round(&self, origin: &str, drive: &str) -> RoundRead {
-        self.log.push(format!("round {origin} {drive}"));
+    fn origin(&self, repository: &str, _drive: &str, id: &str) -> Result<Option<String>, String> {
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let named = state.origins.get(id).cloned();
+        let served = !state.refused.contains_key(repository);
+        Ok(served.then(|| named.unwrap_or_else(|| FakeClaimStore::origin_of(id))))
+    }
+
+    fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead {
         let mut state = lock(&self.state);
+        let origin = correlation
+            .filter(|id| {
+                let scripted = |of: &str| state.rounds.contains_key(of);
+                !state.older && (scripted(id) || !scripted(origin))
+            })
+            .unwrap_or(origin);
+        self.log.push(format!("round {origin} {drive}"));
         if let Some(reason) = &state.unreadable {
             return RoundRead::CouldNotRead {
                 reason: reason.clone(),

@@ -83,7 +83,7 @@ variables that flume sets:
 | `FLUME_STAGE` | the stage's name |
 | `FLUME_BRANCH` | the place's branch, where the place has one |
 | `FLUME_RECIPIENT` | the address of the place's agent, where it has one, by which its commands of flume's act |
-| `BOOM_CORRELATION` | the origin of the place's claims, which `boom` writes on each claim the agent proposes: the id of the elaboration that the place runs, else the place's own id; only where the repository binds the claims profile `boom` |
+| `BOOM_CORRELATION` | the id of the place's claims, which `boom` writes on each claim the agent proposes: the id of the elaboration that the place runs, else the place's own id; only where the repository binds the claims profile `boom` and that Boom takes such an id |
 | `FLUME_RECORD` | the file of this start's record, which the agent compares itself with before it acks |
 
 The plugin's hooks name the binary that wrote it by its absolute path,

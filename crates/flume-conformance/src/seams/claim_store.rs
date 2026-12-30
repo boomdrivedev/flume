@@ -26,6 +26,7 @@ pub struct Served {
 /// the times it read before and after its acts, and each act's `at` is
 /// read between them.
 pub struct Made {
+    /// The id under which it was proposed.
     pub origin: String,
     pub drive: String,
     pub round: RoundRead,
@@ -233,7 +234,7 @@ fn a_version_withdrawn_for_its_author<H: ClaimStoreHarness>(harness: &H) -> Outc
         VersionWithdrawal::Withdrawn,
         "the withdrawal"
     );
-    let read = seam.round(&made.origin, &made.drive);
+    let read = round_of(harness, &made.origin, &made.drive);
     let RoundRead::Ended {
         end: RoundEnd::Dropped,
         acts,
@@ -263,7 +264,7 @@ fn a_version_withdrawn_for_its_author<H: ClaimStoreHarness>(harness: &H) -> Outc
         "a second withdrawal"
     );
     ensure_eq!(
-        seam.round(&made.origin, &made.drive),
+        round_of(harness, &made.origin, &made.drive),
         read,
         "the round after the second"
     );
@@ -283,7 +284,7 @@ fn a_version_that_is_no_agents_to_withdraw<H: ClaimStoreHarness>(harness: &H) ->
         VersionWithdrawal::APersons,
         "the withdrawal of ada's own version"
     );
-    read_as_made(seam, made)?;
+    read_as_made(harness, made)?;
     let made = harness.accepted();
     let RoundRead::Ended { acts, .. } = &made.round else {
         return Err("the harness made no accept".into());
@@ -294,7 +295,7 @@ fn a_version_that_is_no_agents_to_withdraw<H: ClaimStoreHarness>(harness: &H) ->
         VersionWithdrawal::Closed,
         "the withdrawal of an accepted version"
     );
-    read_as_made(seam, made)
+    read_as_made(harness, made)
 }
 
 fn the_entry_that_proposed_a_version<H: ClaimStoreHarness>(harness: &H) -> Outcome {
@@ -384,10 +385,16 @@ fn a_repository_is_served<H: ClaimStoreHarness>(harness: &H) -> Outcome {
         Ok(()),
         "whether the repository is served"
     );
+    // An older store takes no id, and gives no variable.
     let variables = seam.variables("elb-1");
     ensure!(
-        variables.values().any(|value| value == "elb-1"),
-        "no variable of an agent holds its origin: {variables:?}"
+        variables.values().all(|value| value == "elb-1"),
+        "a variable of an agent holds another id: {variables:?}"
+    );
+    let origin = seam.origin(&served.repository, &served.drive, "elb-1")?;
+    ensure!(
+        origin.is_some_and(|origin| origin.ends_with("elb-1")),
+        "the repository's origin of an id does not name it"
     );
     Ok(())
 }
@@ -397,15 +404,28 @@ fn a_repository_is_refused<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     match harness.seam().serves(&unserved.repository, &unserved.drive) {
         Err(reason) => {
             ensure!(!reason.trim().is_empty(), "a refusal with no words");
+            let seam = harness.seam();
+            let origin = seam.origin(&unserved.repository, &unserved.drive, "elb-1")?;
+            ensure_eq!(origin, None, "the origin where no repository is served");
             Ok(())
         }
         Ok(()) => Err("a repository that the store does not know is served".into()),
     }
 }
 
+/// The round on what a place of the served repository proposed under the id
+/// `id`, read once by the id and by the origin that the store makes of it.
+fn round_of<H: ClaimStoreHarness>(harness: &H, id: &str, drive: &str) -> RoundRead {
+    let seam = harness.seam();
+    match seam.origin(&harness.served().repository, drive, id) {
+        Ok(origin) => seam.round(origin.as_deref().unwrap_or(id), Some(id), drive),
+        Err(reason) => RoundRead::CouldNotRead { reason },
+    }
+}
+
 /// The read of the round `made` once, held to what the harness made.
-fn read_as_made(seam: &(impl ClaimStore + ?Sized), made: Made) -> Outcome {
-    as_made(seam.round(&made.origin, &made.drive), made)
+fn read_as_made<H: ClaimStoreHarness>(harness: &H, made: Made) -> Outcome {
+    as_made(round_of(harness, &made.origin, &made.drive), made)
 }
 
 /// `read`, a read of the round `made`, held to what the harness made: the
@@ -462,7 +482,7 @@ fn the_round_on_one_version<H: ClaimStoreHarness>(harness: &H) -> Outcome {
         versions: vec![waits.clone()],
     };
     ensure_eq!(
-        seam.round(&made.origin, &drive),
+        round_of(harness, &made.origin, &drive),
         waiting,
         "the round on the origin"
     );
@@ -485,7 +505,7 @@ fn a_round_that_waits<H: ClaimStoreHarness>(harness: &H) -> Outcome {
         matches!(&made.round, RoundRead::Waiting { versions } if !versions.is_empty()),
         "the harness made no version that waits"
     );
-    read_as_made(harness.seam(), made)
+    read_as_made(harness, made)
 }
 
 fn a_round_accepted<H: ClaimStoreHarness>(harness: &H) -> Outcome {
@@ -494,7 +514,7 @@ fn a_round_accepted<H: ClaimStoreHarness>(harness: &H) -> Outcome {
         matches!(&made.round, RoundRead::Ended { end: RoundEnd::Accepted, acts } if acts.len() == 1),
         "the harness made no accept"
     );
-    read_as_made(harness.seam(), made)
+    read_as_made(harness, made)
 }
 
 fn a_round_sent_back_with_its_notes<H: ClaimStoreHarness>(harness: &H) -> Outcome {
@@ -524,7 +544,7 @@ fn a_round_sent_back_with_its_notes<H: ClaimStoreHarness>(harness: &H) -> Outcom
                 == Some("a drive"),
         "the harness made no note on paragraph 3 selecting \"a drive\": {note:?}"
     );
-    read_as_made(harness.seam(), made)
+    read_as_made(harness, made)
 }
 
 fn a_round_dropped<H: ClaimStoreHarness>(harness: &H) -> Outcome {
@@ -533,12 +553,12 @@ fn a_round_dropped<H: ClaimStoreHarness>(harness: &H) -> Outcome {
         matches!(&made.round, RoundRead::Ended { end: RoundEnd::Dropped, acts } if acts.len() == 1),
         "the harness made no drop"
     );
-    read_as_made(harness.seam(), made)
+    read_as_made(harness, made)
 }
 
 fn a_read_that_cannot_run<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     let (origin, drive) = harness.unreadable();
-    match harness.seam().round(&origin, &drive) {
+    match harness.seam().round(&origin, None, &drive) {
         RoundRead::CouldNotRead { reason } => {
             ensure!(
                 !reason.trim().is_empty(),

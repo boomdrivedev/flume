@@ -63,6 +63,7 @@ mod own;
 mod parts;
 mod pending;
 mod prompt;
+mod proposed;
 mod question_moves;
 mod reading;
 mod readings;

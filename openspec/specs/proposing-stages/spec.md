@@ -14,6 +14,20 @@ The prompt of a stage that proposes SHALL give, after its own text, the origin i
 - **WHEN** a kind's stage `conclude` proposes `narrative` and `decision`, and its place's origin is `elaboration:acme/study--cache`
 - **THEN** conclude's prompt holds its own text, then the origin `elaboration:acme/study--cache`, the kinds `narrative` and `decision`, and words that flume waits on the person's round; and the prompt of the kind's stage `gather`, which proposes nothing, holds none of them
 
+### Requirement: A stage is told what names its claims in its store
+
+Where the store of claims takes a correlation id, the prompt of a stage that proposes SHALL say that `BOOM_CORRELATION` names each claim and that none is given the origin. The words of a send back, and of an accept that resumes, SHALL name the origin only for an agent whose environment holds no such variable. Where the store takes no id, each SHALL name the origin alone (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: A store that takes a correlation id
+
+- **WHEN** the engine scenario `a_store_that_takes_a_correlation_id` begins draft over a store that takes one, and `a@1` is accepted under the place's own id
+- **THEN** draft's agent was given that id as `BOOM_CORRELATION` and told to give no claim the origin, and draft is delivered
+
+#### Scenario: An older store
+
+- **WHEN** the engine scenario `an_older_store_is_given_no_id` begins draft over a store that takes none, and `a@1` is accepted under the origin
+- **THEN** draft's agent was given no `BOOM_CORRELATION` and told the origin, and draft is delivered
+
 ### Requirement: A statechart kind's stage waits on its round too
 
 A session of a statechart kind's stage that delivers claims SHALL be told its origin, wait on the person's round and be moved by its end as a simple kind's stage is, and its stage SHALL go on until its sessions ended. A launch of such a kind SHALL be refused as one of a simple kind is, naming the stage by its path, where the repository binds no claims profile or the profile names no origin.

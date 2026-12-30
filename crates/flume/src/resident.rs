@@ -2438,7 +2438,6 @@ impl DriveLead {
         drive: &str,
         sent: &[flume_seams::MemberMessageFacts],
     ) -> BTreeMap<String, flume_core::Signature> {
-        use flume_core::Signature;
         if sent.is_empty() {
             return BTreeMap::new();
         }
@@ -2451,19 +2450,7 @@ impl DriveLead {
                 within.as_secs()
             ))
         });
-        let found = |sent: &flume_seams::MemberMessageFacts| match &keys {
-            Err(why) => Signature::Unread(why.clone()),
-            Ok(keys) => {
-                let of = keys.get(&sent.by).map_or(&[][..], Vec::as_slice);
-                match crate::host::member_messages::signed(drive, of, sent) {
-                    Ok(()) => Signature::Holds,
-                    Err(why) => Signature::Fails(why),
-                }
-            }
-        };
-        sent.iter()
-            .map(|sent| (sent.id.clone(), found(sent)))
-            .collect()
+        crate::host::member_messages::checked(drive, &keys, sent)
     }
 
     /// The keys that stand now for each of `members` in the ledger of

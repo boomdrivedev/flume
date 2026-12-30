@@ -2,6 +2,15 @@
 
 ## ADDED Requirements
 
+### Requirement: No stage proposes without the words that name its claims
+
+A stage that proposes SHALL NOT start while its store of claims cannot say what names them. Its start SHALL be refused with the store's words, until a retry (`a-prompt-is-filled-whole-and-never-sent-with-a-blank`).
+
+#### Scenario: A store that cannot be asked
+
+- **WHEN** the engine scenario `a_store_that_cannot_be_asked_starts_no_proposal` launches the place while the fake claim store cannot be read, and settles it
+- **THEN** no agent opens, and draft is refused with the store's words
+
 ### Requirement: An answer leaves an open elaboration open
 
 In a place whose elaboration is open, a round that ends accepted or dropped SHALL end the round alone. Neither the stage nor the place SHALL end by it: the stage SHALL stay as it stands with its session kept, and go on at the next message (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
@@ -60,14 +69,28 @@ A talk of an open elaboration whose agent is quiet while a version of it waits S
 
 ## MODIFIED Requirements
 
+### Requirement: A stage is told what names its claims in its store
+
+Where the store of claims gives a variable for the id of the place's claims, the prompt of a stage that proposes SHALL say that this variable names each claim and that none is given the origin. The words of a send back, and of an accept that resumes, SHALL name the origin only for an agent whose environment holds no such variable. Where the store takes no id, each SHALL name the origin alone (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: A store that takes a correlation id
+
+- **WHEN** the engine scenario `a_store_that_takes_a_correlation_id` begins draft over a store that takes one, and `a@1` is accepted under the place's own id
+- **THEN** draft's agent was given that id in the store's variable and told to give no claim the origin, and draft is delivered
+
+#### Scenario: An older store
+
+- **WHEN** the engine scenario `an_older_store_is_given_no_id` begins draft over a store that takes none, and `a@1` is accepted under the origin that the place's own id makes
+- **THEN** draft's agent was given no such variable and told that origin, and draft is delivered
+
 ### Requirement: A stage that proposes is told its origin
 
-The prompt of a stage that proposes SHALL give, after its own text, the origin its place's claims name and the kinds of claims the stage proposes. It SHALL say that flume then waits on the person's round, and that a send back comes to the same session with the notes. In a place of an elaboration it SHALL say too that the talk goes on after each answer until the elaboration is closed. A stage that proposes nothing SHALL get none of these words.
+The prompt of a stage that proposes SHALL give, after its own text, what names its place's claims and the kinds of claims the stage proposes. It SHALL say that flume then waits on the person's round, and that a send back comes to the same session with the notes. In a place of an elaboration it SHALL say too that the talk goes on after each answer until the elaboration is closed. A stage that proposes nothing SHALL get none of these words.
 
 #### Scenario: The words of a stage that proposes
 
 - **WHEN** a kind's stage `conclude` proposes `narrative` and `decision`, and its place runs the elaboration `elb-1`
-- **THEN** conclude's prompt holds its own text, then the origin `elb-1`, the kinds `narrative` and `decision`, and words that flume waits on the person's round and that the talk goes on until `elb-1` is closed; and the prompt of the kind's stage `gather`, which proposes nothing, holds none of them
+- **THEN** conclude's prompt holds its own text, then the id `elb-1`, the kinds `narrative` and `decision`, and words that flume waits on the person's round and that the talk goes on until `elb-1` is closed; and the prompt of the kind's stage `gather`, which proposes nothing, holds none of them
 
 ### Requirement: An accept ends a stage only where its agent came to its end
 

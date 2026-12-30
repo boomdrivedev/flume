@@ -25,7 +25,7 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::machine::materials;
 use flume_core::Answer;
-use flume_fakes::{FakeAgent, FakeClaimStore, Plan};
+use flume_fakes::{FakeAgent, FakeClaimStore, Plan, CLAIMS_VARIABLE};
 use flume_seams::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -357,6 +357,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A place of no elaboration: study--cache launched for none has its own id in flume's store as its origin, and a second one, launched once the first was dropped and tidied, has another",
             cites: &["2"],
             run: a_place_of_no_elaboration_has_its_own_origin,
+        },
+        Scenario {
+            name: "proposing stages: A store that takes a correlation id: draft's agent is given the place's own id in the store's variable and told to give no origin, a@1 waits under that id alone, and its accept ends draft",
+            cites: &["56"],
+            run: a_store_that_takes_a_correlation_id,
+        },
+        Scenario {
+            name: "proposing stages: An older store: draft's agent is given no variable of the store and told the origin that the place's own id makes, and the accept of a@1 under the origin ends draft",
+            cites: &["56"],
+            run: an_older_store_is_given_no_id,
+        },
+        Scenario {
+            name: "proposing stages: A store that cannot be asked: no agent of draft opens while the store cannot say what names its claims, and draft is refused with the store's words",
+            cites: &["56"],
+            run: a_store_that_cannot_be_asked_starts_no_proposal,
         },
         Scenario {
             name: "proposing stages: An open talk is told of a send back: conclude, a talk at work, proposed a@1, and ada sends it back with two notes; the next settle records one message at conclude's address, which gives both notes word for word, each with a@1, and says that the talk goes on; conclude goes on in its session, and no later settle, nor one after flume host starts again, records another",
@@ -2747,7 +2762,7 @@ fn a_drop_leaves_what_a_person_proposed(_: &()) -> Outcome {
     let drive = world.held(&id).ok_or("no held state")?.place.drive;
     dropped_now(&world, &id)?;
     ensure_eq!(
-        world.claim_store.round(&world.origin(&id), &drive),
+        world.claim_store.round(&world.origin(&id), None, &drive),
         FakeClaimStore::waiting(&["b@1"]),
         "what waits after the drop"
     );
@@ -2853,6 +2868,101 @@ fn status_of_a_waiting_round(_: &()) -> Outcome {
         status.line.full
     );
     ensure_eq!(status.claims_origin, status.store_id, "the place's origin");
+    Ok(())
+}
+
+/// The id that draft's first agent was given, and its prompt.
+fn draft_given(world: &World, id: &PlaceId) -> Result<(Option<String>, String), String> {
+    let (command, _) = world
+        .terminal
+        .opened(&draft_of(1))
+        .ok_or("no agent opened")?;
+    let given = command.env.get(CLAIMS_VARIABLE).cloned();
+    let prompt = world.prompt(id, &draft_of(1)).ok_or("draft's prompt")?;
+    Ok((given, prompt))
+}
+
+fn a_store_that_takes_a_correlation_id(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+    let (given, prompt) = draft_given(&world, &id)?;
+    ensure_eq!(given, Some(own.clone()), "the agent's variable");
+    ensure!(
+        prompt.contains(&format!(
+            "`{CLAIMS_VARIABLE}` of your environment names each claim that you propose: give none the origin {}",
+            FakeClaimStore::origin_of(&own)
+        )),
+        "draft's prompt does not say to give no origin: {prompt}"
+    );
+    let waiting = FakeClaimStore::waiting(&["a@1"]);
+    world.claim_store.answer(&own, waiting.clone());
+    delivered_draft(&world, &id, waiting)?;
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Hibernating),
+        "draft while its round goes on"
+    );
+    accepted_now(&world, &id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Delivered),
+        "draft once accepted"
+    );
+    Ok(())
+}
+
+fn an_older_store_is_given_no_id(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.take_no_correlation();
+    let id = drafting(&world, false)?;
+    let origin = FakeClaimStore::origin_of(&world.origin(&id));
+    let (given, prompt) = draft_given(&world, &id)?;
+    ensure_eq!(given, None, "the agent's variable");
+    ensure!(
+        prompt.contains(&format!("under the origin {origin}")) && !prompt.contains(CLAIMS_VARIABLE),
+        "draft's prompt: {prompt}"
+    );
+    world
+        .claim_store
+        .answer(&origin, FakeClaimStore::waiting(&["a@1"]));
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    world.host.advance(60);
+    let at = world.host.now();
+    let accept = FakeClaimStore::accepted("ada", 12, at, &["a@1"]);
+    world.claim_store.answer(&origin, accept);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Delivered),
+        "draft once accepted"
+    );
+    Ok(())
+}
+
+fn a_store_that_cannot_be_asked_starts_no_proposal(_: &()) -> Outcome {
+    let world = World::new();
+    world.bind_claims();
+    declaring(&world, vec![paper(false)]);
+    let id = World::id("paper", "cache");
+    let why = "the store cannot be opened";
+    world.claim_store.cannot_read(Some(why));
+    launched(&world.engine.launch(&cache_of("paper", None)))?;
+    world.settle(&id);
+    ensure!(
+        world.terminal.opened(&draft_of(1)).is_none(),
+        "an agent opened with no words of what names its claims"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Refused),
+        "draft"
+    );
+    let status = world.status(&id)?;
+    let draft = status.stages.iter().find(|stage| stage.name == "draft");
+    let words = draft.and_then(|draft| draft.refused_setting.clone());
+    let words = words.ok_or("status says not why draft is refused")?;
+    ensure!(words.contains(why), "why draft is refused: {words}");
     Ok(())
 }
 

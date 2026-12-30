@@ -24,6 +24,7 @@ use crate::joined::SharedState;
 use crate::launch::sha256;
 use crate::machine::words;
 use crate::message::{message_key, FLUME};
+use crate::proposed::{is_id, origin_of, proposed_by, round_of, same, ProposedBy};
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
 use flume_seams::limits::PlaceName;
 use flume_seams::*;
@@ -200,20 +201,20 @@ pub(crate) fn elaborations_launch_id(drive: &str, elaboration: &str, act: &str) 
 /// The brief of the place launched for `owed`, the notes sent on what the
 /// earlier place `earlier` proposed under `origin`, which proposed
 /// `proposed`: one line asking for new versions that answer each note
-/// under the same origin, then each note, then what was `said` before, then
-/// the earlier place and its origin with what it proposed, each written
-/// whole.
+/// under the same name, then each note, then what was `said` before, then
+/// the earlier place with what it proposed, each written whole.
 fn brief_of(
     earlier: &str,
-    origin: &str,
+    by: &ProposedBy,
     owed: &NotesLaunch,
     said: Option<String>,
     proposed: &[String],
 ) -> String {
+    let (origin, under) = (by.named(), same(by));
     let notes: Vec<String> = owed.notes.iter().map(note_words).collect();
     let said = said.map_or(String::new(), |said| format!("{said}\n\n"));
     format!(
-        "{} sent notes on what {earlier} proposed under {origin}: propose new versions of the claims that answer each note, under this same origin.\n\n{}\n\n{said}{earlier} proposed under {origin}, as the claim store's last round on it gives:\n{}",
+        "{} sent notes on what {earlier} proposed under {origin}: propose new versions of the claims that answer each note, {under}.\n\n{}\n\n{said}{earlier} proposed under {origin}, as the claim store's last round on it gives:\n{}",
         owed.person,
         notes.join("\n"),
         proposed.join("\n")
@@ -221,12 +222,14 @@ fn brief_of(
 }
 
 /// The message that gives the notes `owed` to the agent of a place that
-/// proposed under `origin` and stands.
-fn notes_message(origin: &str, owed: &NotesLaunch) -> String {
+/// proposed as `by` names and stands.
+fn notes_message(by: &ProposedBy, owed: &NotesLaunch) -> String {
     let notes: Vec<String> = owed.notes.iter().map(note_words).collect();
     format!(
-        "{} sent notes on what was proposed under {origin}: propose new versions of the claims that answer each note, under this same origin.\n\n{}",
+        "{} sent notes on what was proposed under {}: propose new versions of the claims that answer each note, {}.\n\n{}",
         owed.person,
+        by.named(),
+        same(by),
         notes.join("\n")
     )
 }
@@ -421,7 +424,13 @@ impl Engine {
             .and_then(|read| read.position)
             .unwrap_or(0);
         let read = match self.resolver.claims(profile) {
-            Some(claims) => claims.sends(drive, after),
+            Some(claims) => match claims.sends(drive, after) {
+                SendsRead::Read { last, sends } => self
+                    .with_origins_kept(claims.as_ref(), drive, notes, sends)
+                    .map(|sends| SendsRead::Read { last, sends })
+                    .unwrap_or_else(|reason| SendsRead::CouldNotRead { reason }),
+                unread => unread,
+            },
             None => SendsRead::CouldNotRead {
                 reason: format!("no claims profile is named {profile}"),
             },
@@ -458,6 +467,84 @@ impl Engine {
                 });
             }
         }
+    }
+
+    /// `sends` with each note on what `notes` keep of the place that proposed
+    /// its version, since a launch owed is kept by that. An older store gives
+    /// the note the origin that the id of a place makes. One that takes an id
+    /// gives the id, which a place that an earlier flume launched is not kept
+    /// by. Or why flume's store of `drive` cannot be read, and then nothing of
+    /// the read counts.
+    fn with_origins_kept(
+        &self,
+        claims: &dyn ClaimStore,
+        drive: &str,
+        notes: &DriveNotes,
+        mut sends: Vec<NotesSent>,
+    ) -> Result<Vec<NotesSent>, String> {
+        let mut unknown: Vec<&mut String> = sends
+            .iter_mut()
+            .flat_map(|sent| &mut sent.notes)
+            .filter_map(|note| note.origin.as_mut())
+            .filter(|origin| !notes.origins.contains_key(*origin))
+            .collect();
+        if unknown.is_empty() {
+            return Ok(sends);
+        }
+        let places = self.drives.store(drive).places()?;
+        // Whether the store gave some note an origin, which it is asked for of
+        // each kept place then alone.
+        let older = unknown.iter().any(|named| !is_id(named));
+        for (origin, kept) in &notes.origins {
+            if older && is_id(origin) {
+                let made = origin_of(claims, &kept.repository, drive, origin)?;
+                for named in unknown.iter_mut().filter(|named| ***named == made) {
+                    (**named).clone_from(origin);
+                }
+            }
+            let Some(id) = self.correlation_kept(drive, &places, origin, kept)? else {
+                continue;
+            };
+            for named in unknown.iter_mut().filter(|named| ***named == id) {
+                (**named).clone_from(origin);
+            }
+        }
+        Ok(sends)
+    }
+
+    /// The correlation id of what the place that `kept` holds proposed: the
+    /// `origin` that it is kept by where that is an id, else as its launch in flume's store of `drive` gives it, whose
+    /// places are `places`, the newest launch of that origin; none where the
+    /// store holds none. Or why
+    /// the store cannot be read. The place's document can be gone
+    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    fn correlation_kept(
+        &self,
+        drive: &str,
+        places: &[PlaceFacts],
+        origin: &str,
+        kept: &OriginKept,
+    ) -> Result<Option<String>, String> {
+        if is_id(origin) {
+            return Ok(Some(origin.to_string()));
+        }
+        let store = self.drives.store(drive);
+        let of_the_name = |facts: &&PlaceFacts| {
+            facts.launch.name == kept.name && facts.launch.repository == kept.address
+        };
+        let mut places: Vec<&PlaceFacts> = places.iter().filter(of_the_name).collect();
+        places.sort_by(|one, other| other.launch.launched_at.cmp(&one.launch.launched_at));
+        for facts in places {
+            let events = store.events_of(&facts.id)?;
+            let launched = events.iter().find_map(|event| match event {
+                Event::V10PlaceLaunched(of) => Some(of),
+                _ => None,
+            });
+            if let Some(of) = launched.filter(|of| of.claims_origin.0.as_deref() == Some(origin)) {
+                return Ok(Some(of.elaboration.clone().unwrap_or(facts.id.clone())));
+            }
+        }
+        Ok(None)
     }
 
     /// Makes each launch owed on `drive`, a refused one aside.
@@ -648,7 +735,7 @@ impl Engine {
                 return;
             }
             Ok(SentTo::Place(held)) => {
-                return match self.tell_notes(&held, origin, &owed) {
+                return match self.tell_notes(&held, &owed) {
                     Ok(()) => self.owed_taken(drive, entry, origin, None),
                     Err(why) => self.log(&format!("{sent} stay owed: {why}")),
                 };
@@ -701,10 +788,11 @@ impl Engine {
         }
     }
 
-    /// Records the notes `owed` on `origin` as one message at the address of
+    /// Records the notes `owed` as one message at the address of
     /// the agent of `held`, once. Or why it was not recorded.
-    fn tell_notes(&self, held: &HeldState, origin: &str, owed: &NotesLaunch) -> Result<(), String> {
-        let words = notes_message(origin, owed);
+    fn tell_notes(&self, held: &HeldState, owed: &NotesLaunch) -> Result<(), String> {
+        let by = self.proposed_by(held)?;
+        let words = notes_message(&by, owed);
         self.tell_once(held, &format!("notes-{}", owed.entry), Some(FLUME), &words)
     }
 
@@ -858,13 +946,29 @@ impl Engine {
         owed: &NotesLaunch,
     ) -> Option<String> {
         let claims = self.resolver.claims(&kept.profile)?;
-        let proposed = proposed_words(&claims.round(origin, drive));
+        let places = self.drives.store(drive).places().ok()?;
+        let correlation = self.correlation_kept(drive, &places, origin, kept).ok()?;
+        let proposed = proposed_words(&round_of(
+            claims.as_ref(),
+            &kept.repository,
+            drive,
+            origin,
+            correlation.as_deref(),
+        ));
         if proposed.is_empty() {
             return None;
         }
         let earlier = format!("{}--{}", kept.kind, kept.name);
         let said = self.said_before(drive, origin).ok()?;
-        Some(brief_of(&earlier, origin, owed, said, &proposed))
+        let by = proposed_by(
+            claims.as_ref(),
+            &kept.repository,
+            drive,
+            origin,
+            correlation,
+        )
+        .ok()?;
+        Some(brief_of(&earlier, &by, owed, said, &proposed))
     }
 }
 

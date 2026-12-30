@@ -429,11 +429,12 @@ the store does not serve the repository, or where the stage repeats.
   place's origin. It is the id of the
   [elaboration](/reference/commands/#flume-launch) that the place runs. A
   place launched for the notes on an earlier one keeps that one's origin,
-  and any other place has its own id in flume's store. Each agent of the
-  place gets the origin in its environment, with Boom as
-  `BOOM_CORRELATION`, so an agent names it on no claim. flume gives it
-  after the stage's own text and before the way to stop short too, and
-  says that it then waits on the person's round.
+  and any other place has its own id in flume's store. A Boom that takes
+  a correlation id reads it from the agent's `BOOM_CORRELATION`, so an
+  agent names it on no claim. For an older Boom the agent names
+  `elaboration:<repository>/<id>` on each claim instead. After the
+  stage's own text and before the way to stop short, flume says which of
+  the two names a claim, and that it then waits on the person's round.
 - **Its wait.** Where the stage would end, its claims proposed and its
   agent quiet, or a conversation whose claims still wait at
   `flume finish`, flume hibernates its
@@ -453,13 +454,13 @@ the store does not serve the repository, or where the stage repeats.
   `flume retry` starts it again.
 - **Send back** resumes the stage's own session with the person's
   notes, each with its claim, its paragraph and its words. The agent
-  answers each note with a new version under the same origin, and once
+  answers each note with a new version named the same way, and once
   it is quiet again the stage waits on the next round.
 - **Drop**, a reject that says neither, or a withdrawal by the author
   drops the place, `over/dropped`, with flume's words naming each act. In
   an elaboration it ends nothing.
 - **No round of its own.** Where the store holds no version of the
-  origin, or only a round that ended before the stage began, the stage
+  place, or only a round that ended before the stage began, the stage
   ends short in flume's words naming the origin, and `flume retry`
   starts it again.
 

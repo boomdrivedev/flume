@@ -1435,7 +1435,11 @@ fn an_elaboration_goes_on_on_another_computer(_: &()) -> Outcome {
         "this host took the other's launch"
     );
     ensure_eq!(world.claim_store.log.count("withdraw"), 0, "withdrawn");
-    ensure_eq!(world.claim_store.round(origin, drive), waits, "what waits");
+    ensure_eq!(
+        world.claim_store.round(origin, None, drive),
+        waits,
+        "what waits"
+    );
 
     // Each fake host draws the same ids, so this one draws some first.
     let other = World::new();
@@ -2470,7 +2474,7 @@ fn a_newer_try_keeps_the_drafts(_: &()) -> Outcome {
             "{launch}: the withdrawals"
         );
         ensure_eq!(
-            world.claim_store.round(&origin, &held.place.drive),
+            world.claim_store.round(&origin, None, &held.place.drive),
             round,
             "{launch}: what waits"
         );

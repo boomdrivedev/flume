@@ -23,7 +23,7 @@ The set that this tree pins, `8636a05e1e55`, holds them.
 | A member's move (13) | `v10.MoveMade`, answered by `v1.MoveAnswered` |
 | A member's message (14) | `MemberMessageSent`, answered by `MemberMessageAnswered` |
 
-One part waits on another tool's release. **Boom takes `--correlation`** on `propose`, `supersede` and `wait`, and gives the id of each noted version in `boom sends` (`a-version-carries-the-correlation-id-of-the-place-that-proposed-it@a99220c79976`). The pinned 0.51.0 does not. The pin and the version that the profile needs are the last task, and nothing else waits for them.
+No part waits on another tool's release. A boom that takes `--correlation` on `propose`, `supersede` and `wait` gives the id of each noted version in `boom sends` (`a-version-carries-the-correlation-id-of-the-place-that-proposed-it@a99220c79976`). The pinned 0.51.0 does not. flume asks the boom that it runs which it is, and works with both (2). The pin in `devenv.nix` moves with the release of Boom, as a unit of its own.
 
 ### Rules
 
@@ -50,7 +50,9 @@ One part waits on another tool's release. **Boom takes `--correlation`** on `pro
 ## Decisions
 
 1. **A launch names its elaboration.** `Launch` and `PlaceRecord` gain `elaboration`, an id or none, from the offer's field or `flume launch --elaboration <id>`. A tool that starts elaborations with no cloud uses the option. `PlaceLaunched.elaboration` holds it, and `homes.rs` gets its row.
-2. **`claims_origin` holds the one id.** At the launch it is the elaboration's id, else the id of an earlier place that this one follows for its notes, else the place's own id in flume's store. Every reader of it stays as it is. The claims seam loses `origin`, which made the name, and gains `serves(repository, drive)`, which refuses a repository that the store does not know, and `variables(id)`, which gives the variables of an agent's environment. So the core never writes `BOOM_CORRELATION`. Each agent of a place that keeps an id gets it, since any agent can propose. No layer's table can set it.
+2. **`claims_origin` holds the one id.** At the launch it is the elaboration's id, else the id of an earlier place that this one follows for its notes, else the place's own id in flume's store. Every reader of it stays as it is. The claims seam gains `serves(repository, drive)`, which refuses a repository that the store does not know, and `variables(id)`, which gives the variables of an agent's environment, and none where the store takes no id. So the core never writes `BOOM_CORRELATION`. The seam's `origin(repository, drive, id)` makes the name by which a store that takes no id finds a version, `elaboration:<repository>/<id>`, from the id alone. So nothing beside the id is kept, and all places of one elaboration share it. Each agent of a place that keeps an id gets it, since any agent can propose. No layer's table can set it.
+   - What boom can do is asked and never read from its version: `boom wait --help` once for each build of boom. A round is read by the id where boom takes it, and by the origin always, so a place goes on when its boom is updated under it.
+   - A place that an earlier flume launched keeps its `elaboration:<repository>/<place>` in `claims_origin`, which is told from an id by its form. Its id is then its elaboration's or its own.
    - Not taken: a second field beside `claims_origin`. Two names of one thing part from each other.
 3. **An answer ends the round alone.** `round.rs` asks one function, `ends_by_its_round(held)`: true where the place names no elaboration, and where its elaboration is closed. Where it is false, an accept or a drop records the round as taken and leaves the stage as it stands, asleep with its session kept. The agent goes on at the next message. A stage of claims that took a round and then goes quiet with nothing new is idle, and does not end short: it answered a message. One that never proposed still ends short.
 4. **The agent hears of an answer with its next words.** `talk-round.json` holds the acts that the agent was not told of. The next words recorded for it, a message, a send back, a note or an answer to its question, begin with them, and the same write takes them out. Nobody is woken for an accept.
@@ -87,7 +89,7 @@ One part waits on another tool's release. **Boom takes `--correlation`** on `pro
 
 ## Risks / Trade-offs
 
-- [A place that waits on its round as flume is updated has a name that the newer boom does not know] → its caller answers it before the update, or drops it and launches again. The guide on the update says so.
+- [A read of a round by two names costs two calls of boom] → each is short, and flume reads a round as its store changes.
 - [A caller finishes a place of an elaboration by habit] → the refusal says where to close it, and nothing changes.
 - [A send made in the moment of the close has a lower entry, and opens nothing] → flume's log names the send, and the page shows the elaboration closed.
 - [The computer's copy of the account's keys cannot be read] → a member's message waits unanswered, its signals count as new, and the log says why.
@@ -97,6 +99,6 @@ One part waits on another tool's release. **Boom takes `--correlation`** on `pro
 
 ## Migration Plan
 
-1. A boom that takes `--correlation` is released, and the tree pins it.
-2. This flume is installed with it.
+1. This flume is installed, with the boom that stands. A place that waits on its round goes on.
+2. A boom that takes `--correlation` is installed when it is released. Each place goes on by both names.
 3. To go back, install the earlier flume. Places launched since then are dropped first, as the earlier flume reads no round of theirs.

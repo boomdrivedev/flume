@@ -7,7 +7,7 @@ An agent that proposed something is done today once the person answers: an accep
 ## What Changes
 
 - A place keeps the elaboration that it runs, which its launch names. Every claim that the place proposes carries one id, the elaboration's, or the place's own where no elaboration started it. The agent gets it in `BOOM_CORRELATION`.
-- **BREAKING** flume reads a round and a send by that id, and no longer by `elaboration:<repository>/<place>`. It needs a boom that takes `--correlation`, and refuses an older one.
+- flume reads a round and a send by that id, and by the origin that the id makes, `elaboration:<repository>/<id>`, which names the versions of a boom that takes no id. It asks the installed boom which it is, and refuses none for it. A place that an earlier flume launched goes on under its own origin.
 - In an open elaboration an accept and a drop end the round alone. The agent is told of them with the next words that it gets. A send back reaches it as before.
 - A close reaches flume in its own store, as a request to merge does: `ElaborationCloseRequested`, by the launch. flume does it once, also where the computer was off.
 - **BREAKING** `flume finish` of an elaboration's place is refused, and names the way to close it: on its page, or with Rollway's command. That command gives the two facts of the close, `--later-stages` and `--boom-entry`, and flume then closes the place.
@@ -18,7 +18,7 @@ An agent that proposed something is done today once the person answers: an accep
 - A member's signed message, `MemberMessageSent`, reaches the agent of an open elaboration, and flume answers it.
 - An elaboration that moves goes on. On its own computer the talk stands under the newer lease. On another it starts anew from the record, and the first computer drops its place.
 
-The forms are published, and this tree pins their set. One part waits for a release of Boom that takes `--correlation`, and is the last task.
+The forms are published, and this tree pins their set. No part waits for a release of another tool.
 
 ## Capabilities
 
@@ -30,17 +30,16 @@ The forms are published, and this tree pins their set. One part waits for a rele
 
 - `proposing-stages`: an answer ends the round alone in an open elaboration, and the agent hears of it with the next words.
 - `sent-notes`: a send goes to the elaboration itself, as a message or by opening it again.
-- `claims-profile`: the round and the sends are read by the correlation id.
+- `claims-profile`: the variable and the origin of an id, and what Boom does not serve.
 - `launching`: what a place keeps for its claims, and what refuses a launch.
 - `launch-offers`: an offer of version 10 names its elaboration, and an elaboration that moves.
 - `question-moves`: asking back, a set that is asked again, and each move of version 10.
 - `drive-store-schema`: the elaboration in `PlaceLaunched`, the request to close, `QuestionAskedBack`, and a member's message with its answer.
 - `start-integrity`: only an agent of a place that keeps an origin gets the variables of its claim store.
-- `seam-contracts` and `seam-fakes`: the claim store's seam names no origin, and gives the variables of an agent's environment.
+- `seam-contracts` and `seam-fakes`: the claim store's seam gives the variables of an agent's environment, and makes the origin of an id.
 
 ## Impact
 
 - Code: `flume-events` and `flume-host-socket` (generated anew from the pinned forms), `flume-seams` (the claim store's seam, the held state), `flume-core` (launch, round, talk, notes, acts, status), `flume-fakes`, `flume-conformance`, and in `flume` the boom profile, the commands and flume host, which checks a member's signature by its copy of the account's keys.
-- `devenv.nix` pins the first boom that takes `--correlation`.
 - The site's pages on kinds, callers and commands.
-- Other tools: Boom gives `--correlation`. The cloud's broker writes the request to close. Rollway's command closes an elaboration on a drive with no cloud. Weir's kind format takes the key `closes_itself`.
+- Other tools: The cloud's broker writes the request to close. Rollway's command closes an elaboration on a drive with no cloud. Weir's kind format takes the key `closes_itself`.
