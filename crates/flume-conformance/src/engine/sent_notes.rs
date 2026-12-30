@@ -195,7 +195,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_brief_holds_what_was_said,
         },
         Scenario {
-            name: "sent notes: A place whose work waits in the merge queue: the last agent of a place of elb-1 delivered, and the merge queue holds its submission, so no agent of it reads a message; ada's send in entry 3712 launches one place in elb-1, whose brief holds the note, and the first place gets no message",
+            name: "sent notes: A place whose work waits in the merge queue: the last agent of a place of elb-1 delivered, and the merge queue holds its submission, so no agent of it reads a message; ada's send in entry 3712 launches one place in elb-1, whose brief holds the note, and the first place gets no message; so it is with a place of no elaboration, whose kind is launched under the place's own id",
             cites: &["203", "2"],
             run: a_place_whose_work_waits_in_the_merge_queue,
         },
@@ -1806,34 +1806,43 @@ fn one_computer_acts_on_a_send(_: &()) -> Outcome {
 }
 
 fn a_place_whose_work_waits_in_the_merge_queue(_: &()) -> Outcome {
-    let world = World::new();
-    studying(&world);
-    let mut lands = study();
-    lands.lands = true;
-    lands.stages.truncate(1);
-    world.kinds.set_kinds(REPOSITORY, vec![lands]);
-    world.queue.plan_submits(vec![Plan::Hold]);
-    let id = elaborated(&world, "main")?;
-    world.settle(&id);
-    world.commit("study/cache", &["gather.md"]);
-    world.settle(&id);
-    let held = world.held(&id).ok_or("no held state")?;
-    ensure_eq!(
-        (held.phase, held.submission.submits),
-        (Phase::Live, 1),
-        "the place's phase and its submissions"
-    );
-    sent_on(&world, ELABORATION, 3712)?;
-    ensure_eq!(noted(&world, &id, 3712)?, None, "the first place's message");
-    let new = held_for_notes(&world, "cache-notes-3712")?;
-    ensure_eq!(
-        new.place.elaboration.as_deref(),
-        Some(ELABORATION),
-        "the new place's elaboration"
-    );
-    let brief = new.place.brief.unwrap_or_default();
-    ensure!(brief.contains("say why"), "the new place's brief: {brief}");
-    ensure_eq!(notes_of(&world, "local").launches, vec![], "the notes owed");
+    for elaboration in [Some(ELABORATION), None] {
+        let world = World::new();
+        studying(&world);
+        let mut lands = study();
+        lands.lands = true;
+        lands.stages.truncate(1);
+        world.kinds.set_kinds(REPOSITORY, vec![lands]);
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = match elaboration {
+            Some(_) => elaborated(&world, "main")?,
+            None => launched_study(&world, "cache", "main")?,
+        };
+        let origin = world.origin(&id);
+        world.settle(&id);
+        world.commit("study/cache", &["gather.md"]);
+        world.settle(&id);
+        let held = world.held(&id).ok_or("no held state")?;
+        ensure_eq!(
+            (held.phase, held.submission.submits),
+            (Phase::Live, 1),
+            "the place's phase and its submissions"
+        );
+        sent_on(&world, &origin, 3712)?;
+        ensure_eq!(noted(&world, &id, 3712)?, None, "the first place's message");
+        let new = held_for_notes(&world, "cache-notes-3712")?;
+        ensure_eq!(
+            (
+                new.place.elaboration.as_deref(),
+                new.place.claims_origin.as_deref()
+            ),
+            (elaboration, Some(origin.as_str())),
+            "the new place's elaboration and origin"
+        );
+        let brief = new.place.brief.unwrap_or_default();
+        ensure!(brief.contains("say why"), "the new place's brief: {brief}");
+        ensure_eq!(notes_of(&world, "local").launches, vec![], "the notes owed");
+    }
     Ok(())
 }
 

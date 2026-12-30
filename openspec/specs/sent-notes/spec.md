@@ -229,14 +229,19 @@ Where a live place of the origin stands on the host, was not closed and has an a
 - **WHEN** the same scenario sends a note on what a live place of no elaboration proposed
 - **THEN** its agent gets the message, and no place is launched
 
-### Requirement: Notes that no agent can read launch their elaboration again
+### Requirement: Notes that no agent can read launch their kind again
 
-Where the elaboration is open, and its newest place, made here, landed or has no agent left, as one whose work waits in the merge queue, a send SHALL launch its kind in a new place of the same elaboration. Where that place was dropped, the notes SHALL stay owed until the elaboration is launched again, whose agent then gets them, and flume's log SHALL say once what they wait for. No notes SHALL be let go meanwhile.
+Where the elaboration is open, and its newest place, made here, landed or has no agent left, as one whose work waits in the merge queue, a send SHALL launch its kind in a new place of the same elaboration. Where that place was dropped, the notes SHALL stay owed until the elaboration is launched again, whose agent then gets them, and flume's log SHALL say once what they wait for. For a place of no elaboration, its kind SHALL be launched again under its own id.
 
 #### Scenario: A place whose work waits in the merge queue
 
 - **WHEN** the last agent of a place of `elb-1` delivered, the merge queue holds its submission, and ada sends a note on its version in entry 3712
 - **THEN** one place is launched in `elb-1` with the note in its brief, and the first place gets no message
+
+#### Scenario: Work of no elaboration that waits in the merge queue
+
+- **WHEN** the same happens to a place that no elaboration started
+- **THEN** its kind is launched once in a new place under the first one's id, with the note in its brief, and the first place gets no message
 
 #### Scenario: A dropped place of an open elaboration
 
