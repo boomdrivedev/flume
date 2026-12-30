@@ -57,6 +57,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_host_declines_naming_the_first_thing_it_lacks,
         },
         Scenario {
+            name: "launch offers: a_decline_says_each_cause_apart: each cause of a decline, a missing clone, kind, stream and room and each thing in the way of a host that has them, is declined for its nearest lack with words that open with the cause and say when flume looks again",
+            cites: &["4", "102"],
+            run: a_decline_says_each_cause_apart,
+        },
+        Scenario {
+            name: "launch offers: a_kept_branch_taken_away_frees_its_offer: an offer declined for a kept branch is taken and launched under the same lease, with no new offer, once the branch is gone",
+            cites: &["4", "102"],
+            run: a_kept_branch_taken_away_frees_its_offer,
+        },
+        Scenario {
             name: "launch offers: a_stream_with_a_stage_waiting_has_no_room: an offer into a stream where a stage waits for room is declined for room",
             cites: &["4", "102"],
             run: a_stream_with_a_stage_waiting_has_no_room,
@@ -548,6 +558,231 @@ fn a_host_declines_naming_the_first_thing_it_lacks(_: &()) -> Outcome {
         declines[2].4
     );
     ensure_eq!(world.takes(), vec![], "the takes");
+    Ok(())
+}
+
+/// A cause of a decline: its name, what brings it about in a world that
+/// keeps the clone, what the offer asks for, the lack that the decline
+/// names, how its words open and what else they name.
+type Declined = (
+    &'static str,
+    fn(&World) -> Outcome,
+    fn(&mut Offer),
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+/// launch-offers' "Each cause of a decline".
+fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
+    let causes: [Declined; 13] = [
+        (
+            "no clone",
+            |_| Ok(()),
+            |offer| offer.repository = "acme/gone".into(),
+            "repository",
+            "this host keeps no clone of acme/gone",
+            "acme/gone",
+        ),
+        (
+            "a branch that flume kept",
+            |world| kept_by_hand(world, None).map(drop),
+            |_| {},
+            "repository",
+            "a branch is in the way, and the repository is here",
+            "fix/store-drives that flume kept",
+        ),
+        (
+            "a branch that flume did not make",
+            |world| {
+                let main = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+                world.git.set_branch(REPOSITORY, "fix/store-drives", &main);
+                Ok(())
+            },
+            |_| {},
+            "repository",
+            "a branch is in the way, and the repository is here",
+            "flume did not make it",
+        ),
+        (
+            "a saved commit",
+            |_| Ok(()),
+            |offer| offer.saved = Some("5598233e9f0c2b3a5598233e9f0c2b3a5598233e".into()),
+            "repository",
+            "its saved commit cannot be fetched, and the repository is here",
+            "5598233e9f0c2b3a5598233e9f0c2b3a5598233e",
+        ),
+        (
+            "a base that does not read",
+            |world| {
+                let reason = "no such base".into();
+                let refused = BaseRevision::Refused { reason };
+                world.queue.set_base(REPOSITORY, "main", refused);
+                Ok(())
+            },
+            |_| {},
+            "repository",
+            "its base cannot be used, and the repository is here",
+            "no such base",
+        ),
+        (
+            "a binding that does not read",
+            |world| {
+                world.kinds.unreadable_binding(REPOSITORY, "a bad table");
+                Ok(())
+            },
+            |_| {},
+            "repository",
+            "the repository's settings for flume cannot be used, and the repository is here",
+            "a bad table",
+        ),
+        (
+            "no such kind",
+            |world| {
+                holds(world, "acme", "/kinds/acme", &[("review", 1, '1')]);
+                Ok(())
+            },
+            |offer| offer.kind = "acme/review@1".into(),
+            "kind",
+            "",
+            "acme/review@1",
+        ),
+        (
+            "a change of the name on the base",
+            |world| {
+                let main = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+                let facts = ChangeFacts {
+                    archived: true,
+                    ..ChangeFacts::default()
+                };
+                world.change.set(REPOSITORY, &main, "store-drives", facts);
+                Ok(())
+            },
+            |offer| offer.kind = "change".into(),
+            "kind",
+            "a change of its name is in the way or could not be read, and the kind is here",
+            "already holds a change named store-drives",
+        ),
+        (
+            "a name that makes no place",
+            |_| Ok(()),
+            |offer| offer.name = "store drives".into(),
+            "kind",
+            "its name cannot be used, whatever its kind",
+            "the name store drives gives no valid branch",
+        ),
+        (
+            "a hold",
+            |_| Ok(()),
+            |offer| offer.hold_submission = true,
+            "kind",
+            "it asks for a hold, which flume has for no kind",
+            "work has no hold",
+        ),
+        (
+            "no such stream",
+            |_| Ok(()),
+            |offer| offer.stream = Some("nowhere".into()),
+            "stream",
+            "",
+            "nowhere",
+        ),
+        (
+            "a full stream",
+            |world| {
+                with_work(world);
+                placed(world, "work", "research", "busy", 0).map(drop)
+            },
+            |offer| {
+                offer.kind = "research".into();
+                offer.stream = Some("work".into());
+            },
+            "room",
+            "",
+            "the stream work runs its bound of 1 agents",
+        ),
+        (
+            "a stage that waits before it",
+            |world| {
+                with_work(world);
+                placed(world, "work", "research", "first", 0)?;
+                placed(world, "work", "research", "second", 0).map(drop)
+            },
+            |offer| {
+                offer.kind = "research".into();
+                offer.stream = Some("work".into());
+            },
+            "room",
+            "",
+            "a stage waits for room in the stream work",
+        ),
+    ];
+    for (cause, stands, asks, lack, opens, names) in causes {
+        let world = World::new();
+        world.keep_clone();
+        stands(&world).map_err(|why| format!("{cause}: {why}"))?;
+        world.bring_offer(&offer(&world, "launch-a", asks));
+        let decided = world.decide_offers()?;
+        let declines = world.declines();
+        let [(_, 1, _, named, words)] = declines.as_slice() else {
+            return Err(format!("{cause}: not declined once: {decided:?}"));
+        };
+        ensure_eq!(named.as_str(), lack, format!("{cause}: the lack"));
+        ensure!(
+            words.starts_with(opens) && words.contains(names),
+            "{cause}: the decline's words: {words}"
+        );
+        ensure!(
+            words.contains("looks again about every 60 seconds")
+                && words.contains("with no new offer"),
+            "{cause}: the words say not when flume looks again: {words}"
+        );
+        let logged = world.host.logged.calls();
+        let line = logged.iter().find(|line| line.contains("declined lease 1"));
+        let line = line.ok_or_else(|| format!("{cause}: no line of the decline"))?;
+        // The line names a thing as lacking only where the host lacks it.
+        let missing = opens.is_empty() || cause == "no clone";
+        ensure_eq!(
+            line.contains(&format!("lacking its {lack}")),
+            missing,
+            format!("{cause}: the log's line: {line}")
+        );
+    }
+    Ok(())
+}
+
+/// launch-offers' "A kept branch taken away".
+fn a_kept_branch_taken_away_frees_its_offer(_: &()) -> Outcome {
+    let branch = "fix/store-drives";
+    let world = World::new();
+    world.keep_clone();
+    kept_by_hand(&world, None)?;
+    world.bring_offer(&try_of(&world, "launch-b", "work-2"));
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 0, "launched over the branch");
+    ensure_eq!(world.declines().len(), 1, "the declines");
+    ensure!(
+        matches!(left.as_slice(), [why] if why.starts_with("a branch is in the way")),
+        "why it waits: {left:?}"
+    );
+    let logged = world.host.logged.calls();
+    let said = logged
+        .iter()
+        .filter(|line| line.contains("left for a later look, about every 60 seconds"));
+    ensure_eq!(said.count(), 1, "the lines that say when it is looked at");
+
+    world.git.delete_branch(REPOSITORY, branch);
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 1, format!("the places, left {left:?}"));
+    ensure_eq!(world.declines().len(), 1, "the declines at the end");
+    let takes = world.takes();
+    ensure!(
+        matches!(takes.as_slice(), [(launch, 1, _, _)] if launch == "launch-b"),
+        "the takes: {takes:?}"
+    );
+    let main = world.git.branch_head(REPOSITORY, "main");
+    let now = world.git.branch_head(REPOSITORY, branch);
+    ensure_eq!(now, main, "the new branch");
     Ok(())
 }
 

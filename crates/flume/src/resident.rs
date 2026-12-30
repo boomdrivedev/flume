@@ -1474,7 +1474,7 @@ pub trait Keeps: Send + Sync + 'static {
 }
 
 /// How long after a run of the lead over every store ended the next begins.
-const LEADS: Duration = Duration::from_secs(60);
+const LEADS: Duration = Duration::from_secs(flume_core::LOOKS_AGAIN);
 
 /// Leads flume's stores until `stop` is cancelled.
 /// The lead runs over every store at once, and again a minute after each such

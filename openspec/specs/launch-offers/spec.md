@@ -195,6 +195,24 @@ flume host SHALL decline an open offer it cannot take by committing `v5.LaunchDe
 - **WHEN** the engine scenario `a_host_declines_naming_the_first_thing_it_lacks` brings an offer of a repository the fake host has no clone of, one of a kind that no lock records, one naming a stream the host does not declare, one whose stream has no room, and one of no clone naming no declared stream
 - **THEN** the store holds one decline of each, naming `repository`, `kind`, `stream`, `room` and `repository` in turn, the kind's naming the lock
 
+### Requirement: A decline says its cause apart from its lack
+
+Where the host has the thing that the lack's word names and something else stands in the way, a decline's words SHALL open with that cause, and the decline SHALL carry the nearest of the four words: `repository` for a branch, a saved commit, a base, settings, a folder or a merge queue, and `kind` for a change of the name, the name itself or a hold. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
+
+#### Scenario: Each cause of a decline
+
+- **WHEN** the engine scenario `a_decline_says_each_cause_apart` brings an offer for each cause of its table: no clone, a kept branch, a branch flume did not make, a saved commit, a base and a binding that do not read, no such kind, a change of the name on the base, a name that makes no place, a hold, no such stream, a full stream and a stage that waits before it
+- **THEN** each is declined once for the lack its row names, its words open with its cause and say when flume looks again, and the log says "lacking" only of a clone, a kind, a stream and room that are not there
+
+### Requirement: An offer that waits says when it is looked at again
+
+Each decline's words, the log's line of an offer that is left and status SHALL say when flume host looks at the offer again: 60 seconds after the last run of its lead over every store, and at each change of the store's offers. Once nothing is in the way and its lease stands, flume host SHALL take the launch with no new offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: A kept branch taken away
+
+- **WHEN** the engine scenario `a_kept_branch_taken_away_frees_its_offer` has an offer declined for a branch that flume kept, removes the branch while the lease stands, and decides the offers again
+- **THEN** the host takes the same lease and launches its place from the base, with no new offer and no second decline
+
 ### Requirement: A stream has room for an offer while a stage would start in it now
 
 A stream SHALL have room for an offer where no stage waits for room in it, and the agents running on the host and in the stream are under the host's bound and the stream's less what its other labels hold reserved, as a stage's start counts them. A host with no bound and a stream with none SHALL have room.

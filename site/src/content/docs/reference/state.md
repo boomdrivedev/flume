@@ -327,6 +327,15 @@ one, it declines the offer by `LaunchDeclined`, once for each lack it
 names, and takes it once it lacks nothing. flume fetches no saved commit
 yet, so it declines an offer that names one, for its `repository`.
 
+The four words name no thing that stands in the way of a host that has the
+repository and the kind, such as a branch that already stands under the
+place's name. Such a decline carries the nearest word, and its `words` open
+with the cause: "a branch is in the way, and the repository is here". They
+end with when flume host looks again: about every 60 seconds, and at each
+change of the drive's offers. Once nothing is in the way and the lease still
+stands, it takes the launch with no new offer. So a branch that a person
+renames or removes frees the launch within about a minute.
+
 A launch at a newer lease, and a later launch of the same planned work
 under the same kind and name, goes on from the branch that this computer
 kept of the earlier one, at its head. It waits while the earlier place
