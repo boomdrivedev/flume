@@ -1512,12 +1512,15 @@ that they came, and answers each on that connection by its id, as
 It answers `kept` only once the drive's store holds the amendment, and
 one sent again in the same way. For a place that the computer holds no
 more, it answers from what the drive's store holds of it: `kept`,
-`refused` with `landed`, or `refused` with `ended`. One that is not kept
-stops none after it. A fault of the computer, as a store that takes no
-event, an amendment of a drive that the account's `host.toml` does not
-name, and one of a place whose work goes on and that this computer does
-not hold, get no answer: one line names the place and the amendment's id
-and why, and the cloud sends the amendment again on a later connection.
+`refused` with `landed`, or `refused` with `ended`, the last two only
+where the store shows that end. One that is not kept stops none after
+it. A fault of the computer, as a store that takes no event, an
+amendment of a drive that the account's `host.toml` does not name, one
+of a place whose work goes on and that this computer does not hold, and
+one of a place that the computer's copy of the drive's store does not
+know, since that copy can be behind, get no answer: one line names the
+place and the amendment's id and why, and the cloud sends the amendment
+again on a later connection.
 No line holds an amendment's words.
 
 The cloud also sends each drive's follows of other drives' releases

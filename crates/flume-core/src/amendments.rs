@@ -791,8 +791,8 @@ impl Engine {
     /// Keeps `amendment` with the place whose id in the store of `drive` is
     /// `store_id`, as [`Engine::amend`] does. For a place that this computer
     /// holds no more it answers what the drive's store says: kept where the
-    /// store keeps that id with the place, landed, or ended, also where the
-    /// store has no such place.
+    /// store keeps that id with the place, and landed or ended only where the
+    /// store shows that end.
     pub fn amend_in_drive(
         &self,
         drive: &str,
@@ -828,7 +828,9 @@ impl Engine {
 
     /// The answer to the amendment `id` of the place `store_id`, which this
     /// computer does not hold, from what the store of `drive` says of it. A
-    /// place whose work goes on has none, since it runs elsewhere.
+    /// place whose work goes on has none, since it runs elsewhere. A place
+    /// that the store does not know has none either: this computer's copy of
+    /// the store can be behind.
     fn amended_in_store(
         &self,
         drive: &str,
@@ -841,8 +843,9 @@ impl Engine {
         };
         let facts = self.drives.store(drive).place(store_id);
         let Some(facts) = facts.map_err(Unanswered::Fault)? else {
-            let why = format!("the store of the drive {drive} has no place {store_id}");
-            return Ok(over(WorkEnded::Ended, why));
+            return Err(Unanswered::NoPlace(format!(
+                "this computer's copy of the store of the drive {drive} does not know the place {store_id}, and can be behind"
+            )));
         };
         if facts.amendments.iter().any(|of| of.id == id) {
             let stored = self.store.stored(drive, store_id);

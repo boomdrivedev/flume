@@ -809,12 +809,12 @@ A relay SHALL end, with nothing sent, within a second after its page leaves it o
 
 ### Requirement: flume host answers each amendment by its id
 
-`flume host` SHALL answer an amendment by its id with `v10.AmendmentAnswered`, on the connection that it came by, as `flume amend` answers it. It SHALL send `kept` only once the store holds the amendment, and SHALL answer one sent again in the same way. The amendments after one that is not kept SHALL be taken. For a place that it holds no more it SHALL answer what the drive's store says of the place, and `ended` where the store has none.
+`flume host` SHALL answer an amendment by its id with `v10.AmendmentAnswered`, on the connection that it came by, as `flume amend` answers it. It SHALL send `kept` only once the store holds the amendment, and SHALL answer one sent again in the same way. The amendments after one that is not kept SHALL be taken. For a place that it holds no more it SHALL answer what the drive's store says of the place, and SHALL say `landed` or `ended` only where the store shows that end.
 
 #### Scenario: Each answer
 
-- **WHEN** the test `each_answer_to_an_amendment_goes_to_the_cloud` sends an amendment of a running place, of a submitted place, of a landed place, of a dropped place and of a place that the store does not have
-- **THEN** the answers are `kept` not queued, `kept` queued, `refused` `landed`, `refused` `ended` and `refused` `ended`, each with the amendment's id
+- **WHEN** the test `each_answer_to_an_amendment_goes_to_the_cloud` sends an amendment of a running place, of a submitted place, of a landed place and of a dropped place
+- **THEN** the answers are `kept` not queued, `kept` queued, `refused` `landed` and `refused` `ended`, each with the amendment's id
 
 #### Scenario: Sent again on the next connection
 
@@ -828,7 +828,7 @@ A relay SHALL end, with nothing sent, within a second after its page leaves it o
 
 ### Requirement: A fault of the computer gets no answer
 
-Where a fault of the computer and not of the amendment keeps flume host from taking it, as a store that refuses the commit, or the work of the place goes on and this host does not hold it, or the cloud did not name version 10 in `v4.Spoken`, it SHALL send no answer and SHALL say one line with the place, the id and why, and no words of the amendment. The socket SHALL stay open, and an amendment sent again on a later connection SHALL be taken anew.
+Where a fault of the computer keeps flume host from taking an amendment, it SHALL send no answer and SHALL say one line with the place, the id and why, and no words of the amendment. Such a fault is a store that refuses the commit, a place that this host does not hold and whose work goes on, one that its copy of the store does not know, since the copy can be behind, or a cloud that did not name version 10 in `v4.Spoken`. The socket SHALL stay open, and one sent again later SHALL be taken anew.
 
 #### Scenario: A store that refuses the commit
 
@@ -839,6 +839,11 @@ Where a fault of the computer and not of the amendment keeps flume host from tak
 
 - **WHEN** the test `an_amendment_of_a_place_elsewhere_gets_no_answer` has the cloud send an amendment of a place that the drive's store holds, whose work goes on and which another host made
 - **THEN** no answer is sent, and one line names the place and says that this computer does not hold it
+
+#### Scenario: A place that the store does not know
+
+- **WHEN** the test `an_amendment_of_a_place_the_store_does_not_know_gets_no_answer` has the cloud send an amendment of a place that this computer's copy of the drive's store does not know, and send it again once the copy shows that the place was dropped
+- **THEN** no answer is sent the first time and one line names the place and the id and says that the copy does not know the place, and the second time the answer is `refused` `ended`
 
 ### Requirement: The host says that it takes amendments
 

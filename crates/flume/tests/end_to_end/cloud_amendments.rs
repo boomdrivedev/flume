@@ -221,6 +221,49 @@ async fn an_amendment_of_a_place_elsewhere_gets_no_answer() {
     of.host.stop().await;
 }
 
+/// host-socket's "A place that the store does not know": the computer's copy
+/// of the drive's store is behind, and later shows the place's end.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_amendment_of_a_place_the_store_does_not_know_gets_no_answer() {
+    let (world, other) = (of_atlas(), of_atlas());
+    let (id, place) = fix(&other, "one");
+    let dropped = other.engine().drop_place(&id, true);
+    assert_eq!(dropped.refusal(), None);
+    let facts = other.drives.store("atlas").place(&place);
+    let facts = facts.expect("the store").expect("the other's place");
+    assert!(facts.ended.is_some(), "the other's store shows no end");
+    let of = Amending::over("amended-behind", world, &[4, 10]).await;
+    let given = amendment("a", None);
+    of.cloud.act(sent("atlas", &place, &given));
+    let lines = || {
+        let said = of.host.said_of("acct-1").into_iter();
+        let named = said.filter(|line| line.contains(&place));
+        named.collect::<Vec<String>>()
+    };
+    let said = until_held("the line", || {
+        let said = lines();
+        (!said.is_empty()).then_some(said)
+    })
+    .await;
+    assert_eq!(said.len(), 1, "one line: {said:?}");
+    for part in ["does not know the place", &"a".repeat(32)] {
+        assert!(said[0].contains(part), "{said:?}");
+    }
+    assert!(!said[0].contains(NEW), "{said:?}");
+    of.host.read_all(&of.cloud).await;
+    assert_eq!(of.answers(0, 0).await, []);
+    assert!(!of.cloud.ended(0), "the socket closed");
+
+    // The copy catches up, and the cloud sends the amendment again.
+    let made = other.drives.open("atlas").events();
+    of.world.drives.open("atlas").commit_as_another_host(&made);
+    of.cloud.act(sent("atlas", &place, &given));
+    let ended = ("a".to_string(), answer("refused", "ended"));
+    assert_eq!(of.answers(0, 1).await, [ended]);
+    assert_eq!(lines().len(), 1, "an answer says no line");
+    of.host.stop().await;
+}
+
 /// host-socket's "Each answer", and "An answer to an amendment read by its
 /// schema", which [`frames`] holds each answer to.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -238,9 +281,8 @@ async fn each_answer_to_an_amendment_goes_to_the_cloud() {
     let answered = world.engine().drop_place(&dropped, true);
     assert_eq!(answered.refusal(), None);
     let of = Amending::over("amended-each", world, &[4, 10]).await;
-    let unknown = "9".repeat(32);
-    let asked = [&runs, &queued, &lands, &drops, &unknown];
-    for (digit, place) in ["a", "b", "c", "d", "e"].into_iter().zip(asked) {
+    let asked = [&runs, &queued, &lands, &drops];
+    for (digit, place) in ["a", "b", "c", "d"].into_iter().zip(asked) {
         of.cloud.act(sent("atlas", place, &amendment(digit, None)));
     }
     let expected = [
@@ -248,10 +290,9 @@ async fn each_answer_to_an_amendment_goes_to_the_cloud() {
         ("b", kept(true)),
         ("c", answer("refused", "landed")),
         ("d", answer("refused", "ended")),
-        ("e", answer("refused", "ended")),
     ];
     let expected = expected.map(|(digit, answer)| (digit.to_string(), answer));
-    assert_eq!(of.answers(0, 5).await, expected);
+    assert_eq!(of.answers(0, 4).await, expected);
     assert_eq!(of.kept(&running), [amendment("a", None)]);
     assert_eq!(of.kept(&submitted), [amendment("b", None)]);
     of.host.stop().await;
