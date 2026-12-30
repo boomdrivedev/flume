@@ -160,7 +160,7 @@ impl From<&v9::LaunchOffered> for OfferedFacts {
 impl From<&v10::LaunchOffered> for OfferedFacts {
     fn from(offered: &v10::LaunchOffered) -> OfferedFacts {
         OfferedFacts {
-            lease: offered.lease_number,
+            lease: *offered.lease_number,
             expires_at: offered.expires_at.0.clone(),
             repository: offered.repository.clone(),
             kind: offered.kind.clone(),
@@ -179,7 +179,7 @@ impl From<&v10::LaunchOffered> for OfferedFacts {
             saved: offered.saved.as_ref().map(|saved| SavedFacts {
                 head: saved.head.0.clone(),
                 launch: saved.launch_id.0.clone(),
-                lease: saved.lease_number,
+                lease: *saved.lease_number,
             }),
             elaboration: offered.elaboration.clone(),
             host: offered.host.clone(),
@@ -413,7 +413,7 @@ impl Offers {
             ),
             Event::V10LaunchDeclined(declined) => self.decline(
                 &declined.launch_id,
-                declined.lease_number,
+                *declined.lease_number,
                 DeclineFacts {
                     host: declined.host.clone(),
                     reason: word(&declined.reason),
@@ -488,7 +488,7 @@ impl Offers {
                     .held(&take.launch, take.lease)
                     .is_some_and(|held| held.takes.iter().any(|by| by.host == take.host)),
                 Event::V10LaunchDeclined(decline) => working
-                    .held(&decline.launch_id, decline.lease_number)
+                    .held(&decline.launch_id, *decline.lease_number)
                     .is_some_and(|held| {
                         let reason = word(&decline.reason);
                         let of_many = matches!(reason.as_str(), "kind" | "blocked");

@@ -1425,7 +1425,7 @@ impl World {
             .filter_map(|event| match &event {
                 Event::V10LaunchDeclined(decline) => Some((
                     decline.launch_id.0.clone(),
-                    decline.lease_number,
+                    *decline.lease_number,
                     decline.host.clone(),
                     event.args()["reason"]
                         .as_str()
