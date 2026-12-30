@@ -10001,12 +10001,19 @@ mod tests {
     #[test]
     fn a_place_whose_stage_is_not_reached_is_settled_at_most_once_a_minute() {
         use flume_conformance::engine::selected::{ROOM_WAIT_BEGAN, STAGE_STARTED};
+        use flume_conformance::engine::world::World;
         use flume_seams::StageState;
         let world = world_at_rest();
         let id = one_works(&world, "mend");
         let failed = flume_fakes::Plan::Fail("a check failed".into());
         world.queue.plan_submits(vec![failed]);
         delivers(&world, "mend", "one", "one.rs");
+        // Its agent ended by itself, so the settle alone asks the end of its
+        // processes: a close by flume asks it too, and what is left here is
+        // left at one ask.
+        world
+            .terminal
+            .kill(&World::identity("mend", "one", "code", 1));
         for name in [STAGE_STARTED, ROOM_WAIT_BEGAN] {
             let full = Some("the disk of the store is full");
             world.drive.refuse_holding(name, full);
