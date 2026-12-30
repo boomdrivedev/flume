@@ -895,6 +895,10 @@ impl Engine {
             messages: vec![],
             agent_address: Self::address_of(held),
             claims_origin: place.claims_origin.clone(),
+            elaboration: place
+                .elaboration
+                .clone()
+                .map(|id| crate::ElaborationStatus { id }),
             launch_id: place.launch_id.clone(),
             kind: place.kind.name.clone(),
             version: place.kind.version,

@@ -715,6 +715,11 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if let Some(origin) = &place.claims_origin {
         lines.push(format!("  proposes under {origin}"));
     }
+    // The elaboration that it runs
+    // (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    if let Some(of) = &place.elaboration {
+        lines.push(format!("  runs the elaboration {}", of.id));
+    }
     // The notes it was launched for, beside the stage its line names
     // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
     if let Some(of) = &place.notes_of {
@@ -7077,6 +7082,7 @@ mod tests {
             agent_address: None,
             messages: vec![],
             claims_origin: None,
+            elaboration: None,
             launch_id: None,
             kind: "fix".into(),
             version: 1,

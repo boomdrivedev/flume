@@ -2568,6 +2568,12 @@ impl StageWait {
     }
 }
 
+/// The elaboration that a place runs, as status gives it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElaborationStatus {
+    pub id: String,
+}
+
 /// The person's round a stage waits on, as status gives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundStatus {

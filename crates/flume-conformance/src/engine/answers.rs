@@ -220,6 +220,7 @@ fn place_status() -> PlaceStatus {
             waits_until: Some(MessageWaitsUntil::Confirmed),
         }],
         claims_origin: None,
+        elaboration: None,
         launch_id: Some("unit-7f3a".into()),
         kind: "fix".into(),
         version: 1,

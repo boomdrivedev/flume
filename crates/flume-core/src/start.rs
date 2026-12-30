@@ -517,6 +517,7 @@ impl Engine {
     ) -> Result<String, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
+        let bound = self.bound(place).ok();
         let change = bound.as_ref().and_then(|bound| bound.change.clone());
         // The place's checks are its bound merge queue's, formed and never
         // run; a place with no branch, a standing role's, has none

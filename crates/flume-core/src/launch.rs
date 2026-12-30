@@ -74,7 +74,7 @@ use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
-use crate::subject::refused_title;
+use crate::subject::{refused_elaboration, refused_title};
 use crate::{atoms, Answer, Bound, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -964,6 +964,9 @@ impl Engine {
         limits::Name::asked("the launch's name", &launch.name)
             .map_err(|words| Cause::Name.of(words))?;
         if let Some(words) = launch.title.as_deref().and_then(refused_title) {
+            return Err(Lack::Kind.of(words));
+        }
+        if let Some(words) = launch.elaboration.as_deref().and_then(refused_elaboration) {
             return Err(Lack::Kind.of(words));
         }
         if let Some(words) = refused_rules(&launch.rules) {
