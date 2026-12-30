@@ -344,9 +344,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_drop_leaves_what_a_person_noted,
         },
         Scenario {
-            name: "proposing stages: A drop leaves what an elaboration proposed: a@1 waits under the id of the elaboration that the place runs, and the caller's drop withdraws nothing, and the place is removed",
+            name: "proposing stages: A drop of an open elaboration's place takes back its drafts: draft waited with a@1, a message woke it, and it proposed b@1, and c@1 that ada noted, beside z@1 from before its stage; the caller's drop withdraws b@1 alone, once, and names it as a draft; while draft waits on its round the drop withdraws nothing",
             cites: &["52"],
-            run: a_drop_leaves_what_an_elaboration_proposed,
+            run: a_drop_takes_back_an_elaborations_drafts,
+        },
+        Scenario {
+            name: "proposing stages: A drop of an open elaboration's talk: conclude, a talk with no deliverable, went quiet with a@1, works again and proposes b@1; the drop withdraws b@1 alone, after a restart of flume host too",
+            cites: &["52"],
+            run: a_drop_takes_back_a_talks_drafts,
         },
         Scenario {
             name: "proposing stages: A round that the person dropped withdraws nothing: ada drops a@1 while draft waits on its round, and the place is dropped and removed with no withdrawal asked",
@@ -2880,17 +2885,71 @@ fn a_drop_leaves_what_a_person_noted(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_drop_leaves_what_an_elaboration_proposed(_: &()) -> Outcome {
+fn a_drop_takes_back_an_elaborations_drafts(_: &()) -> Outcome {
+    // On its round, it waits with all that stands there.
     let world = World::new();
-    let id = drafting_in(&world, paper(false), Some(ELABORATION))?;
-    world.answers(&id, FakeClaimStore::waiting(&["a@1"]));
+    let id = drafted_for_an_elaboration(&world)?;
     ensure_eq!(
         taken_back(&world, &id)?,
         Vec::<String>::new(),
-        "what the drop took back"
+        "on its round"
     );
-    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "on its round");
     ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+
+    let world = World::new();
+    let id = drafted_for_an_elaboration(&world)?;
+    world.terminal.comes_up(AgentState::Working);
+    world.message(&id, "ops", "is that all?")?;
+    world.confirm_every(&world.address(&id)?);
+    world.claim_store.propose_in("z@1", 0);
+    world.claim_store.note_on("c@1");
+    round_ends(&world, &id, |_| {
+        FakeClaimStore::waiting(&["a@1", "b@1", "c@1", "z@1"])
+    });
+    world.restarts_as_it_stood(&id)?;
+    let held = world.held(&id).ok_or("no held state")?;
+    match world.engine().drop_place(&id, true) {
+        Answer::Acted {
+            tidy: Some(tidy), ..
+        } => ensure_eq!(
+            tidy.taken_back,
+            vec![flume_core::TakenBack {
+                place: id.clone(),
+                versions: vec!["b@1".into()],
+                drafts: true,
+            }],
+            "what the drop tells its caller"
+        ),
+        other => return Err(format!("the drop: {other:?}")),
+    }
+    ensure_eq!(
+        withdrawals(&world),
+        vec![withdrawal(&held, "b@1")],
+        "the withdrawals"
+    );
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_drop_takes_back_a_talks_drafts(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking_in(&world, true, Some(ELABORATION))?;
+    let who = conclude_of(1);
+    world.terminal.set_state(&who, AgentState::Working);
+    world.host.advance(60);
+    world.settle(&id);
+    world.terminal.set_state(&who, AgentState::Waiting);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    world.terminal.set_state(&who, AgentState::Working);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1", "b@1"]));
+    world.restarts_as_it_stood(&id)?;
+    ensure_eq!(taken_back(&world, &id)?, vec!["b@1"], "what the drop took");
+    let asked = withdrawals(&world);
+    ensure!(
+        asked.len() == 1 && asked[0].contains("b@1"),
+        "the withdrawals: {asked:?}"
+    );
     Ok(())
 }
 

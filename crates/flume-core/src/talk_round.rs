@@ -49,6 +49,11 @@ const TALK_READ: &str = "talk-round.json";
 struct TalkRead {
     /// The versions of the round that went on, none where none did.
     waits: Vec<String>,
+    /// Each version that the place ever waited with for the person's round, by
+    /// which a drop tells it from a draft. None before the first read of a
+    /// talk with no deliverable: what stood there then is not known to be its
+    /// agent's draft, so it counts as one that waited.
+    waited: Option<Vec<String>>,
     /// The entry of the newest act of the last round that the stage took
     /// after a finish, none where it took none.
     taken: Option<u64>,
@@ -380,11 +385,108 @@ impl Engine {
         if read.waits != known.waits {
             self.change_talk_read(id, |known| known.waits = read.waits)?;
         }
+        self.keep_waited(held, index)?;
         // The end of a stage of claims reads it anew ([`Engine::owes_an_answer`]).
         if held.declared(index).talk() {
             self.owes_an_answer(held, index, claims.as_ref(), &last)?;
         }
         Ok(())
+    }
+
+    /// Keeps which versions the talk with no deliverable at `index` waits with:
+    /// each that waits in the claim store once its agent is quiet.
+    fn keep_waited(&self, held: &HeldState, index: usize) -> Result<(), String> {
+        let id = &held.place.id;
+        let known = self.talk_read(id);
+        if held.place.elaboration.is_none() || !held.declared(index).talk() {
+            return Ok(());
+        }
+        if known.waited.is_none() {
+            return self.waited_with(id, &known.waits);
+        }
+        let stage = &held.stages[index];
+        let quiet = || {
+            stage.state == StageState::Hibernating
+                || stage.start.as_ref().is_some_and(|start| {
+                    stage.state.running() && self.read_agent(id, start).quiet()
+                })
+        };
+        if known.waits.is_empty() || !quiet() {
+            return Ok(());
+        }
+        self.waited_with(id, &known.waits)
+    }
+
+    /// Keeps that the place `id` waited with `versions` for the person's round.
+    pub(crate) fn waited_with(&self, id: &PlaceId, versions: &[String]) -> Result<(), String> {
+        let known = self.talk_read(id).waited;
+        let new = |version: &&String| {
+            let known = known.as_ref();
+            known.is_none_or(|known| !known.contains(*version))
+        };
+        let new: Vec<String> = versions.iter().filter(new).cloned().collect();
+        if new.is_empty() && known.is_some() {
+            return Ok(());
+        }
+        self.change_talk_read(id, |read| {
+            read.waited.get_or_insert_with(Vec::new).extend(new);
+        })
+    }
+
+    /// Those of `versions`, which wait in the claim store, that are drafts of
+    /// the place `held`, whose elaboration is open: its agent proposed them and
+    /// the place never waited with them for the person's round
+    /// (a-waiting-proposal-is-a-card-on-the-rail). It is told by what flume
+    /// holds of that round. One that flume cannot tell is no draft, as one that
+    /// came before the stage's entry, which an earlier place proposed. Or why
+    /// the claim store cannot be read.
+    pub(crate) fn drafts_of(
+        &self,
+        held: &HeldState,
+        claims: &dyn ClaimStore,
+        versions: &[String],
+    ) -> Result<Vec<String>, String> {
+        let stages = held.stages.iter().enumerate().rev();
+        let mut talks = stages.filter_map(|(index, stage)| {
+            let declared = held.declared(index);
+            let start = stage.start.as_ref()?;
+            (declared.talk() || declared.proposes()).then_some((declared, stage, start))
+        });
+        let Some((declared, stage, start)) = talks.next() else {
+            return Ok(vec![]);
+        };
+        // The place waits on the person with all that stands there.
+        let on_round = |of: &HibernationHeld| of.why == HibernatedBy::Round;
+        if start.hibernated.as_ref().is_some_and(on_round) {
+            return Ok(vec![]);
+        }
+        let mut waited = self.talk_read(&held.place.id).waited;
+        let began = match (declared.proposes(), start.counted().boom) {
+            (true, Some(BoomEntry::Read { entry })) => {
+                waited.get_or_insert_with(Vec::new);
+                Some(entry)
+            }
+            (true, _) => return Ok(vec![]),
+            (false, _) => None,
+        };
+        let Some(waited) = waited else {
+            return Ok(vec![]);
+        };
+        let round = stage.round.as_ref();
+        let mut drafts = vec![];
+        for version in versions {
+            let on_the_round = round.is_some_and(|round| round.waiting.contains(version));
+            if on_the_round || waited.contains(version) {
+                continue;
+            }
+            if let Some(began) = began {
+                if claims.proposed_in(version, &held.place.drive)? <= began {
+                    continue;
+                }
+            }
+            drafts.push(version.clone());
+        }
+        Ok(drafts)
     }
 
     /// Keeps that the agent of `held` owes an answer to the newest send back of

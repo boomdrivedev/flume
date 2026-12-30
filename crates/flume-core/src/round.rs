@@ -402,6 +402,12 @@ impl Engine {
                 self.no_answer_to_the_notes(id, &held, index)
             }
             RoundRead::Waiting { versions } if !versions.is_empty() => {
+                if !ends_by_its_round(&held) {
+                    if let Err(why) = self.waited_with(id, &versions) {
+                        self.log(&why);
+                        return false;
+                    }
+                }
                 self.ask(
                     id,
                     RoundNoted {

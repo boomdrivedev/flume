@@ -173,7 +173,7 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
         } => {
             // Who drops sees first what the drop takes back of the claim store.
             let taken = tidy.iter().flat_map(|tidy| &tidy.taken_back);
-            lines.extend(taken.map(|taken| taken_back_words(taken.versions.len())));
+            lines.extend(taken.map(taken_back_words));
             lines.push(format!("{} {place}", word(json!(act))));
             if let Some(key) = key {
                 lines.push(format!("  recorded as {key}, for its agent's address"));
@@ -3493,10 +3493,12 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
 }
 
 /// What a drop took back of `count` versions that waited.
-fn taken_back_words(count: usize) -> String {
-    match count {
+fn taken_back_words(taken: &flume_core::TakenBack) -> String {
+    match taken.versions.len() {
+        1 if taken.drafts => "Its 1 draft is taken back.".to_string(),
+        count if taken.drafts => format!("Its {count} drafts are taken back."),
         1 => "Its 1 rule that waits is taken back.".to_string(),
-        _ => format!("Its {count} rules that wait are taken back."),
+        count => format!("Its {count} rules that wait are taken back."),
     }
 }
 
@@ -8273,9 +8275,12 @@ mod tests {
 
     #[test]
     fn who_drops_sees_first_what_the_drop_takes_back() {
-        for (versions, words) in [
-            (vec!["a@1"], "Its 1 rule that waits is taken back."),
-            (vec!["a@1", "b@1"], "Its 2 rules that wait are taken back."),
+        let two = ["a@1", "b@1"];
+        for (versions, drafts, words) in [
+            (&two[..1], false, "Its 1 rule that waits is taken back."),
+            (&two[..], false, "Its 2 rules that wait are taken back."),
+            (&two[..1], true, "Its 1 draft is taken back."),
+            (&two[..], true, "Its 2 drafts are taken back."),
         ] {
             let place = PlaceId::new("/d/places/1/chore--one");
             let dropped = Answer::Acted {
@@ -8286,7 +8291,8 @@ mod tests {
                     removed: vec![place.clone()],
                     taken_back: vec![flume_core::TakenBack {
                         place: place.clone(),
-                        versions: versions.into_iter().map(String::from).collect(),
+                        versions: versions.iter().map(ToString::to_string).collect(),
+                        drafts,
                     }],
                     ..Tidied::default()
                 }),

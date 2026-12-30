@@ -3017,13 +3017,16 @@ impl Tidied {
     }
 }
 
-/// The versions, each `<name>@<version>`, that waited on a person as their
-/// place was dropped and that flume withdrew
+/// The versions, each `<name>@<version>`, that stood in the claim store as
+/// their place was dropped and that flume withdrew: they waited on a person, or
+/// they were `drafts`, of an elaboration that stays open
 /// (the-author-of-a-proposal-withdraws-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TakenBack {
     pub place: PlaceId,
     pub versions: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drafts: bool,
 }
 
 /// A place whose work landed as `commit` before its caller's drop.

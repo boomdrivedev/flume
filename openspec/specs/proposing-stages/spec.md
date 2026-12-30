@@ -355,17 +355,12 @@ In a place of no open elaboration, a round that ends dropped, by a drop, a rejec
 
 ### Requirement: A drop takes back what nobody answered
 
-Once a place that its caller or a member dropped is over, flume SHALL withdraw each version that an agent proposed under the place's own id and that waits (`the-author-of-a-proposal-withdraws-it`). The reason SHALL be "The <kind> <name> was dropped.". A version that was answered, that a person proposed, or that carries an elaboration's id SHALL stay. The drop's answer SHALL begin with how many are taken back, as in "Its 2 rules that wait are taken back.".
+Once a place that its caller or a member dropped is over, flume SHALL withdraw each version that an agent proposed under the place's own id and that waits (`the-author-of-a-proposal-withdraws-it`). The reason SHALL be "The <kind> <name> was dropped.". A version that was answered, or that a person proposed, SHALL stay. The drop's answer SHALL begin with how many are taken back, as in "Its 2 rules that wait are taken back.".
 
 #### Scenario: A drop with versions that wait
 
 - **WHEN** a caller drops the place while `a@1` and `b@1` wait on its origin, with draft's agent at work, and in another run with draft waiting on its round
 - **THEN** each version is withdrawn once on the place's drive with the reason "The paper cache was dropped.", the drop's answer names both, and the place is removed
-
-#### Scenario: What an elaboration proposed
-
-- **WHEN** a caller drops the place of an open elaboration while `a@1` waits under the elaboration's id
-- **THEN** `a@1` waits still, and the place is removed
 
 #### Scenario: A version that a person proposed
 
@@ -376,6 +371,25 @@ Once a place that its caller or a member dropped is over, flume SHALL withdraw e
 
 - **WHEN** ada drops `a@1` while draft waits on its round
 - **THEN** the place is dropped and removed, and the fake claim store is asked no withdrawal
+
+### Requirement: A drop of an open elaboration's place takes back its drafts
+
+Where the elaboration stays open, such a drop SHALL withdraw the place's drafts alone: versions that its agent proposed and that the place never waited with for the person's round, as flume holds that round (`a-waiting-proposal-is-a-card-on-the-rail`). What waited SHALL wait on. One that flume cannot tell, as one from before the stage's entry, SHALL stay. Where another place runs the elaboration or is to run it, nothing SHALL be withdrawn. The answer SHALL say "Its 2 drafts are taken back.".
+
+#### Scenario: Drafts beside a version that waits
+
+- **WHEN** draft of `elb-1` waited with `a@1`, a message woke it, it proposed `b@1` and `c@1`, ada noted `c@1`, `z@1` is from before its stage, and its caller drops the place
+- **THEN** `b@1` alone is withdrawn, and the place is removed
+
+#### Scenario: A drop while the place waits
+
+- **WHEN** a caller drops the place of `elb-1` while draft waits on its round with `a@1`
+- **THEN** nothing is withdrawn, and the place is removed
+
+#### Scenario: A talk with no deliverable
+
+- **WHEN** conclude of `elb-1` went quiet with `a@1`, works again and proposes `b@1`, flume host starts again, and its caller drops the place
+- **THEN** `b@1` alone is withdrawn
 
 ### Requirement: A drop leaves what a person noted
 

@@ -4,10 +4,11 @@
 //! in the name that proposed it (a-waiting-proposal-is-a-card-on-the-rail,
 //! the-author-of-a-proposal-withdraws-it). What a person did anything on stays
 //! as it is, and so does what a person proposed: an answer ends a version's
-//! wait, and a note, sent or not, hangs on the version that it is on. The
-//! versions of an elaboration carry its id and not the place's
-//! (a-version-carries-the-correlation-id-of-the-place-that-proposed-it), so
-//! they wait on with it. A place that another launch of the same work took
+//! wait, and a note, sent or not, hangs on the version that it is on. Of a
+//! place whose elaboration stays open, the drop takes back the drafts alone:
+//! what the place never waited with for the person's round
+//! ([`Engine::drafts_of`]). What waits there waits on with the elaboration. A
+//! place that another launch of the same work took
 //! over takes nothing back either, since the work goes on
 //! (a-lease-replaced-drops-its-old-place).
 //!
@@ -33,20 +34,31 @@ pub(crate) const BY_A_MEMBER: &str = "a member dropped it";
 /// The reason of a withdrawal where the place's elaboration was closed.
 const CLOSED: &str = "its elaboration was closed";
 
-/// Whether a drop of the place `held` takes back what waits of it: somebody
-/// dropped it on purpose, and what it proposed carries its own id.
-fn takes_back(held: &HeldState) -> bool {
+/// What a drop of a place takes back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TakesBack {
+    /// Each version that waits: it carries the place's own id.
+    Its,
+    /// The drafts alone, since the place's elaboration stays open.
+    Drafts,
+}
+
+/// What a drop of the place `held` takes back: nothing where nobody dropped it
+/// on purpose, or where what it proposed carries another place's id.
+fn takes_back(held: &HeldState) -> Option<TakesBack> {
     let on_purpose = held.ends.iter().any(|end| {
         matches!(&end.of, EndOf::Over { over: Over::Dropped, words: Some(words), .. }
             if words == BY_ITS_CALLER || words == BY_A_MEMBER)
     });
-    let place = &held.place;
+    if !on_purpose {
+        return None;
+    }
+    if held.place.elaboration.is_some() {
+        return Some(TakesBack::Drafts);
+    }
     let own = crate::drive::store_id(held.trace.as_ref());
-    on_purpose
-        && place.elaboration.is_none()
-        && place.notes_of.is_none()
-        && own.is_some()
-        && correlation_of(held) == own
+    let its = held.place.notes_of.is_none() && own.is_some() && correlation_of(held) == own;
+    its.then_some(TakesBack::Its)
 }
 
 impl Engine {
@@ -61,9 +73,11 @@ impl Engine {
         if closed && self.withdrew_at_the_close(&place.id) {
             return None;
         }
-        if !closed && !takes_back(held) {
+        let takes = takes_back(held);
+        if !closed && takes.is_none() {
             return None;
         }
+        let drafts = !closed && takes == Some(TakesBack::Drafts);
         let Some(claims) = self.bound(place).ok()?.claims else {
             self.log(&format!(
                 "the place {} was {}, and what waits on {origin} was not withdrawn: {} binds no claims profile",
@@ -89,14 +103,22 @@ impl Engine {
         // that cannot be read keeps no newer lease waiting either.
         // An elaboration that was closed has no next agent.
         if !closed {
-            match self.launch_goes_on(place) {
+            let goes_on = match self.launch_goes_on(place) {
+                Ok(false) => self.elaboration_goes_on(place),
+                read => read,
+            };
+            match goes_on {
                 Ok(false) => {}
                 Ok(true) => return None,
                 Err(why) => return owed(&why),
             }
         }
         let versions = match waits {
-            Ok(versions) => versions,
+            Ok(versions) if drafts => match self.drafts_of(held, claims.as_ref(), versions) {
+                Ok(versions) => versions,
+                Err(why) => return owed(&why),
+            },
+            Ok(versions) => versions.clone(),
             Err(reason) => return owed(reason),
         };
         let reason = match closed {
@@ -104,7 +126,7 @@ impl Engine {
             false => format!("The {} {} was dropped.", place.kind.name, place.name),
         };
         let (mut taken, mut left) = (vec![], vec![]);
-        for version in versions {
+        for version in &versions {
             if !closed {
                 match claims.noted(version, &place.drive) {
                     Ok(false) => {}
@@ -128,12 +150,29 @@ impl Engine {
             tidied.taken_back.push(TakenBack {
                 place: place.id.clone(),
                 versions: taken,
+                drafts,
             });
         }
         match left.is_empty() {
             true => None,
             false => owed(&left.join("; ")),
         }
+    }
+
+    /// Whether another place runs the elaboration of the dropped `place`, or is
+    /// to run it, so what stands in the claim store is that one's to go on
+    /// from; or why the drive's offers cannot be read.
+    fn elaboration_goes_on(&self, place: &PlaceRecord) -> Result<bool, String> {
+        if place.elaboration.is_none() {
+            return Ok(false);
+        }
+        let stands = self.known().iter().any(|held| {
+            held.place.id != place.id
+                && held.place.drive == place.drive
+                && held.place.elaboration == place.elaboration
+                && !matches!(held.phase, Phase::Over { .. })
+        });
+        Ok(stands || self.elaboration_moves_on(place)?)
     }
 
     /// Says once in flume's log that `version`, which the dropped `place`

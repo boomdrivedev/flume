@@ -1384,6 +1384,7 @@ fn tidied() -> Tidied {
         taken_back: vec![TakenBack {
             place: PlaceId::new("/r/places/fix--one"),
             versions: vec!["a@1".into()],
+            drafts: true,
         }],
     }
 }
