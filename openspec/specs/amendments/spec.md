@@ -60,14 +60,28 @@ Flume SHALL answer `not_kept`, with the reason `no_agent`, to an amendment of a 
 - **WHEN** the engine scenario `amendments: a place that runs no agent of a unit refuses one` amends one place of each
 - **THEN** each is answered not kept for `no_agent`, each with its own explanation, and no store holds a new event
 
-### Requirement: An amendment with a secret or a path of the computer is not kept
+### Requirement: An amendment with a secret is not kept
 
-Flume SHALL NOT keep an amendment that holds the secret of a start, a value shaped as a credential or a path of the computer, and SHALL write nothing for it. It SHALL answer `not_kept` with `secret_in_words`, `secret_in_change`, `path_in_words` or `path_in_change`, and with `other` for another field. Neither the answer nor its explanation SHALL repeat the value (`no-tool-repeats-a-secret-or-a-private-name`).
+Flume SHALL NOT keep an amendment that holds the secret of a start or a value shaped as a credential, or one that holds a path of the computer outside its words and what to change, and SHALL write nothing for it. It SHALL answer `not_kept` with `secret_in_words` or `secret_in_change`, and with `other` for another field. Neither the answer nor its explanation SHALL repeat the value (`no-tool-repeats-a-secret-or-a-private-name`).
 
-#### Scenario: A token and a path
+#### Scenario: A token beside a path
 
-- **WHEN** the unit test `an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written` amends a place with a token of a known form in its words, and then with a path of the computer in what to change
-- **THEN** the first is not kept for `secret_in_words` and the second for `path_in_change`, neither answer holds the value, and no store changed
+- **WHEN** the unit test `an_amendment_with_a_secret_is_refused_and_nothing_is_written` amends a place with a token of a known form in its words, then with one beside a path in what to change, and then with a path as a claim
+- **THEN** the first is not kept for `secret_in_words`, the second for `secret_in_change` and the third for `other`, no answer holds the value, and no store changed
+
+### Requirement: An amendment's words keep a path as it was written
+
+The words of an amendment and what it says to change MAY name a path of the computer. Flume SHALL keep both and give them to each agent letter by letter. It SHALL never answer `path_in_words` or `path_in_change`, which the published form still has.
+
+#### Scenario: Paths in both
+
+- **WHEN** the unit test `an_amendments_words_keep_a_path_as_it_was_written` amends a place with a path under a home folder and one in the repository in its words, and one whose folder has a long name with a number in what to change
+- **THEN** the amendment is kept, the place reads back with both letter by letter, and Flume's log holds none of them
+
+#### Scenario: The agents that read them
+
+- **WHEN** the engine scenario `amendments: words that name a path reach each agent as they were written` amends a place whose first stage works with such words, and the place goes on to its next stage
+- **THEN** the running agent's inbox and the next agent's prompt give both letter by letter, and no span, no record and no line of the log holds them
 
 ### Requirement: An amendment that follows one the place never kept is not kept
 

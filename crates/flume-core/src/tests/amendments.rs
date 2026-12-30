@@ -104,7 +104,7 @@ fn an_amendment_and_its_receipts_fold() {
 }
 
 #[test]
-fn an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written() {
+fn an_amendment_with_a_secret_is_refused_and_nothing_is_written() {
     // One that cannot be kept writes nothing, and neither its answer nor
     // flume's log holds what it was refused for.
     let (world, id) = at_work();
@@ -117,7 +117,7 @@ fn an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written() {
         .0
         .clone();
     let path = "/etc/hosts";
-    let inside = format!("{REPOSITORY}/src");
+    let beside = format!("{path} with {TOKEN}");
     let words = |text: &str| Amendment {
         words: format!("use {text} for it"),
         ..amendment('a', None)
@@ -141,11 +141,10 @@ fn an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written() {
     for (given, reason, value) in [
         (words(TOKEN), NotKept::SecretInWords, TOKEN),
         (words(&secret), NotKept::SecretInWords, &secret),
-        (words(path), NotKept::PathInWords, path),
-        (words(&inside), NotKept::PathInWords, &inside),
+        (words(&beside), NotKept::SecretInWords, TOKEN),
         (change(TOKEN), NotKept::SecretInChange, TOKEN),
         (change(&secret), NotKept::SecretInChange, &secret),
-        (change(path), NotKept::PathInChange, path),
+        (change(&beside), NotKept::SecretInChange, TOKEN),
         (claimed, NotKept::Other, path),
         (of_no_claim, NotKept::Other, "Lock the file"),
         (amendment('b', Some('c')), NotKept::Follows, "Lock the file"),
@@ -161,5 +160,30 @@ fn an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written() {
     let log = world.host.logged.calls().join("\n");
     for value in [TOKEN, secret.as_str(), "Lock the file"] {
         assert!(!log.contains(value), "flume's log repeats a value");
+    }
+}
+
+#[test]
+fn an_amendments_words_keep_a_path_as_it_was_written() {
+    // A path of the computer stands in the words and in what to change letter
+    // by letter, one in the repository and one whose folder has a long name
+    // with a number among them, and flume's log holds none.
+    let (world, id) = at_work();
+    let session = "/home/ann/.agent/projects/\
+                   -Home-ann--local-share-flume-places-2274b896deda-fix--one/1.jsonl";
+    let given = Amendment {
+        words: format!("read /home/ann/notes.md,\n  then {REPOSITORY}/src\tand ~/a "),
+        change: format!("compare it with {session} and file:///srv/a"),
+        ..amendment('a', None)
+    };
+    let told = world.engine().amend(&id, &given).expect("an answer");
+    assert_eq!(told.answer, AmendmentAnswer::Kept { queued: false });
+    world.store.restart();
+    let held = world.store.held(&id).expect("the place");
+    let kept: Vec<&Amendment> = held.amendments.iter().map(|of| &of.amendment).collect();
+    assert_eq!(kept, [&given]);
+    let log = world.host.logged.calls().join("\n");
+    for part in ["notes.md", "/srv/a", session] {
+        assert!(!log.contains(part), "flume's log holds the words: {log}");
     }
 }

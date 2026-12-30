@@ -16,7 +16,7 @@ use crate::deliveries::unconfirmed;
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::requests::Amend;
 use crate::machine::decide::{Decides, Step};
-use crate::machine::words::{holds_secret, Known};
+use crate::machine::words::{holds_secret, holds_secret_in_written, Known};
 use crate::message::{message_key, FLUME};
 use crate::open_sessions::waits_on_answer;
 use crate::prompt::amendment_text;
@@ -67,7 +67,10 @@ impl WorkEnded {
 pub enum NotKept {
     SecretInWords,
     SecretInChange,
+    /// The published form has this word, and flume never gives it: the words
+    /// keep a path as it was written.
     PathInWords,
+    /// As [`NotKept::PathInWords`], of what to change.
     PathInChange,
     NoAgent,
     Follows,
@@ -126,7 +129,9 @@ impl Unanswered {
 }
 
 /// The first field of `amendment` that no event may hold, with why: a secret
-/// of a start or a value shaped as one, or a path of the computer.
+/// of a start or a value shaped as one, or a path of the computer among its
+/// claims and ids. Its words and what it says to change were written for the
+/// unit's agent, so a path in them stays as it is.
 fn unfit(amendment: &Amendment, known: &Known) -> Option<(NotKept, String)> {
     let folders = [&known.place, &known.repository, &known.home];
     let path = |text: &str| {
@@ -140,26 +145,16 @@ fn unfit(amendment: &Amendment, known: &Known) -> Option<(NotKept, String)> {
         format!("its {field} hold {what}, so nothing of it was kept: write it again without that")
     };
     let secret = "a secret, or a value shaped as one";
-    let folder = "a path of this computer";
-    for (field, text, as_secret, as_path) in [
-        (
-            "new words",
-            &amendment.words,
-            NotKept::SecretInWords,
-            NotKept::PathInWords,
-        ),
+    for (field, text, reason) in [
+        ("new words", &amendment.words, NotKept::SecretInWords),
         (
             "words of what to change",
             &amendment.change,
             NotKept::SecretInChange,
-            NotKept::PathInChange,
         ),
     ] {
-        if holds_secret(text, known) {
-            return Some((as_secret, said(field, secret)));
-        }
-        if path(text) {
-            return Some((as_path, said(field, folder)));
+        if holds_secret_in_written(text, known) {
+            return Some((reason, said(field, secret)));
         }
     }
     let named = amendment
@@ -172,7 +167,10 @@ fn unfit(amendment: &Amendment, known: &Known) -> Option<(NotKept, String)> {
         .chain(&amendment.made_by);
     others
         .any(|text| holds_secret(text, known) || path(text))
-        .then(|| (NotKept::Other, said("claims or ids", secret)))
+        .then(|| {
+            let what = "a secret, a value shaped as one or a path of this computer";
+            (NotKept::Other, said("claims or ids", what))
+        })
 }
 
 /// The amendment's `id` as a line can name it: none that is no id.

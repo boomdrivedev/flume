@@ -95,6 +95,11 @@ pub fn running() -> Vec<Scenario<()>> {
             run: the_longest,
         },
         Scenario {
+            name: "amendments: words that name a path reach each agent as they were written",
+            cites: &["43", "218"],
+            run: words_with_a_path,
+        },
+        Scenario {
             name: "amendments: the same amendment again writes nothing",
             cites: &["7", "102"],
             run: writes_nothing_again,
@@ -717,6 +722,35 @@ fn the_longest(_: &()) -> Outcome {
     let read = inbox(&world, &id, false)?;
     ensure_eq!(read.len(), 1, "the messages");
     whole(&read[0].words, &longest)
+}
+
+fn words_with_a_path(_: &()) -> Outcome {
+    // The running agent gets the paths in its message, the next stage's in
+    // its prompt, and no signal and no line of flume's log holds them.
+    let world = watched();
+    let id = three_begun(&world, launch("three", "one", Some("the work")))?;
+    let given = Amendment {
+        words: "Read /home/ann/heron.md,\n  then ~/heron/a\tand file:///srv/heron.".into(),
+        change: format!("Move {REPOSITORY}/heron.rs to /home/ann/heron/b."),
+        ..amendment('a', None)
+    };
+    amend(&world, &id, &given, false)?;
+    ensure_eq!(kept_at(&world, &id), vec![given.clone()], "what is kept");
+    world.settle(&id);
+    let read = inbox(&world, &id, false)?;
+    ensure_eq!(read.len(), 1, "the messages");
+    whole(&read[0].words, &given)?;
+    confirms(&world, &id)?;
+    goes_on(&world, &id);
+    let build = World::identity("three", "one", "build", 1);
+    ends_with(&prompt(&world, &id, &build)?, &[given])?;
+    let signals = world.telemetry.signals();
+    ensure!(!signals.is_empty(), "no signal was sent");
+    let signals = signals.iter().map(|signal| format!("{signal:?}"));
+    for said in signals.chain(world.host.logged.calls()) {
+        ensure!(!said.contains("heron"), "it holds the words: {said}");
+    }
+    Ok(())
 }
 
 fn writes_nothing_again(_: &()) -> Outcome {

@@ -924,7 +924,9 @@ unit](/guides/callers-and-waits/#an-amendment-of-the-unit)).
 - `claims`: at least one claim, each with its newer version and the
   version that this replaces, as the claim's name, `@` and 12
   hexadecimal digits.
-- `words` and `change`: 1 to 8000 characters each.
+- `words` and `change`: 1 to 8000 characters each. Both may name a path of
+  the computer. flume keeps it as written, and the agent reads it so. The
+  drive's store holds it too, so it reaches the drive's cloud.
 
 The other form is a person's own. Its last argument is the unit's new
 words, whole. `--claim` and `--replaces` repeat, in pairs. flume draws
@@ -956,11 +958,13 @@ The reasons of `not_kept` are:
 
 - `secret_in_words` and `secret_in_change`: the words hold a secret, or a
   value shaped as one;
-- `path_in_words` and `path_in_change`: they hold a path of the computer;
+- `path_in_words` and `path_in_change`: the published form has them, and
+  flume never gives them, since both may name a path;
 - `no_agent`: the place runs no agent of a unit, as a base place, a
   role's place or a kind of commands alone;
 - `follows`: it follows an amendment that the place does not keep;
-- `other`: any other fault of the amendment.
+- `other`: any other fault of the amendment, such as a path of the computer
+  among its claims.
 
 Without `--json` the command explains the reason, and flume's log does
 too. Neither repeats the value.

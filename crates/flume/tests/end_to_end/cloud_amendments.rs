@@ -403,7 +403,9 @@ async fn an_amendments_log_line_names_its_id_alone() {
     let (_, place) = fix(&world, "one");
     let of = Amending::over("amended-lines", world, &[4, 10]).await;
     let follows = amendment("b", Some("9"));
-    of.cloud.act(sent("atlas", &place, &amendment("a", None)));
+    let mut named = amendment("a", None);
+    named["words"] = format!("{NEW} Read /home/ann/notes.md first.").into();
+    of.cloud.act(sent("atlas", &place, &named));
     of.cloud.act(sent("atlas", &place, &follows));
     of.cloud
         .act(sent("borealis", &place, &amendment("c", None)));
@@ -417,7 +419,7 @@ async fn an_amendments_log_line_names_its_id_alone() {
     let refused = said.iter().filter(|line| line.contains(&"b".repeat(32)));
     assert_eq!(refused.count(), 1, "{said:?}");
     for line in &said {
-        for part in [NEW, "Take the lock", "a-lock-is-one-files"] {
+        for part in [NEW, "notes.md", "Take the lock", "a-lock-is-one-files"] {
             assert!(!line.contains(part), "{line}");
         }
     }

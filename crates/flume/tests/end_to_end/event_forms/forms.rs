@@ -41,9 +41,13 @@ impl fmt::Display for Says {
     }
 }
 
-/// The path and the token that a shaped text has, and that no event may hold.
+/// The path and the token that a shaped text has. No event may hold the token,
+/// and only an amendment's words may hold the path.
 pub const A_PATH: &str = "/home/someone/places/one";
 pub const A_TOKEN: &str = concat!("ghp_", "0123456789abcdefghijABCDEFGHIJ012345");
+
+/// The shape of a text with the token in it.
+pub const A_SECRET: &str = "a secret in it";
 
 /// What a text can have in it beside too many characters that keeps it out of
 /// a form (core rule 50h), each with such a text.
@@ -51,7 +55,7 @@ pub fn shapes() -> [(&'static str, String); 4] {
     [
         ("a path in it", format!("see {A_PATH} kept")),
         ("a leading `/`", "/operations".into()),
-        ("a secret in it", format!("see {A_TOKEN} kept")),
+        (A_SECRET, format!("see {A_TOKEN} kept")),
         ("a line break in it", "two\nlines".into()),
     ]
 }

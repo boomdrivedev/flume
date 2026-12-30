@@ -1270,8 +1270,9 @@ pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
 pub struct Holds {
     pub schema: fn() -> SchemaBuilder,
     pub spoken: weir_resident::check::Spoken,
-    /// The fields that may hold a path of the computer and those that hold an
-    /// identifier, with no folder and no check of flume's own.
+    /// The fields that may hold a path of the computer, those that hold an
+    /// identifier and those that somebody wrote for others, with no folder and
+    /// no check of flume's own.
     pub fields: fn() -> Fields,
     pub versions: &'static [u32],
 }
@@ -1397,8 +1398,24 @@ const HOST_PATH: &str = "host_path";
 /// sent it to a role of this computer, byte for byte, a path among them.
 const MESSAGE: Field = (name_of::<flume_events::v4::Delivery>(), "/message");
 
-/// What the fields of a drive's events hold. None may hold a path of the
-/// computer, since the store syncs.
+/// What an amendment holds that its author wrote for the unit's agent: the
+/// unit's new words and what to change. The agent works by them letter by
+/// letter, so a path in them stays, though the store syncs. No words that
+/// flume writes by itself belong here
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment).
+const WRITTEN: [Field; 2] = [
+    (
+        name_of::<flume_events::v10::AmendmentKept>(),
+        "/amendment/words",
+    ),
+    (
+        name_of::<flume_events::v10::AmendmentKept>(),
+        "/amendment/change",
+    ),
+];
+
+/// What the fields of a drive's events hold. None but those of [`WRITTEN`] may
+/// hold a path of the computer, since the store syncs.
 fn drive_fields() -> Fields {
     static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| identifiers(flume_events::NAMES));
     static NAMED: LazyLock<Vec<Field>> = LazyLock::new(|| {
@@ -1410,6 +1427,7 @@ fn drive_fields() -> Fields {
     Fields {
         identifiers: &HELD,
         repository_names: &NAMED,
+        written: &WRITTEN,
         ..Fields::default()
     }
 }
@@ -2180,11 +2198,20 @@ mod tests {
     /// What the fields of each store's events hold is read from the schemas
     /// that the events are generated from: each definition and each name of
     /// an identifier is one of a field, every path is of the computer's own
-    /// store, and a drive's store, which syncs, names none.
+    /// store, and a drive's store, which syncs, names none. The words that
+    /// somebody wrote for others are an amendment's alone.
     #[test]
     fn the_fields_are_read_from_the_schemas() {
         let (drive, host) = (drive_fields(), host_fields());
         assert!(drive.paths.is_empty(), "{:?}", drive.paths);
+        assert_eq!(
+            drive.written,
+            [
+                ("v10.AmendmentKept", "/amendment/words"),
+                ("v10.AmendmentKept", "/amendment/change"),
+            ]
+        );
+        assert!(host.written.is_empty(), "{:?}", host.written);
         assert_eq!(
             host.paths,
             [
@@ -2347,6 +2374,49 @@ mod tests {
                 assert!(!refused.contains(held), "{refused}");
             }
         }
+    }
+
+    /// An amendment's words and what it says to change keep a path in a
+    /// drive's store, one of a folder that flume knows among them. A token or
+    /// a live start's secret is refused there beside it, and a path in any
+    /// other field of the event, each by its field and never by its value.
+    #[test]
+    fn an_amendments_words_may_name_a_path() {
+        let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+        let own = "start-secret-7f3a";
+        let live = Arc::new(LiveSecrets::default());
+        live.hold("one", vec![own.to_string()]);
+        let (_, file) = flume_events::v10::SCHEMA
+            .files
+            .iter()
+            .find(|(name, _)| *name == "AmendmentKept")
+            .expect("the event's schema");
+        let schema: Value = serde_json::from_str(file).expect("a schema is JSON");
+        let said = |at: &str, value: &str| {
+            let mut args = schema["examples"][0].clone();
+            *args.pointer_mut(at).expect("the field") = value.into();
+            let mut fields = (DRIVE.fields)();
+            fields.folders = vec!["/home/ann".to_string()];
+            fields.own = Some(Arc::new(LiveStarts(live.clone())));
+            let name = "v10.AmendmentKept";
+            weir_resident::check::check(&DRIVE.spoken, &fields, None, "client", None, name, &args)
+                .map_err(|unfit| unfit.to_string())
+        };
+        let path = "read /home/ann/notes.md";
+        for at in ["/amendment/words", "/amendment/change"] {
+            assert_eq!(said(at, path), Ok(()), "{at}");
+            for (secret, named) in [(token.as_str(), at), (own, "a live start")] {
+                let refused = said(at, &format!("{path} with {secret}")).expect_err(at);
+                assert!(refused.contains(named), "{refused}");
+                for held in ["notes.md", secret] {
+                    assert!(!refused.contains(held), "{refused}");
+                }
+            }
+        }
+        let at = "/amendment/claims/0/claim";
+        let refused = said(at, path).expect_err(at);
+        assert!(refused.contains(at), "{refused}");
+        assert!(!refused.contains("notes.md"), "{refused}");
     }
 
     /// A long branch with a ticket's number, and a path whose folder has such
