@@ -7502,7 +7502,8 @@ mod tests {
 
     /// settling's "The end of the watch at a stop": flume host's stop writes
     /// when its own watch ended, a look that comes after it begins none, and
-    /// the run after it reads that end until its own first look.
+    /// the run after it reads that end until its own first look. The stop
+    /// writes it too where a caller's settle stands as the newest watch.
     #[test]
     fn a_stop_writes_the_end_of_flume_hosts_own_watch() {
         let world = Arc::new(flume_conformance::engine::world::World::new());
@@ -7524,7 +7525,20 @@ mod tests {
             let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
             assert!(watch_once(&watch).await, "the next run's look");
             let held = watched(&world).expect("the next run's watch");
-            assert!(held.by.is_some(), "{held:?}");
+            assert!(held.by.is_some() && held.own, "{held:?}");
+
+            let callers = world.clone();
+            let settled = core(&tasks, move || callers.engine().settle_every(30)).await;
+            settled.expect("a caller's settle");
+            let held = watched(&world).expect("the caller's watch");
+            assert!(held.by.is_some() && !held.own, "{held:?}");
+            world.host.advance(7);
+            let now = flume_seams::Host::now(&*world.host);
+            say_the_end(&tasks, world_cores(&world)).await;
+            world.restart();
+            let held = watched(&world).expect("the watch once flume host stopped");
+            assert!(held.own, "{held:?}");
+            assert_eq!((held.by, held.ended), (None, Some(now)));
         });
     }
 

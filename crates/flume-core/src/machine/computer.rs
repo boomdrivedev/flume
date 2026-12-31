@@ -139,6 +139,7 @@ fn take(document: &mut Option<HostDocument>, event: &Event, file: Files) -> Resu
                 bound: big(of.limit_seconds.0),
                 by: None,
                 ended: None,
+                own: of.by.0.is_none(),
             }));
         }
         Event::WatchFinished(of) => {
@@ -539,45 +540,46 @@ impl Change<'_> {
     }
 
     /// A watch that names its process is one watch while that process keeps
-    /// it with one bound, however many settles it runs: its start is written,
-    /// and its end where the process says that it keeps it no more, which a
-    /// watch that ended and names no process says. One that never named any
-    /// is written as it begins and ends.
+    /// it with one bound, however many settles it runs. A caller's names its
+    /// process and has no end here. flume's own names none, and has its end
+    /// where the process says that it keeps it no more: a watch of its own
+    /// that ended and names no process says that. One that never named any is
+    /// written as it begins and ends.
     fn watch(&mut self, was: Option<&HostDocument>, next: &Watched) -> Result<(), String> {
-        let same = |of: &Watched| match &next.by {
-            Some(_) => (&of.by, of.bound) == (&next.by, next.bound),
-            None => (of.began, of.bound) == (next.began, next.bound),
+        fn watch(of: Option<&HostDocument>) -> Option<&Watched> {
+            match of {
+                Some(HostDocument::Watch(of)) => Some(of),
+                _ => None,
+            }
+        }
+        let was = watch(was);
+        let goes_on = match &next.by {
+            Some(_) => was.is_some_and(|was| {
+                (&was.by, was.own, was.bound) == (&next.by, next.own, next.bound)
+            }),
+            None => {
+                let kept = was.is_some_and(|was| was.own && was.by.is_some());
+                let begins_anew = |told: &Watched| told.ended.is_some() && next.ended.is_none();
+                (kept && next.own && next.ended.is_some())
+                    || watch(self.told.as_ref()).is_some_and(|told| {
+                        (told.began, told.bound, told.own) == (next.began, next.bound, next.own)
+                            && !begins_anew(told)
+                    })
+            }
         };
-        let before = was;
-        let was = match (&next.by, was, &self.told) {
-            (Some(_), Some(HostDocument::Watch(was)), _) => Some(was),
-            (None, _, Some(HostDocument::Watch(told))) => Some(told),
-            _ => None,
-        };
-        let ended = was.and_then(|was| was.ended).filter(|_| next.by.is_none());
-        let kept = match before {
-            Some(HostDocument::Watch(before)) => before.by.is_some(),
-            _ => false,
-        };
-        let over = kept && next.by.is_none() && next.ended.is_some();
-        let goes_on = over || (was.is_some_and(same) && !(ended.is_some() && next.ended.is_none()));
         if !goes_on {
+            let by = next.by.as_deref().filter(|_| !next.own);
             let event = v1::WatchStarted {
                 at: rfc3339_of(next.began).into(),
-                by: v1::ProcessOrNone(next.by.as_deref().and_then(process_named)),
+                by: v1::ProcessOrNone(by.and_then(process_named)),
                 cause: self.cause(),
                 limit_seconds: whole(next.bound).into(),
             };
             self.write(event.into())?;
         }
-        let told = match &self.told {
-            Some(HostDocument::Watch(told)) => told.ended,
-            _ => None,
-        };
-        if let Some(ended) = next
-            .ended
-            .filter(|_| next.by.is_none() && told != next.ended)
-        {
+        let told = watch(self.told.as_ref()).and_then(|told| told.ended);
+        let ends = next.own && next.by.is_none() && told != next.ended;
+        if let Some(ended) = next.ended.filter(|_| ends) {
             let event = v1::WatchFinished {
                 at: rfc3339_of(ended).into(),
                 cause: self.cause(),

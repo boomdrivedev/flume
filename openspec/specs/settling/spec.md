@@ -847,17 +847,31 @@ core.13).
 
 ### Requirement: flume host writes when its own watch ended
 
-At a stop by its service manager or a person, flume host SHALL write that its own watch over the host ended, by `WatchFinished` with the time of the stop, before it ends its tasks, and SHALL wait a second at most for it. No look SHALL begin a watch after it. Its next start SHALL read there when the last run ended. A run that was killed writes no end.
+At a stop by its service manager or a person, flume host SHALL write by `WatchFinished` when its own watch over the host ended, before it ends its tasks, and SHALL wait a second at most for it. No look SHALL begin a watch after it. Its next start SHALL read there when the last run ended. A run that was killed writes no end.
 
 #### Scenario: The end of the watch at a stop
 
 - **WHEN** the unit test `a_stop_writes_the_end_of_flume_hosts_own_watch` has flume host stop seven seconds after a look, and one more look comes
-- **THEN** the host's watch has ended at the time of the stop, that look writes none, the next run reads the same end, and that run's first look begins a watch of its own
+- **THEN** the host's watch has ended at the time of the stop, that look writes none, the next run reads the same end, and that run's first look begins a watch of its own; where a caller's settle stands as the newest watch at the stop, the end is flume host's own too
 
 #### Scenario: One event for one run
 
 - **WHEN** the unit test `a_watch_that_its_process_ends_reads_back_ended` has one process look twice and end its watch in the middle of the second
 - **THEN** the store of the host holds one `WatchStarted` and one `WatchFinished` of it, and a process that starts later reads both times
+
+#### Scenario: A real flume host that is stopped
+
+- **WHEN** the end-to-end test `a_stopped_flume_host_leaves_the_end_of_its_watch` stops the program `flume host` by a SIGTERM and starts it again, and then kills it and starts it again
+- **THEN** the store of the host holds the end of the first run's watch, at a time within that stop, and no end of the killed run's
+
+### Requirement: A caller's watch has no end in the store
+
+`WatchStarted` SHALL name the process of a caller's watch, where its start is known as a time, and SHALL name none for flume host's own. flume SHALL write a `WatchFinished` for flume host's own watch alone. It SHALL keep when a caller's settle ended in flume host's memory. A caller's watch that stands as flume host stops gets no end: a watch of flume host's own begins and ends then in its place.
+
+#### Scenario: The watch of a caller
+
+- **WHEN** the unit test `a_callers_watch_names_its_process_and_has_no_end` has one process run a caller's settle to its end, look, and stop while one more settle of a caller's stands
+- **THEN** each start of a caller's names the process, the look's names none, the end of the first settle writes nothing, and the stop writes a start and an end of flume host's own
 
 ### Requirement: A look is the net under the events
 

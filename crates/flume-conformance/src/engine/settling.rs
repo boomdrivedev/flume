@@ -2316,6 +2316,7 @@ fn a_watch_kept_then_lapsed(_: &()) -> Outcome {
         bound: 120,
         by: Some(world.host.command()),
         ended: Some(began),
+        own: false,
     };
     ensure_eq!(
         host_watch(&world),
@@ -2422,6 +2423,7 @@ fn a_watch_whose_settle_died(_: &()) -> Outcome {
         bound: 60,
         by: Some(other.clone()),
         ended: None,
+        own: false,
     };
     world
         .store

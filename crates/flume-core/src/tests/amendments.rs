@@ -40,6 +40,7 @@ fn at_work() -> (World, PlaceId) {
         bound: 60 * 60,
         by: None,
         ended: None,
+        own: true,
     };
     let watch = HostDocument::Watch(watched);
     world.store.write_host(&HostKey::Watch, None, Some(&watch));

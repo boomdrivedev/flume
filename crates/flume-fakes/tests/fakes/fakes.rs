@@ -2276,6 +2276,7 @@ fn the_clock_lets_the_hosts_watch_lapse() {
         bound: 30,
         by: Some(host.command()),
         ended: None,
+        own: false,
     };
     host.advance(90);
     assert!(
@@ -2302,6 +2303,7 @@ fn the_clock_lets_the_hosts_watch_lapse() {
         bound: 30,
         by: Some(host.command()),
         ended: Some(host.now()),
+        own: false,
     };
     assert!(next.kept(host.now(), alive));
 }

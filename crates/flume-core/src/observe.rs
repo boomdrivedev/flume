@@ -831,7 +831,7 @@ impl Engine {
     /// as one that was killed, gives none, and neither does one that somebody
     /// ended by hand, however much later the computer did stop.
     fn stop_before(&self) -> Option<Stopped> {
-        let ended = self.watched()?.ended?;
+        let ended = self.watched().filter(|watched| watched.own)?.ended?;
         let followed = |at: Option<Seconds>| at.filter(|at| *at > ended);
         let (until, by) = followed(self.host.booted_at())
             .map(|at| (at, CutOff::ComputerStopped))

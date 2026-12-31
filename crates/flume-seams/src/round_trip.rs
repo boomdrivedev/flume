@@ -5341,12 +5341,17 @@ fn the_hosts_watch() {
         bound: 120,
         by: Some("command-1".into()),
         ended: None,
+        own: false,
     };
     let ended = Watched {
         ended: Some(47_460),
         ..running.clone()
     };
-    for watched in [&running, &ended] {
+    let own = Watched {
+        own: true,
+        ..ended.clone()
+    };
+    for watched in [&running, &ended, &own] {
         round_trips(watched.clone());
         round_trips(HostVersioned {
             version: 2,
