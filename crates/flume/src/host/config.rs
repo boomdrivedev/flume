@@ -456,10 +456,10 @@ impl HostConfig {
     /// where the local layer gives it and `managed` otherwise.
     fn context_set_in(&mut self, managed: &Path, local: &Path) {
         for (name, source) in &mut self.context {
-            let under = format!("context.{}.", quoted(name));
-            let is_local = |value: &ConfigValue| {
-                value.layer == ConfigLayer::Local && value.key.starts_with(&under)
-            };
+            // A source is one unit of the local layer, so its table is one value.
+            let key = format!("context.{}", quoted(name));
+            let is_local =
+                |value: &ConfigValue| value.layer == ConfigLayer::Local && value.key == key;
             let by = match self.configuration.values.iter().any(is_local) {
                 true => local,
                 false => managed,
