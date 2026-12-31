@@ -420,6 +420,8 @@ pub const HOMES: &[Fact] = &[
     row(360, "StartHeld", "amendments", Home::Material, "StageStarted.start_file; SessionResumed.start_file", "2"),
     row(361, "StartHeld", "carries", Home::WorkedOut, "StageStarted.earlier_conversation, and what the start before it carried", "2"),
     row(362, "ChartHeld", "again", Home::WorkedOut, "a RetryRequested after the run's end, before a WorkBecameReadyToSubmit, an ExternalCallStarted of a submit or a TransitionApplied", "2"),
+    row(372, "RoomWait", "context", Home::Drive, "WaitStarted.reason, of a wait on the caller for the stage's context; WaitEnded.wait_id", "6"),
+    row(373, "WaitingOn", "cut_off_by", Home::WorkedOut, "the words of the stage's end, or of a QuestionWordsChanged after it", "6"),
     row(352, "StartHeld", "inbox", Home::Drive, "AgentStarted.inbox", "2"),
 ];
 
