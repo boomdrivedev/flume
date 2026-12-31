@@ -2887,6 +2887,7 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     for pool in &host.pools {
         lines.extend(pool_lines(pool));
     }
+    lines.extend(host.kinds_taken.iter().map(|words| format!("  {words}")));
     for source in &host.sources {
         lines.extend(source_lines(source));
     }
@@ -6364,6 +6365,28 @@ mod tests {
                 "    its run /places/turn--east-operator stalled: a retry of plan, which reached no one",
             ]
         );
+    }
+
+    /// place-status's "Status says which kinds the host takes".
+    #[test]
+    fn the_kinds_the_host_takes_are_said_once() {
+        let words = "this computer's settings take only timber/apply";
+        let host = |taken: Option<&str>| {
+            host_lines(&HostStatus {
+                kinds_taken: taken.map(str::to_string),
+                ..HostStatus::default()
+            })
+        };
+        let said = |lines: &[String]| {
+            lines
+                .iter()
+                .filter(|line| line.contains("settings take"))
+                .count()
+        };
+        assert_eq!(said(&host(None)), 0);
+        let lines = host(Some(words));
+        assert_eq!(said(&lines), 1);
+        assert!(lines.contains(&format!("  {words}")), "{lines:?}");
     }
 
     #[test]

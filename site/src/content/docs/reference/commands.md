@@ -329,7 +329,9 @@ Each stream's part gives its session, its multiplexer, view, terminal
 app and title, each with where it came from, and its labels, each with
 its starts under it, then each label a start ran under that the stream
 gives no share, with its starts, then the starts of no label, each by
-its place and stage, its account and its observation:
+its place and stage, its account and its observation. Where the host's
+settings take not every kind, the host part says once which they take
+([`[host]`](/reference/configuration/#host)):
 
 ```text
     label operation: owed 2, reserved 0, 2 agents running, 0 waiting

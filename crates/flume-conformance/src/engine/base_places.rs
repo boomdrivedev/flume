@@ -2883,7 +2883,7 @@ fn a_fix_dropped(_: &()) -> Outcome {
 
 /// The words a base place waits on its caller with, none where it waits
 /// on its caller with none or on nobody.
-fn waiting_words(world: &World, place: &PlaceId) -> Result<String, String> {
+pub(crate) fn waiting_words(world: &World, place: &PlaceId) -> Result<String, String> {
     let status = world.status(place)?;
     ensure_eq!(
         status.waits_on,
@@ -2898,7 +2898,7 @@ fn waiting_words(world: &World, place: &PlaceId) -> Result<String, String> {
 
 /// A conflict of `train/spring` with main forecast once main moves with
 /// a change to `README.md`, read by a settle of every place.
-fn main_moves_against(world: &World) -> Result<Revision, String> {
+pub(crate) fn main_moves_against(world: &World) -> Result<Revision, String> {
     world.commit("main", &["README.md"]);
     let (_, onto) = forecast_conflict(world, &[])?;
     world.engine().settle(None);

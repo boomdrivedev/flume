@@ -3,6 +3,13 @@
 //! `$XDG_CONFIG_HOME/flume/config.toml`, each beneath `$HOME` as the XDG
 //! directories default where the variable is unset.
 //!
+//! A key of `[host]` that flume does not know refuses the configuration
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! `[host] kinds`, the managed layer's alone, says which kinds the host
+//! takes, `{ only = [..] }` or `{ except = [..] }`, each kind a source and
+//! a name, with a version or none, every kind where it is left out
+//! (a-launch-is-offered-only-to-hosts-that-can-take-it).
+//!
 //! The configuration's `[host] agents` is the bound on agents running
 //! (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 //! `[host] multiplexer` is the terminal profile bound for the host, and
@@ -144,14 +151,14 @@
 //! is no source, and one that cannot be listed fails the configuration as
 //! a `config.toml` that cannot be read does. flume writes nothing there.
 
-use crate::profiles::kinds::weir::source_fault;
+use crate::profiles::kinds::weir::{named_with_source, source_fault};
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, ContextSource, HostConfiguration, HostSource,
-    HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, LeftOut, LocalFault,
-    LocalLayer, NamedBy, PinnedKey, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName,
-    Seconds, SelectorMatch, Servers, SetVersions, Settings, Share, StageSession, Strategy, Stream,
-    StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
-    ENDS_EXPIRE, SET,
+    HostSourceRead, KindSessions, KindSettings, KindsTaken, LabelFrom, LabelHeld, LeftOut,
+    LocalFault, LocalLayer, NamedBy, PinnedKey, Pool, PoolFrom, PoolNamed, ProfileHeld,
+    RepositoryName, Seconds, SelectorMatch, Servers, SetVersions, Settings, Share, StageSession,
+    Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld,
+    DEFAULT_STREAM, ENDS_EXPIRE, SET,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -273,6 +280,10 @@ pub struct HostConfig {
     /// host's fetcher is flume's own fetch at a launch
     /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fetcher: Option<String>,
+    /// The kinds that the host takes, `[host] kinds`, the managed layer's
+    /// alone; every kind where it gives none
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    pub kinds_taken: KindsTaken,
     /// The profile of the host's inbox, `[host] inbox`, the managed
     /// layer's alone, a word the profiles bind; none where it gives none,
     /// and then the host keeps no drive's follows
@@ -394,6 +405,7 @@ impl Default for HostConfig {
             clones: None,
             main_checkouts: None,
             fetcher: None,
+            kinds_taken: KindsTaken::Every,
             inbox: None,
             source_drives: vec![],
             telemetry: None,
@@ -818,6 +830,7 @@ impl HostConfig {
             crate::context::sources_of(table.get("context"), &|path| host_file(directory, path))?;
         if let Some(host) = table.get("host") {
             let host = host.as_table().ok_or("[host] is not a table".to_string())?;
+            host_keys_known(host)?;
             config.agents = bound_of(host, "agents", "host")?;
             config.terminal = host_multiplexer(host)?;
             config.view = view_of(host, "host")?;
@@ -831,6 +844,7 @@ impl HostConfig {
             config.clones = clones_of(host)?;
             config.main_checkouts = main_checkouts_of(host)?;
             config.fetcher = fetcher_of(host)?;
+            config.kinds_taken = kinds_taken_of(host)?;
             config.inbox = inbox_of(host)?;
             config.source_drives = source_drives_of(host)?;
             if !config.source_drives.is_empty() && config.inbox.is_none() {
@@ -1751,6 +1765,42 @@ fn only(table: &Table, words: &[&str], at: &str, what: &str) -> Result<(), Strin
     }
 }
 
+/// The keys of `[host]`: every one that flume reads there. A change that
+/// reads another adds it here.
+const HOST_KEYS: [&str; 16] = [
+    "agents",
+    "multiplexer",
+    "terminal",
+    "view",
+    "terminal_app",
+    "pool",
+    "ends_expire",
+    "max_settles",
+    "readers_with_storage",
+    "clones",
+    "main_checkouts",
+    "fetcher",
+    "kinds",
+    "inbox",
+    "sources",
+    "pin",
+];
+
+/// Refuses a key of `[host]` that flume does not know, naming it and the
+/// closest that flume does, where one is close: a key passed over in silence
+/// would leave the host with less than its writer asked for
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+fn host_keys_known(host: &Table) -> Result<(), String> {
+    let known = |key: &&String| HOST_KEYS.contains(&key.as_str());
+    let Some(unknown) = host.keys().find(|key| !known(key)) else {
+        return Ok(());
+    };
+    let closest = weir_policy::closest(unknown, HOST_KEYS)
+        .map(|key| format!("; the closest is {key}"))
+        .unwrap_or_default();
+    Err(format!("[host] {unknown} is no key of [host]{closest}"))
+}
+
 /// The key of the host's one table of selectors
 /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
 const SELECTORS: &str = "selectors";
@@ -2559,6 +2609,41 @@ fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
             "is not a list: it is a list of readers' names, as [\"runner\"]",
         )),
     }
+}
+
+/// `[host] kinds`, the kinds that the host takes: a table of one list, `only`
+/// or `except`, of one kind at least, each a source and a name, `flume/fix`,
+/// with a version or none, read by weir's reader of a kind's name; every kind
+/// where the table gives none. A name with no source is refused, since the
+/// list is matched on the identity that a kind resolved to, and so is each
+/// other form, naming its key.
+fn kinds_taken_of(host: &Table) -> Result<KindsTaken, String> {
+    const FORMS: &str =
+        "it is { only = [\"flume/fix\"] } or { except = [\"flume/fix\"] }, one of the two";
+    let Some(given) = host.get("kinds") else {
+        return Ok(KindsTaken::Every);
+    };
+    let mut lists = given.as_table().into_iter().flatten();
+    let (key, list) = match (lists.next(), lists.next()) {
+        (Some((key, list)), None) if key == "only" || key == "except" => (key, list),
+        _ => return Err(format!("host.kinds: {given} does not say it: {FORMS}")),
+    };
+    let refused = |why: String| format!("host.kinds.{key}: {why}");
+    let list = (list.as_array().filter(|list| !list.is_empty()))
+        .ok_or_else(|| refused("is not a list of one kind at least".into()))?;
+    let kinds = list
+        .iter()
+        .map(|kind| {
+            let text = kind
+                .as_str()
+                .ok_or_else(|| refused(format!("{kind} is not a kind's name")))?;
+            named_with_source(text).map_err(refused)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(match key.as_str() {
+        "only" => KindsTaken::Only(kinds),
+        _ => KindsTaken::Except(kinds),
+    })
 }
 
 /// `[host] clones`, the root of the host's one clone of each repository:
@@ -3532,6 +3617,156 @@ mod tests {
             }
         );
         assert_eq!(local.main_checkouts, None);
+    }
+
+    /// host-configuration's "The managed layer says which kinds the host
+    /// takes": each of the two forms, over kinds it names and one that no
+    /// list names, as a kind added tomorrow is; and no key.
+    #[test]
+    fn the_kinds_the_host_takes_are_the_managed_layers() {
+        let config =
+            HostConfig::layers("[host]\nkinds = { only = [\"timber/apply\"] }\n", None).unwrap();
+        let only = "this computer's settings take only timber/apply";
+        assert_eq!(config.kinds_taken.words().as_deref(), Some(only));
+        assert_eq!(config.kinds_taken.refuses("timber", "apply", Some(1)), None);
+        for (source, name) in [("flume", "fix"), ("timber", "tomorrow"), ("repo", "apply")] {
+            let refused = config.kinds_taken.refuses(source, name, Some(1));
+            assert_eq!(refused.as_deref(), Some(only), "{source}/{name}");
+        }
+        assert_eq!(
+            value_at(&config, "host.kinds.only"),
+            Some(("[\"timber/apply\"]".to_string(), ConfigLayer::Managed))
+        );
+
+        let except = "[host]\nkinds = { except = [\"timber/apply\", \"flume/fix\"] }\n";
+        let config = HostConfig::layers(except, None).unwrap();
+        let no = "this computer's settings take no timber/apply or flume/fix";
+        for (source, name) in [("timber", "apply"), ("flume", "fix")] {
+            let refused = config.kinds_taken.refuses(source, name, Some(1));
+            assert_eq!(refused.as_deref(), Some(no), "{source}/{name}");
+        }
+        for (source, name) in [("timber", "tomorrow"), ("repo", "apply")] {
+            assert_eq!(
+                config.kinds_taken.refuses(source, name, Some(1)),
+                None,
+                "{source}/{name}"
+            );
+        }
+
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.kinds_taken, KindsTaken::Every);
+        assert_eq!(none.kinds_taken.words(), None);
+        assert_eq!(none.kinds_taken.refuses("timber", "apply", Some(1)), None);
+    }
+
+    /// The same requirement's "A version": an entry with one names that
+    /// version alone, and one without names each.
+    #[test]
+    fn a_version_of_an_entry_names_that_version_alone() {
+        let read = |kinds: &str| {
+            HostConfig::parse(&format!("[host]\nkinds = {{ {kinds} }}\n"))
+                .unwrap()
+                .kinds_taken
+        };
+        let one = "this computer's settings take only timber/apply@1";
+        let only = read("only = [\"timber/apply@1\"]");
+        assert_eq!(only.refuses("timber", "apply", Some(1)), None);
+        let said = format!("{one}, not timber/apply@2");
+        assert_eq!(only.refuses("timber", "apply", Some(2)), Some(said));
+        assert_eq!(only.refuses("flume", "fix", Some(1)).as_deref(), Some(one));
+        // No version named yet: it is judged once it resolves.
+        assert_eq!(only.refuses("timber", "apply", None), None);
+
+        let except = read("except = [\"timber/apply@1\"]");
+        assert_eq!(
+            except.refuses("timber", "apply", Some(1)).as_deref(),
+            Some("this computer's settings take no timber/apply@1")
+        );
+        assert_eq!(except.refuses("timber", "apply", Some(2)), None);
+        assert_eq!(except.refuses("timber", "apply", None), None);
+
+        // Old and new side by side, and an entry of each version.
+        let both = read("only = [\"timber/apply@1\", \"timber/apply@2\", \"flume/fix\"]");
+        assert_eq!(both.refuses("timber", "apply", Some(2)), None);
+        assert_eq!(both.refuses("flume", "fix", Some(9)), None);
+    }
+
+    /// The same requirement's "Any other form".
+    #[test]
+    fn kinds_taken_in_any_other_form_are_refused() {
+        for written in [
+            "{}",
+            "{ only = [\"flume/fix\"], except = [\"timber/apply\"] }",
+            "{ onyl = [\"flume/fix\"] }",
+            "[\"flume/fix\"]",
+            "\"flume/fix\"",
+            "{ only = [] }",
+            "{ except = [] }",
+            "{ only = \"flume/fix\" }",
+            "{ only = [3] }",
+            "{ only = [\"fix\"] }",
+            "{ only = [\"fix@3\"] }",
+            "{ only = [\"flume/fix@0\"] }",
+            "{ only = [\"flume/fix@*\"] }",
+            "{ only = [\"flume/*\"] }",
+            "{ except = [\"*\"] }",
+            "{ except = [\"flume/fix\", \"\"] }",
+        ] {
+            let refused = HostConfig::parse(&format!("[host]\nkinds = {written}\n")).unwrap_err();
+            assert!(refused.contains("host.kinds"), "{written}: {refused}");
+        }
+    }
+
+    /// The same requirement's "Kinds in the local layer": it neither widens
+    /// nor sets what the managed layer says.
+    #[test]
+    fn kinds_taken_in_the_local_layer_are_not_taken() {
+        let local = "[host]\nkinds = { except = [\"flume/plan\"] }\n";
+        for managed in ["", "[host]\nkinds = { only = [\"timber/apply\"] }\n"] {
+            let config = HostConfig::layers(managed, Some(local)).unwrap();
+            let LocalLayer::NotTaken { keys, .. } = &config.configuration.local else {
+                panic!("the local layer is taken over {managed:?}");
+            };
+            assert!(
+                keys.iter().all(|key| key.starts_with("host.kinds")) && !keys.is_empty(),
+                "{keys:?}"
+            );
+            let alone = HostConfig::layers(managed, None).unwrap();
+            assert_eq!(config.kinds_taken, alone.kinds_taken, "{managed:?}");
+        }
+    }
+
+    /// host-configuration's "A key of the host's table that flume does not
+    /// know is refused": the file, the table, the key and the closest one,
+    /// and none where none is close. Each key that flume reads is taken.
+    #[test]
+    fn a_key_of_the_hosts_table_that_flume_does_not_know_is_refused() {
+        let refused = HostConfig::parse("[host]\nkind = { only = [\"flume/fix\"] }\n").unwrap_err();
+        assert_eq!(
+            refused,
+            "[host] kind is no key of [host]; the closest is kinds"
+        );
+        let refused = HostConfig::parse("[host]\nquarterdeck = 3\n").unwrap_err();
+        assert_eq!(refused, "[host] quarterdeck is no key of [host]");
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
+        std::fs::write(&file, "[host]\nagnets = 3\n").unwrap();
+        let refused = HostConfig::read(&file).unwrap_err();
+        assert!(
+            refused.contains("config.toml") && refused.contains("[host] agnets"),
+            "{refused}"
+        );
+
+        let every = "[host]\nagents = 3\nmultiplexer = \"printed\"\nview = \"app\"\n\
+            terminal_app = \"printed\"\npool = \"work\"\nends_expire = \"48h\"\n\
+            max_settles = 4\nreaders_with_storage = [\"runner\"]\nclones = \"/c\"\n\
+            main_checkouts = \"/m\"\nfetcher = \"git\"\nkinds = { only = [\"flume/fix\"] }\n\
+            inbox = \"millpond\"\nsources = [\"drv-a\"]\npin = [\"streams\"]\n\
+            [pools.work]\nstrategy = \"fill-first\"\n\
+            accounts = [{ name = \"w\", program = \"agent\" }]\n";
+        HostConfig::parse(every).expect("each key that flume reads");
+        HostConfig::parse("[host]\nterminal = \"printed\"\n").expect("the word before multiplexer");
     }
 
     #[test]

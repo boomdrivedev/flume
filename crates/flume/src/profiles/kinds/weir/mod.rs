@@ -863,6 +863,19 @@ impl Kinds for Weir {
     }
 }
 
+/// The kind that `text` names by its source and its name, as `flume/fix`,
+/// or by its version too, as `flume/fix@3`, read by weir's reader of a
+/// kind's name; refused where it names no source.
+pub fn named_with_source(text: &str) -> Result<KindNamed, String> {
+    let named = Weir.read_named(text)?;
+    if named.source.is_none() {
+        return Err(format!(
+            "`{text}` names no source: a kind stands here by its source and its name, as `flume/fix`, or by its version too, as `flume/fix@3`"
+        ));
+    }
+    Ok(named)
+}
+
 /// Why `name` cannot be the name of a source the host declares: one weir's
 /// reader refuses as a name, or the source of flume's own kinds, the
 /// repository's or a launch's; none where it can be.

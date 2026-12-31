@@ -1577,6 +1577,10 @@ pub struct HostStatus {
     /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     #[serde(default)]
     pub configuration: HostConfiguration,
+    /// The kinds that the host's settings take, in the words that refuse any
+    /// other; none where they take every kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds_taken: Option<String>,
     /// Each source the host declares, by name, read when asked
     /// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1715,6 +1719,7 @@ impl Default for HostStatus {
             bases: vec![],
             terminal_setup: vec![],
             configuration: HostConfiguration::default(),
+            kinds_taken: None,
             sources: vec![],
             expired: vec![],
             undelivered: vec![],

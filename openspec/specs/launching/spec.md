@@ -102,6 +102,49 @@ is bound, or when a stage asks for a brief the launch lacks (4, 9, C.2).
 - **WHEN** a repository binds no profile and fix is launched in it, then a repository kind that does not land
 - **THEN** the fix is refused naming the kind and the merge queue it needs, and the other makes its place with the place seam's no-tool profile (S33, 105)
 
+### Requirement: A launch of a kind that the host does not take is refused whole
+
+A launch of a kind that `[host] kinds` does not take SHALL be refused with "this computer's settings take only" the kinds or "take no" kinds, and make nothing: one by hand, from an offer, of a role's run, for a note, or of a base place's fix, and a base place whose fixes are of such a kind. The kind SHALL be judged by the identity that it resolved to, whatever a lock records (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: A kind added tomorrow
+
+- **WHEN** the engine scenario `a_kind_added_tomorrow_under_each_form` launches a kind that no list names, under `only` and then under `except`
+- **THEN** the first is refused and makes nothing, and the second is launched
+
+#### Scenario: A namesake and a lock
+
+- **WHEN** the engine scenarios `a_repositorys_kind_is_not_its_namesake` and `a_locked_kind_the_settings_do_not_take_is_refused` launch a repository's own `fix` where the host takes only `flume/fix`, and a kind that both locks record and the host's settings leave out
+- **THEN** each is refused in the settings' words
+
+#### Scenario: A version that the settings name
+
+- **WHEN** the engine scenario `an_entry_with_a_version_is_judged_by_the_version_that_a_name_resolves_to` launches and offers a kind whose locks choose version 2, under `only` of version 1 and `except` of version 2, and then names version 1
+- **THEN** the first are refused, under `only` with words that end in "not" and version 2's identity, and version 1 is launched each time
+
+#### Scenario: A role and a base place's fix
+
+- **WHEN** the engine scenarios `a_roles_run_of_a_kind_not_taken_is_not_launched` and `a_base_places_fixes_are_judged` wake a role, launch a base place and have an older one ask for a fix, each of a kind not taken
+- **THEN** none is launched, and the caller reads the settings' words
+
+### Requirement: A place older than the host's kinds starts nothing more
+
+Where `[host] kinds` does not take the kind of a place that stands, at its version, each start and each resume of a stage SHALL be refused with the settings' words, and no step of its readiness run. The place SHALL keep its branch, its worktree and its session, and a retry SHALL go on once the settings take the kind (`flume-refuses-a-launch-that-asks-for-more-than-it-runs`).
+
+#### Scenario: The next start
+
+- **WHEN** the engine scenario `an_older_places_next_start_is_refused_and_keeps_its_work` retries a stopped stage after the setting, and again once the setting is gone
+- **THEN** the stage is refused in the settings' words with no agent opened and its work kept, and the second retry opens one
+
+#### Scenario: A resume and a setup
+
+- **WHEN** the engine scenarios `an_older_places_resume_is_refused` and `an_older_places_setup_is_not_run_again` resume a hibernating conversation and retry a place whose readiness failed, after the setting
+- **THEN** no agent opens and no step runs, each with the settings' words
+
+#### Scenario: A version that the settings left
+
+- **WHEN** the engine scenario `an_older_places_version_is_judged_at_its_next_start_and_resume` has the settings take only the next version of a hibernating place's kind, and then its own version too
+- **THEN** its resume and its start are refused with words that name both versions, and it then goes on
+
 ### Requirement: A launch whose binding or settings flume cannot run is refused whole
 
 A launch SHALL be refused, naming the program, field, stage or stream

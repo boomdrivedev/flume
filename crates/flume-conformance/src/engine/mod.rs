@@ -38,6 +38,7 @@ pub mod host_queue;
 pub mod kept_branches;
 pub mod kept_words;
 pub mod kind_sources;
+pub mod kinds_taken;
 pub mod labels;
 pub mod lands_nothing;
 pub mod late_opens;
@@ -126,6 +127,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(answers::scenarios());
     every.extend(amendments::scenarios());
     every.extend(places::scenarios());
+    every.extend(kinds_taken::scenarios());
     every.extend(host_queue::scenarios());
     every.extend(agent_settings::scenarios());
     every.extend(agent_modes::scenarios());
