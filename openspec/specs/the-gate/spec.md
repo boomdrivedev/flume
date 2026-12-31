@@ -106,6 +106,20 @@ The `check-live` layer's walkthroughs SHALL carry a fix and a change from their 
 - **WHEN** the live walkthrough `a_notice_reaches_the_pinned_claude_code_and_asks_no_approval` wakes the standing role `w/ops` under a scratch configuration home whose settings name nothing of an inbox, types words into its talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
 - **THEN** the talk's transcript holds one notice from another session, its pane asks for no approval, the talk reads both messages with `flume inbox` and answers each word, the pane's input still holds the words typed, and status gives both messages confirmed (54, 214, C.4)
 
+### Requirement: A live walkthrough has a real agent answer a send back
+
+The `check-live` layer SHALL have the pinned Claude Code propose one rule to the pinned boom over a scratch store, and a test member send it back with a note and accept the next version. It SHALL fail at once where flume's part is wrong, whatever the agent wrote. Where the agent did something else than asked, it SHALL try again on a fresh place, three places at most, and then fail saying that nothing was shown (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+#### Scenario: A rule sent back with a note
+
+- **WHEN** the live walkthrough `a_send_back_wakes_claude_code_which_proposes_the_next_version` has the agent propose a rule, and ada sends it back with a note and accepts the next version
+- **THEN** status says that the place waits on the person with each version alone, the same session wakes with the note once in its prompt, the next version names the one before it or the note on it, and the accept ends the place, its caller told of each end once and asked nothing
+
+#### Scenario: An agent that does something else
+
+- **WHEN** the agent proposes nothing in its time, proposes another claim or several, asks a question or withdraws its version
+- **THEN** the place is dropped and another is tried, and a version that waits in boom while status gives no wait on it fails the walkthrough instead
+
 ### Requirement: The flake is a project of its own
 
 The flake SHALL be the moon project `nix`, at `nix/`, listed in

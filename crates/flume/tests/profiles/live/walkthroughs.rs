@@ -691,7 +691,7 @@ const POINTS_AT: &str = "Read it: flume inbox --recipient w/ops";
 
 /// The texts of the user turns of the transcript at `path` from the
 /// byte `from` on.
-fn user_turns(path: &str, from: u64) -> Vec<String> {
+pub fn user_turns(path: &str, from: u64) -> Vec<String> {
     let bytes = std::fs::read(path).unwrap_or_default();
     let from = usize::try_from(from).unwrap_or(usize::MAX).min(bytes.len());
     String::from_utf8_lossy(&bytes[from..])
