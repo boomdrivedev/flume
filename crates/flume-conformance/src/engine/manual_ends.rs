@@ -67,6 +67,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: finished_on_a_question_at_the_end,
         },
         Scenario {
+            name: "manual end: a landing of an earlier commit of its branch, by a hand or of the submission before its manual last stage ran again, has no place submitted that waits for the finish of that stage, and the finish submits the newer head",
+            cites: &["63", "66", "111"],
+            run: a_landing_behind_a_wait,
+        },
+        Scenario {
             name: "manual end: a statechart that lands nothing and waits for its caller's done runs its manual last stage again on a retry with words, waits on nobody meanwhile, and waits for the done again",
             cites: &["49", "114", "130"],
             run: run_again_where_nothing_lands,
@@ -563,5 +568,45 @@ fn run_again_where_nothing_lands(_: &()) -> Outcome {
     delivers(&world, &id, &kind);
     waits(&world, &id, Waits::Delivered)?;
     ensure_eq!(moves(&world, &id)?.0, Act::Done, "the move at its end");
+    Ok(())
+}
+
+fn a_landing_behind_a_wait(_: &()) -> Outcome {
+    // By a hand, before anything was submitted.
+    for (kind, stage) in for_a_word() {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = begun(&world, &kind)?;
+        let branch = format!("{}/a", kind.name);
+        world.git.commit(REPOSITORY, &branch, &["early.md"]);
+        world.queue.hand_landing(REPOSITORY, &branch, "main");
+        delivers(&world, &id, &kind);
+        settles(&world, &id, 2);
+        ensure_eq!(world.queue.log.count("submit"), 0, "submissions unasked");
+        waits_on_finish(&world, &id, stage)?;
+        finishes(&world, &id)?;
+        ensure_eq!(world.queue.log.count("submit"), 1, "after the finish");
+    }
+    // Of the submission that stood when the stage ran again.
+    let (kind, stage) = for_a_word()[0].clone();
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    let id = begun(&world, &kind)?;
+    delivers(&world, &id, &kind);
+    finishes(&world, &id)?;
+    let again = world
+        .engine()
+        .retry(&id, Retry::Stage(stage.into()), None, false);
+    ensure!(again.refusal().is_none(), "the retry: {again:?}");
+    settles(&world, &id, 2);
+    let head = world.commit("notes/a", &["later.md"]);
+    settles(&world, &id, 3);
+    world.queue.decide(REPOSITORY, "notes/a", Plan::Land);
+    settles(&world, &id, 3);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions unasked");
+    waits_on_finish(&world, &id, stage)?;
+    finishes(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 2, "after the finish");
+    ensure_eq!(submitted_at(&world, "notes/a"), Some(head), "the head sent");
     Ok(())
 }

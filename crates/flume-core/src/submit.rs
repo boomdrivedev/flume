@@ -2143,10 +2143,13 @@ pub(crate) fn waits_on_its_submission(held: &HeldState) -> bool {
 }
 
 /// Whether no stage of the live place runs or comes: its last one delivered or
-/// finished, a statechart's run over and a base place's always.
+/// finished, a statechart's run over and a base place's always. A manual last
+/// stage is over once its caller finished it
+/// (a-stages-end-takes-the-policy-auto-or-manual).
 pub(crate) fn stages_over(held: &HeldState) -> bool {
     held.phase == Phase::Live
         && held.live_start().is_none()
+        && crate::machine::asks::runs::owed_before_submission(held).is_none()
         && match &held.chart {
             Some(chart) => chart.over && chart.again.is_none(),
             None => held.stages.last().is_none_or(|last| {

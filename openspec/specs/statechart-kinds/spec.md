@@ -329,7 +329,7 @@ be refused, recording nothing, naming an agent that is not quiet and
 
 ### Requirement: A session of an entry that is over starts no agent
 
-A session whose stage no longer works at its entry SHALL start no agent, but for an amendment or a word owed after the run's end, and any other retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and each one's `flume retry <place> --stage <session>`, or, with none, each decision standing and its answer. Before a session starts, flume SHALL end each live agent of such a session as an unforced stop would, and the session SHALL wait, its count not begun, while one works.
+A session whose stage no longer works at its entry SHALL start no agent, but for an amendment or a word owed at the run's end, and any other retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and each one's `flume retry <place> --stage <session>`, or, with none, each standing decision and its answer. Before a session starts, flume SHALL end each live agent of such a one as an unforced stop would, and the session SHALL wait, uncounted, while one works.
 
 #### Scenario: A retry of an entry that is over
 
