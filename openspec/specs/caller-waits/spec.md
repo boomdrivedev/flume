@@ -84,6 +84,15 @@ A stop asks every process to end at about one time, so an agent can end before f
 - **WHEN** the engine scenario `cut off: an agent that ended in the last moments before a sign-out is said to be cut off by it, and one never begun by the computer's stop` ends each two seconds before flume host
 - **THEN** the first question says "You signed out while the agent was at work.", and the second "The computer restarted before the agent began."
 
+### Requirement: flume host opens nothing once it was asked to end
+
+Once flume host was asked to end, it SHALL open no agent and no command's run, since a stop of the computer ends the terminals beside it. A stage due then SHALL stay as it stood, not reached or waiting for room, with no failure and no question, and SHALL start by itself at the next run. A retry asked then SHALL be refused before its question is answered (`a-lost-stage-waits-for-its-caller`).
+
+#### Scenario: Room freed as flume host ends
+
+- **WHEN** the engine scenario `cut off: once flume host was asked to end, room that an agent's end frees starts no stage that waits for it, a delivered stage's next one starts nothing, and both start by themselves at the next run` ends an agent, and then delivers a stage, once flume host was asked to end
+- **THEN** the terminal is asked to open nothing, the first place's next stage still waits for room and the second's is not reached, a retry is refused, and both stages start by themselves after the reboot
+
 ### Requirement: A stop explains only the ends of its last moments
 
 The 90 seconds are the longest that a stop gives a process: systemd's default for the system and for a user, where macOS gives an app 45 and a service 20. An exit recorded earlier SHALL stay as it is, and so SHALL each that follows a run of flume host that wrote no end. A stage that ended short in its agent's words, whose agent somebody stopped or flume closed, or that began without its settings SHALL never be judged once more.

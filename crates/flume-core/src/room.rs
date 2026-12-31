@@ -1457,7 +1457,8 @@ impl Engine {
     /// Whether any stage waits comes from memory, once every place was read
     /// into it, so no place is read where none does.
     pub fn start_waiting(&self) {
-        if self.store.wakes().any_waits() == Some(false) {
+        // Once flume host was asked to end, what waits keeps its wait.
+        if self.watches.are_over() || self.store.wakes().any_waits() == Some(false) {
             return;
         }
         let waiting: BTreeSet<StageOf> = self

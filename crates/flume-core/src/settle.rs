@@ -1144,11 +1144,12 @@ impl Engine {
         self.record(id);
         let next = self.ask(id, NextStage);
         match next.flatten() {
-            // A place past its lease's expiry starts nothing, and this
-            // settle takes no further step for it.
+            // A place past its lease's expiry starts nothing, and nothing
+            // starts while flume host ends, and this settle takes no further
+            // step for it.
             Some(next) => !matches!(
                 self.start_stage(id, next, None),
-                crate::start::Start::Lapsed(_)
+                crate::start::Start::Lapsed(_) | crate::start::Start::Stopping(_)
             ),
             None => false,
         }

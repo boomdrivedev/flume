@@ -723,6 +723,13 @@ impl Engine {
         if let Some(refused) = self.refused_secret(&what, words.as_deref()) {
             return refused;
         }
+        // A retry taken now would start nothing, and its question would be
+        // answered.
+        if self.watches.are_over() {
+            return Answer::refused(format!(
+                "flume host was asked to end, so {what} was not taken: ask again once it runs again"
+            ));
+        }
         self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -2719,6 +2726,7 @@ pub(crate) fn came_to(start: Start, place: &PlaceId, name: &str) -> Result<(), S
         | Start::Unanswered(reason)
         | Start::Unrecorded(reason)
         | Start::Lapsed(reason)
+        | Start::Stopping(reason)
         | Start::Over(reason)
         | Start::Unresolved(reason) => Err(reason),
         Start::NoPlace => Err(format!("no place {place} stands on this host")),
@@ -3235,6 +3243,7 @@ impl Engine {
             Start::Unrecorded(reason)
             | Start::Unresolved(reason)
             | Start::Lapsed(reason)
+            | Start::Stopping(reason)
             | Start::Over(reason) => refused(reason),
             Start::NoPlace => Answer::refused(self.no_place(place)),
         }

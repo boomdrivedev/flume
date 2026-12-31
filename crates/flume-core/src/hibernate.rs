@@ -305,7 +305,10 @@ impl Engine {
                 Err(format!("the terminal did not open the agent: {reason}"))
             }
             Start::Unanswered(words) => Err(words),
-            Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
+            Start::Unrecorded(reason)
+            | Start::Lapsed(reason)
+            | Start::Stopping(reason)
+            | Start::Over(reason) => Err(reason),
             Start::Unresolved(reason) => Err(reason),
             Start::NoPlace => Err(self.no_place(place)),
         }

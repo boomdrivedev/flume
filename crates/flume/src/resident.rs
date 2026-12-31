@@ -3833,6 +3833,7 @@ fn hosted<Q: Subscribes>(
                     return Err(format!("flume host ends, and its service starts it again: {why}"));
                 }
             };
+            stores.watches.over();
             say_the_end(&tasks, ending).await;
             end(&tasks).await;
             Ok(signal)

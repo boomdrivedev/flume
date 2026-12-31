@@ -95,6 +95,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_end_that_is_explained,
         },
         Scenario {
+            name: "cut off: once flume host was asked to end, room that an agent's end frees starts no stage that waits for it, a delivered stage's next one starts nothing, and both start by themselves at the next run",
+            cites: &["45", "77", "130"],
+            run: nothing_opens_at_the_end,
+        },
+        Scenario {
             name: "cut off: a second retry that names an answered question is refused as answered, by its key and by its id, and starts nothing",
             cites: &["45", "49", "74"],
             run: a_question_named_twice,
@@ -545,6 +550,86 @@ fn an_end_that_is_explained(_: &()) -> Outcome {
         "what a place whose caller stopped its agent waits on"
     );
     ensure_eq!(reworded(&world), 0, "the changes of a question's words");
+    Ok(())
+}
+
+fn nothing_opens_at_the_end(_: &()) -> Outcome {
+    // One agent at work, one stage that waits for its room.
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    let one = fix_begun(&world, "one")?;
+    launched(&world.engine().launch(&launch("fix", "two", Some("y"))))?;
+    let two = World::id("fix", "two");
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code"
+    );
+    host_looks(&world)?;
+    // The computer stops: flume host is asked to end, and the agent ends
+    // after it.
+    world.engine().end_own_watch();
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&one);
+    world.engine().settle(None);
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code once the room was free"
+    );
+    ensure_eq!(opened(&world), 1, "the opens asked while flume host ended");
+    let asked = waits(&world, &one)?.pop().ok_or("nothing is asked")?;
+    let answer = retry_of(&world, &one, Retry::Current, &asked.key);
+    ensure!(
+        answer
+            .refusal()
+            .is_some_and(|why| why.contains("asked to end")),
+        "a retry while flume host ended: {answer:?}"
+    );
+    computer_restarts(&world);
+    let by = Some(CutOff::ComputerStopped);
+    let after = waits_on(&world, &one, Waits::Lost, by, RESTARTED)?;
+    ensure_eq!(after.id, asked.id, "the first fix's question");
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "the second fix's code did not start by itself: {:?}",
+        world.stage_state(&two, "code")
+    );
+
+    // One whose agent delivered as flume host ended.
+    let world = World::new();
+    launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    write_change(&world, "plan");
+    host_looks(&world)?;
+    world.engine().end_own_watch();
+    world
+        .terminal
+        .kill(&World::identity("change", "plan", "construct", 1));
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "construct"),
+            world.stage_state(&id, "code")
+        ),
+        (Some(StageState::Delivered), Some(StageState::NotReached)),
+        "the stages once flume host was asked to end"
+    );
+    ensure_eq!(opened(&world), 1, "the opens asked while flume host ended");
+    computer_restarts(&world);
+    ensure!(
+        world
+            .stage_state(&id, "code")
+            .is_some_and(StageState::running),
+        "code did not start by itself: {:?}",
+        world.stage_state(&id, "code")
+    );
+    ensure_eq!(waits(&world, &id)?, vec![], "the questions asked");
     Ok(())
 }
 

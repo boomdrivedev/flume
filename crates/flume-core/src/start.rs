@@ -37,6 +37,10 @@ use std::sync::Arc;
 /// place moved on since. After that the claim gives up.
 const CLAIMS: usize = 32;
 
+/// What a start answers once flume host was asked to end.
+const STOPPING: &str =
+    "flume host was asked to end and opens nothing more: the stage starts once flume host runs again";
+
 /// A start written as live, its agent or its command still to open.
 pub(crate) enum Claim {
     Agent(Box<AgentClaim>),
@@ -181,6 +185,11 @@ pub(crate) enum Start {
     /// stage starts at a settle once a renewal moves the expiry
     /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
     Lapsed(String),
+    /// flume host was asked to end, so it opens nothing more, with the words
+    /// that say so: nothing is written and nothing opened, and the stage
+    /// starts at a settle of flume host's next run
+    /// (a-lost-stage-waits-for-its-caller).
+    Stopping(String),
     /// The stage's settings name a program no agent profile answers for,
     /// or a variable the host user's login environment lacks.
     Unresolved(String),
@@ -730,6 +739,11 @@ impl Engine {
         admit: Admit<'_>,
         context: Option<&Result<StartContext, ContextUnread>>,
     ) -> Result<Claim, Unclaimed> {
+        // A stop of the computer ends the terminals beside flume host, so an
+        // open made now would fail in one that ends.
+        if self.watches.are_over() {
+            return Err(Start::Stopping(STOPPING.into()).into());
+        }
         let Some(read) = self.store.read(id) else {
             return Err(Start::NoPlace.into());
         };
@@ -1499,8 +1513,8 @@ impl Engine {
     }
 
     /// Starts the stage at `index` and answers whether its state changed: a
-    /// start that flume's store refused whole, or one whose place is past
-    /// its lease's expiry, leaves the stage as it stood for the next settle.
+    /// start that flume's store refused whole, one whose place is past its
+    /// lease's expiry, or one asked while flume host ends, leaves the stage as it stood for the next settle.
     pub(crate) fn start_due(&self, id: &PlaceId, index: usize, words: Option<String>) -> bool {
         let state = || {
             let read = self.store.read(id)?;

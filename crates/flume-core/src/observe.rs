@@ -79,7 +79,8 @@ pub struct Watches {
     /// Each exit that a settle read from a kept watch whose wake had told
     /// nobody of it by then.
     untold: Mutex<Vec<Untold>>,
-    /// Whether flume host stops, so it keeps its watch over the host no more.
+    /// Whether flume host was asked to end, so it keeps its watch over the
+    /// host no more and opens nothing more.
     over: AtomicBool,
 }
 
@@ -103,8 +104,10 @@ struct Kept {
 }
 
 impl Watches {
-    /// flume host stops: no look of it begins a watch over the host now.
-    pub(crate) fn over(&self) {
+    /// flume host was asked to end: no look of it begins a watch over the
+    /// host now, and no stage starts until its next run
+    /// (a-lost-stage-waits-for-its-caller).
+    pub fn over(&self) {
         self.over.store(true, Ordering::SeqCst);
     }
 
