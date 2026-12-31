@@ -73,7 +73,7 @@ happens:
 | `<stage> delivered` | the stage's deliverable exists and its agent is quiet |
 | `<stage> finished` | a conversation, or a `manual` stage that waited on its question, ended by `flume finish` |
 | `<stage> finished with no deliverable made` | a stage that waited on its question, ended by `flume finish --owes-nothing`; its words name who said that it owes nothing |
-| `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer |
+| `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer; the inbox adds both ways on, `flume retry <place> --words "<answer>"` and, where what stands is right as it is, `flume finish <place>` |
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
 | `<stage> never begun` | the agent never said it started, or never took its prompt; one that says so later goes on, its stage begun |
 | `<stage> agent outlives its start` | the start closed never begun, and past the stage's limit its agent is not quiet, or the terminal has not answered whether it runs; it holds its room, and flume does not end it ([an agent that outlives its start](#an-agent-that-outlives-its-start)) |
@@ -336,20 +336,23 @@ question to its caller.
 
 A stage starts only with [what it lists](/guides/kinds/#what-a-stage-starts-with).
 While the command of a [source](/reference/configuration/#context) that it
-asks fails, the stage waits for room with no agent. It holds no room and
-no account, and other stages start past it. `flume status` gives the
-reason:
+asks fails, the stage waits with no agent. It holds no room and no
+account, and other stages start past it. The place waits on its caller,
+and `flume status` says which source failed, the file that sets it, the
+program that its name found and the program's last words:
 
 ```text
-waits: the text of its context that handbook gives, which flume could not read: no store for the drive
+waits on its caller to retry plan (context): the source handbook of its context, set in .config/flume.toml, could not be read: /opt/bin/handbook: it exited 2: no store for the drive. flume asks it again by itself, and a retry asks it at once
 ```
 
-The stage goes on by itself, and nobody has to retry it. flume runs the
+The caller gets one notice of it, once the wait stalls. Mend what the
+words name: the command on the repository's default branch, or what it
+needs on the host. The stage then goes on by itself. flume runs the
 command again a minute after it failed, once there is room for the
-stage, and starts the stage once the command answers. Mend what the
-reason names: the command on the repository's default branch, or what it
-needs on the host. A stage whose sources cannot be read at all, such as
-for a key that flume does not know in `[context]`, waits the same way.
+stage, and before that where the sources changed, a message came for the
+place, or a retry asked for it. A stage whose sources cannot be read at
+all, such as for a key that flume does not know in `[context]`, waits
+the same way.
 
 ## Stopping short
 
@@ -918,6 +921,58 @@ in, else the terminal's session. Status gives it beneath the end:
 An answer with no `--answers` is taken as before, so two answerers
 naming no key can both act. Name the key wherever more than one
 recipient, role or answerer may see the question.
+
+## A stage cut off
+
+A restart of the computer ends the agents at work, and so does a
+sign-out. The stage of such an agent is lost, or never begun, through no
+fault of its work, and its place's question says so:
+
+```text
+The computer restarted while the agent was at work.
+You signed out while the agent was at work.
+```
+
+A command stage's run that was cut off has failed, and says the same of its
+command: `The computer restarted while the command ran.` A kind that takes
+a command's failure on takes this one too.
+
+A program reads the same in `flume status --json`: `waiting_on` holds
+`cut_off_by`, `computer_stopped` or `user_signed_out`. It is left out for
+every other reason. An agent that had died well before the stop wasn't
+cut off by it, and a restart of flume host alone cuts nothing off.
+
+At a stop, an agent can end a moment before flume host does. Its question
+then says at first only that the stage was lost. When flume host starts
+again after the restart or the sign-in, it looks once more at each agent
+that ended, and each start that its terminal failed, in the last 90
+seconds before flume host itself stopped. Where the system recorded a
+shutdown or your sign-out at that time, and nothing else explains the end,
+the same question now says what cut the agent off. An agent that you
+stopped, or that asked you something, keeps its own words, and one whose
+program exited with a code of its own ended by itself.
+
+Once flume host is asked to end, it starts no stage. A stage that is due
+then starts by itself when flume host runs again, and a retry is refused
+until then.
+
+flume reads a sign-out from when you last signed in: on macOS at the
+console, and on Linux from your manager under systemd. Where the system
+gives no such time, flume says nothing of a sign-out. Linux records its
+shutdowns, in `/var/log/wtmp`, and no sign-out: an agent that ended just
+before flume host at a sign-out there is said to be lost, and no more.
+
+flume starts no agent for the stage by itself. A retry that names the
+question, by its key or its id, starts it once:
+
+```sh
+flume retry fix--one --answers wait/lost/code/1793288141
+```
+
+A second retry that names the same question is refused, saying that it
+was answered, and starts nothing. One that comes while the first is being
+taken is refused too, saying so. So a program that was cut off itself
+can ask again. Another restart asks a new question.
 
 ## A message to an agent
 

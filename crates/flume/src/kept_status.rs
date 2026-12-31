@@ -31,12 +31,23 @@
 //! tries its tidy again is no such change ([`Named::Settled`]). The tidy goes
 //! by no part: it reads git itself before it removes anything
 //! (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+//!
+//! The asks wait for one read at a time, so whatever holds it would hold them
+//! all. A read asks other tools about each place, and a tool can stay silent.
+//! So no read stands on one place ([`Bounds::place`]): the keeper gives the
+//! read up and reads again, passing over that place, whose part then gives
+//! what was read of it last and says since when. The read given up runs on by
+//! itself. No read asks about the place again until it ended, and what it
+//! read is then taken. A read that is held by anything else is given up too
+//! ([`Bounds::read`]), and the asks are answered from the parts as they stand,
+//! each place saying so
+//! (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 
 use crate::profiles::store::state_dir::{folder_name, HOST_FOLDER, PLACES};
 use crate::served::Asked;
 use flume_core::{
     Answer, FinishedAsked, Form, HeldStates, PartsAsked, PlacePart, PlacesAsked, Remembered,
-    RepositoryAsked, StatusParts,
+    RepositoryAsked, StatusParts, UnderWay,
 };
 use flume_seams::PlaceId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -329,11 +340,13 @@ pub trait Reads: Send + Sync + 'static {
     /// (each-command-of-flume-asks-flume-host).
     fn take_in(&self, place: Option<&str>) -> impl Future<Output = ()> + Send;
     /// `kept` with each part that `asked` names read again, or the words that
-    /// say why nothing was read.
+    /// say why nothing was read. The read tells `under` of each place that it
+    /// asks another tool about, and passes over those that `under` names.
     fn read_parts(
         &self,
         kept: StatusParts,
         asked: PartsAsked,
+        under: UnderWay,
     ) -> impl Future<Output = Result<StatusParts, String>> + Send;
     /// The answer to `asked` from `parts`.
     fn put_together(&self, parts: StatusParts, asked: Asked)
@@ -355,6 +368,40 @@ pub struct Keeper {
     named: Mutex<BTreeMap<String, Follows>>,
     /// Moved by each read of every part that ended.
     rounds: watch::Sender<u64>,
+    bounds: Bounds,
+}
+
+/// How long the asks wait for what a read of the parts asks another tool.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    /// How often a read under way is looked at.
+    pub look: Duration,
+    /// The longest that a read stands on one place.
+    pub place: Duration,
+    /// The longest that an ask's read takes in all. An ask waits for two at
+    /// most, the one in flight and its own, which leaves its client's 60
+    /// seconds room for the rest.
+    pub read: Duration,
+}
+
+impl Default for Bounds {
+    fn default() -> Bounds {
+        Bounds {
+            look: Duration::from_secs(1),
+            place: Duration::from_secs(5),
+            read: Duration::from_secs(20),
+        }
+    }
+}
+
+/// A place that a read was given up on.
+struct Late {
+    under: Arc<UnderWay>,
+    /// The number of that read.
+    began: u64,
+    /// Whether a change named the place since that read began, so what it
+    /// reads does not hold it.
+    moved: bool,
 }
 
 /// The parts, and what is known of when they were read.
@@ -376,7 +423,16 @@ struct Kept {
     /// The answer to each form of ask, put together from the parts as they
     /// stand, and when.
     answers: BTreeMap<Asked, (Answer, Instant)>,
+    /// Each place that a read was given up on, by its id, until what that read
+    /// gave of it is taken.
+    late: BTreeMap<String, Late>,
+    /// The read of an ask that was given up whole, while it runs on.
+    stalled: Option<Arc<UnderWay>>,
 }
+
+/// Why an ask that no status was read for gets none.
+const NOTHING_READ: &str = "flume host has read no status yet, since a tool that it asks about \
+                            its places and their repositories has not answered: ask again later";
 
 /// Whom a read of the parts is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -414,6 +470,81 @@ impl Drop for Following<'_> {
 }
 
 impl Kept {
+    /// The places that a read given up still asks a tool about, by their ids.
+    fn waited_for(&self) -> BTreeSet<String> {
+        let late = self.late.iter().filter(|(id, late)| !late.under.ended(id));
+        late.map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Whether the place `id`, whose part is `part`, is to be read again since
+    /// a tool did not answer about it, and no read asks one about it now.
+    fn owes_late(&self, id: &str, part: &PlacePart) -> bool {
+        match self.late.get(id) {
+            Some(late) => late.under.ended(id),
+            None => part.late(),
+        }
+    }
+
+    /// The places that a status of `only`, or of every place for none, shows
+    /// and that [`Kept::owes_late`] names.
+    fn late_due(&self, only: Option<&PlaceId>) -> BTreeSet<String> {
+        let places = self.parts.places.iter();
+        places
+            .filter(|(id, part)| {
+                only.is_none_or(|only| part.shows(only)) && self.owes_late(id, part)
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Takes what each read that was given up read of its place all the same,
+    /// where no change that `moved` or an earlier read held names the place
+    /// since. Each other such place stays late, and is read again.
+    fn take_late(&mut self, moved: &BTreeSet<Named>) {
+        for (id, late) in &mut self.late {
+            let part = self.parts.places.get(id);
+            late.moved |= part.is_some_and(|part| names(moved, id, part));
+        }
+        let ended: Vec<String> = (self.late.iter())
+            .filter(|(id, late)| late.under.ended(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ended {
+            let (Some(late), Some(kept)) = (self.late.remove(&id), self.parts.places.get(&id))
+            else {
+                continue;
+            };
+            let read = late.under.read_after_all(&id);
+            if let Some(read) = read.filter(|_| !late.moved && kept.late()) {
+                let part = Arc::new(read.shown_as(kept));
+                self.places.insert(id.clone(), late.began);
+                self.parts.places.insert(id, part);
+                self.answers.clear();
+            }
+        }
+    }
+
+    /// Each part says that nothing of its place was read since it was.
+    fn read_last(&mut self) {
+        for part in self.parts.places.values_mut() {
+            if !part.late() {
+                *part = Arc::new(part.as_read_last());
+            }
+        }
+        self.answers.clear();
+    }
+
+    /// The parts as they stand, for the asks that a read given up whole kept
+    /// waiting: each says so. Or why there is no status, where none was read
+    /// yet.
+    fn as_they_stand(&mut self) -> Result<(), String> {
+        if self.holds.is_none() {
+            return Err(NOTHING_READ.into());
+        }
+        self.read_last();
+        Ok(())
+    }
+
     /// The parts of the places whose work is over that a read of every place
     /// takes as they stand: not those that `moved` names, nor `only`, which an
     /// ask names.
@@ -495,6 +626,7 @@ impl Kept {
             asker != Asker::Round || part.is_some_and(|part| !part.finished())
         });
         asked.extend(due.cloned());
+        asked.extend(self.late_due(only.as_ref()));
         if let Some(only) = only.as_ref().filter(|_| asker == Asker::Client) {
             let places = self.parts.places.iter();
             let over = places.filter(|(_, part)| part.rests() && part.shows(only));
@@ -647,7 +779,13 @@ impl Keeper {
             stamp: Mutex::default(),
             named: Mutex::default(),
             rounds: watch::Sender::new(0),
+            bounds: Bounds::default(),
         }
+    }
+
+    /// The keeper, whose asks wait for other tools as `bounds` says.
+    pub fn within(self, bounds: Bounds) -> Keeper {
+        Keeper { bounds, ..self }
     }
 
     /// Moves after each read of every part.
@@ -704,6 +842,11 @@ impl Keeper {
             }
         }
         let parts = held(&self.kept).parts.clone();
+        let stalled = held(&self.kept).stalled.is_some();
+        let mut named = asked.repositories.iter().filter(|_| stalled);
+        if let Some(unread) = named.find(|of| !parts.repositories.contains_key(*of)) {
+            return Answer::refused(format!("the repository {unread}: {NOTHING_READ}"));
+        }
         let answer = reads.put_together(parts, asked.clone()).await;
         let kept = (answer.clone(), Instant::now());
         held(&self.kept).answers.insert(asked.clone(), kept);
@@ -721,6 +864,7 @@ impl Keeper {
         let only = asked.place.as_deref().map(PlaceId::new);
         named.all(|repository| repositories.contains_key(repository))
             && kept.parts.due(only.as_ref()).next().is_none()
+            && kept.late_due(only.as_ref()).is_empty()
             && !(asker == Asker::Client && only.is_some_and(|only| kept.owes_anew(&only, arrived)))
             && kept
                 .holds
@@ -763,10 +907,17 @@ impl Keeper {
         let began = self.changes.begin();
         let (parts, asked) = {
             let mut kept = held(&self.kept);
+            // While a read that was given up whole runs on, another would wait
+            // for the same tool.
+            if kept.stalled.as_ref().is_some_and(|stalled| !stalled.over()) {
+                return kept.as_they_stand();
+            }
+            kept.stalled = None;
             if kept.holds.is_none() {
                 kept.whole = Some(Instant::now());
             }
             let moved = self.changes.since(kept.holds.unwrap_or_default());
+            kept.take_late(&moved);
             let asked = kept.asks(&moved, &named, only.clone(), asker);
             let mut parts = kept.parts.clone();
             if asked.places == PlacesAsked::Every {
@@ -775,7 +926,10 @@ impl Keeper {
             }
             (parts, asked)
         };
-        let parts = reads.read_parts(parts, asked.clone()).await?;
+        let within = Some(self.bounds.read);
+        let Some(parts) = (self.read_by(reads, parts, &asked, began, within)).await? else {
+            return held(&self.kept).as_they_stand();
+        };
         {
             let mut kept = held(&self.kept);
             kept.take(parts, &asked, began);
@@ -785,6 +939,76 @@ impl Keeper {
         }
         self.changes.forget(began);
         Ok(())
+    }
+
+    /// The read of what `asked` names, numbered `began`, over `parts`. Where it
+    /// stands on a place for longer than its bound, it is given up and begun
+    /// again without that place. None once `within` passed, where that is given:
+    /// the read is then given up whole.
+    async fn read_by<R: Reads>(
+        &self,
+        reads: &R,
+        parts: StatusParts,
+        asked: &PartsAsked,
+        began: u64,
+        within: Option<Duration>,
+    ) -> Result<Option<StatusParts>, String> {
+        let started = Instant::now();
+        let mut before: Option<Arc<UnderWay>> = None;
+        loop {
+            let under = {
+                let kept = held(&self.kept);
+                let last = kept.parts.places.clone();
+                UnderWay::new(last, kept.waited_for(), before.as_deref())
+            };
+            let under = Arc::new(under);
+            let reading = reads.read_parts(parts.clone(), asked.clone(), (*under).clone());
+            tokio::pin!(reading);
+            // Each place that the read asks a tool about, with when that was
+            // first seen.
+            let mut seen: BTreeMap<String, Instant> = BTreeMap::new();
+            let late = loop {
+                tokio::select! {
+                    biased;
+                    read = &mut reading => return read.map(Some),
+                    () = tokio::time::sleep(self.bounds.look) => {}
+                }
+                if within.is_some_and(|within| started.elapsed() >= within) {
+                    under.give_up();
+                    held(&self.kept).stalled = Some(under);
+                    return Ok(None);
+                }
+                let asking = under.asking();
+                seen.retain(|id, _| asking.contains(id));
+                for id in asking {
+                    seen.entry(id).or_insert_with(Instant::now);
+                }
+                let long = seen
+                    .iter()
+                    .filter(|(_, at)| at.elapsed() >= self.bounds.place);
+                let late = under.late(long.map(|(id, _)| id.clone()).collect());
+                if !late.is_empty() {
+                    break late;
+                }
+            };
+            under.give_up();
+            let mut kept = held(&self.kept);
+            // A read for an ask that began later took the changes between.
+            let moved = kept.holds.is_some_and(|holds| holds > began);
+            for id in late {
+                let under = under.clone();
+                kept.late.insert(
+                    id,
+                    Late {
+                        under,
+                        began,
+                        moved,
+                    },
+                );
+            }
+            drop(kept);
+            before = Some(under);
+        }
     }
 
     /// Reads every part at once, and again with each pass of the watch that
@@ -852,14 +1076,21 @@ impl Keeper {
         };
         // Where nothing was read, the parts stand, and each ask that a
         // change makes read says why.
-        let read = reads.read_parts(given, every(&named));
-        let Ok(parts) = read.await else {
+        // No client waits for a round, so only the places have a bound.
+        let every = every(&named);
+        let read = self.read_by(reads, given, &every, began, None);
+        let Ok(Some(parts)) = read.await else {
             return;
         };
         {
             let _turn = self.turn.lock().await;
             let named = held(&self.named).keys().cloned().collect();
-            held(&self.kept).take_every(parts, &rested, began, &named);
+            {
+                let mut kept = held(&self.kept);
+                kept.take_every(parts, &rested, began, &named);
+                // The tools answered this one.
+                kept.stalled = None;
+            }
             let _ = self.read(reads, None, Asker::Round).await;
         }
         self.rounds
@@ -939,10 +1170,11 @@ pub(crate) mod tests {
             &self,
             kept: StatusParts,
             asked: PartsAsked,
+            under: UnderWay,
         ) -> Result<StatusParts, String> {
             held(&self.asked).push(asked.clone());
             let every = asked.places == PlacesAsked::Every;
-            let parts = self.core.read_parts(kept, asked).await;
+            let parts = self.core.read_parts(kept, asked, under).await;
             let hold = every.then(|| held(&self.hold).take()).flatten();
             if let Some((read, go)) = hold {
                 read.notify_one();
@@ -1115,6 +1347,159 @@ pub(crate) mod tests {
             let asked: Vec<&PlacesAsked> = asked.iter().map(|asked| &asked.places).collect();
             assert_eq!(asked.len(), 2, "one read holds both: {asked:?}");
             assert_ne!(asked[1], &PlacesAsked::Every);
+        });
+    }
+
+    /// The longest that a test waits for an answer that no silent tool may
+    /// hold: well past the bounds that [`soon`] gives, and well within a
+    /// client's.
+    const WITHIN: Duration = Duration::from_secs(20);
+
+    /// Bounds that a test waits out on the system's clock, since a call that a
+    /// tool holds holds a paused clock too.
+    fn soon() -> Bounds {
+        Bounds {
+            look: Duration::from_millis(20),
+            place: Duration::from_millis(300),
+            read: Duration::from_secs(2),
+        }
+    }
+
+    /// A gate opened when dropped, so a test that fails leaves no call at it.
+    struct Opens(flume_fakes::Gate);
+
+    impl Drop for Opens {
+        fn drop(&mut self) {
+            self.0.open();
+        }
+    }
+
+    /// Runs `test` over a host of `world` with the bounds of [`soon`], on flume
+    /// host's own runtime and the system's clock.
+    fn on_the_clock<F: Future<Output = ()>>(world: World, test: impl FnOnce(Host) -> F) {
+        let runtime = weir_resident::tasks::runtime(crate::resident::BLOCKING);
+        // flume host keeps the watch, so an act settles nothing before it.
+        world.keep_watch();
+        runtime.expect("flume host's runtime").block_on(async {
+            let tasks = Tasks::new();
+            let host = Host::over(world, &tasks);
+            let keeper = Arc::new(Keeper::new(host.changes.clone()).within(soon()));
+            test(Host { keeper, ..host }).await;
+            tasks.stop(WITHIN).await.expect("each task ended");
+        });
+    }
+
+    /// The status of every place, which comes within [`WITHIN`].
+    async fn in_time(host: &Host) -> Vec<PlaceStatus> {
+        let status = tokio::time::timeout(WITHIN, host.status(&[]));
+        status.await.expect("a status waits for a silent tool").0
+    }
+
+    /// The scenario "Ten statuses over a silent claim store".
+    #[test]
+    fn a_status_answers_while_the_claim_store_stays_silent() {
+        use flume_conformance::engine::proposing_stages::paper;
+        let world = World::new();
+        world.bind_claims();
+        let code = stage("code", Some(Deliverable::Commits), "Do {{name}}");
+        let kinds = vec![paper(true), kind("fix", true, vec![code])];
+        world.kinds.set_kinds(REPOSITORY, kinds);
+        let draft = launched(&world.engine.launch(&launch("paper", "cache", Some("x"))));
+        let draft = draft.expect("the paper").place;
+        world.settle(&draft);
+        let state = world.stage_state(&draft, "draft");
+        assert_eq!(state, Some(StageState::Begun));
+        let fix = launched_in(&world, REPOSITORY, "one");
+        on_the_clock(world, |host| async move {
+            let of = |places: &[PlaceStatus], id: &PlaceId| {
+                let place = places.iter().find(|place| &place.place == id);
+                let place = place.expect("each place is given").clone();
+                let late = |words: &String| words.contains("has not answered");
+                (place.priority, place.cannot_read.iter().any(late))
+            };
+            let before = in_time(&host).await;
+            assert_eq!(of(&before, &draft), (0, false));
+
+            // The store takes each ask from now on and answers none. The acts
+            // come first, since the answer of each asks the store itself.
+            for place in [&draft, &fix] {
+                host.prioritise(place, 5).await;
+            }
+            let gate = Opens(host.world.claim_store.hold_asks());
+            for place in [&draft, &fix] {
+                host.changes.tell([Named::Place(place.0.clone())]);
+            }
+            for n in 0..10 {
+                let places = in_time(&host).await;
+                assert_eq!(of(&places, &draft), (5, true), "the paper, ask {n}");
+                assert_eq!(of(&places, &fix), (5, false), "the fix, ask {n}");
+            }
+            assert_eq!(gate.0.waiting(), 1, "one read alone waits for the store");
+            // A change of the other place shows as ever.
+            host.prioritise(&fix, 7).await;
+            host.changes.tell([Named::Place(fix.0.clone())]);
+            assert_eq!(of(&in_time(&host).await, &fix), (7, false));
+
+            // Once it answers, the paper is read again.
+            gate.0.open();
+            let until = Instant::now() + WITHIN;
+            while of(&in_time(&host).await, &draft) != (5, false) {
+                assert!(Instant::now() < until, "the paper stays as read before");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+    }
+
+    /// The scenario "A silent merge queue holds the whole read".
+    #[test]
+    fn a_status_answers_while_the_merge_queue_stays_silent() {
+        let world = World::new();
+        let one = launched_in(&world, REPOSITORY, "one");
+        on_the_clock(world, |host| async move {
+            let late = |place: &PlaceStatus| {
+                let of = |words: &String| words.contains("has not answered");
+                place.cannot_read.iter().any(of)
+            };
+            // Nothing was read yet, so the ask is refused in time.
+            let gate = Opens(host.world.queue.hold_repository_reads());
+            let asked = Asked::default();
+            let first = host.keeper.status(&*host.reads, &asked);
+            let first = tokio::time::timeout(WITHIN, first).await;
+            let first = first.expect("the first ask waits for a silent merge queue");
+            assert_eq!(first.refusal(), Some(NOTHING_READ));
+            gate.0.open();
+            let until = Instant::now() + WITHIN;
+            loop {
+                let answer = host.keeper.status(&*host.reads, &asked).await;
+                if answer.refusal().is_none() {
+                    break;
+                }
+                assert!(Instant::now() < until, "{answer:?}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert!(!late(&in_time(&host).await[0]));
+
+            // Each ask gives what was read, and starts no read beside the one
+            // that waits. The act comes first, since its answer asks the merge
+            // queue itself.
+            host.prioritise(&one, 5).await;
+            let gate = Opens(host.world.queue.hold_repository_reads());
+            host.changes.tell([Named::Place(one.0.clone())]);
+            for n in 0..10 {
+                assert!(late(&in_time(&host).await[0]), "ask {n}");
+            }
+            assert_eq!(gate.0.waiting(), 1, "one read alone waits");
+            gate.0.open();
+            let until = Instant::now() + WITHIN;
+            loop {
+                let places = in_time(&host).await;
+                if !late(&places[0]) {
+                    assert_eq!(places[0].priority, 5, "the change");
+                    break;
+                }
+                assert!(Instant::now() < until, "the place stays as read before");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         });
     }
 

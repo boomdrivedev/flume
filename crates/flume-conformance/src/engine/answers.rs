@@ -124,8 +124,23 @@ fn repository_status() -> RepositoryStatus {
             lands: Some(true),
             refused: Some("the kind flume/fix@1 lands, and no merge queue lands it".into()),
         }],
+        context: vec![context_source()],
+        context_unread: Some("no such file".into()),
         copies: Some(copies()),
         last_read: Some(last_read()),
+    }
+}
+
+/// A source of context, every field present.
+fn context_source() -> ContextSourceStatus {
+    ContextSourceStatus {
+        name: "boom".into(),
+        run: vec!["boom".into(), "rules".into()],
+        program: Some("/opt/bin/boom".into()),
+        file: Some("rules.md".into()),
+        from: Layer::Repository,
+        set_in: Some(".config/flume.toml".into()),
+        over: Some("/etc/flume/config.toml".into()),
     }
 }
 
@@ -248,6 +263,7 @@ fn place_status() -> PlaceStatus {
         params: Some("/d/places/1/fix--one/params".into()),
         rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         context_left_out: vec!["code: goals, since nobody gives it".into()],
+        context_sources: vec![context_source()],
         lands: true,
         phase: Phase::Over {
             over: Over::Landed {
@@ -497,6 +513,7 @@ fn place_status() -> PlaceStatus {
                 ended_at: Some(3720),
                 left_in_pane: true,
             }),
+            cut_off_by: None,
         }),
         stalled: true,
         answer_take: Some(AnswerTake {
@@ -1536,6 +1553,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         words: Some("Which design does the brief mean?".into()),
                         open_until: Some(3700),
                         closed: None,
+                        cut_off_by: None,
                     },
                     stop_short: Some(StopShortWaited {
                         words: Some("Which design does the brief mean?".into()),
@@ -1543,6 +1561,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         key: "stage/construct/1/ended-short".parse().expect("a key"),
                         addressee: Some("east/ops".into()),
                     }),
+                    finishes: false,
                 }],
                 messages: vec![CollectedMessage {
                     key: "message/east/planner/0a1b2c3d".into(),
@@ -1682,6 +1701,12 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     hash: format!("sha256:{}", "1".repeat(64)),
                 }],
                 removed: vec!["acme/lint@1".into()],
+            },
+        ),
+        (
+            "checked",
+            Answer::Checked {
+                kinds: vec!["repo/review@1".into()],
             },
         ),
         (
@@ -4306,6 +4331,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "locked.removed",
         ],
     ),
+    ("checked", &["checked", "checked.kinds"]),
     (
         "lines",
         &[

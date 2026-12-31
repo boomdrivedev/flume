@@ -159,7 +159,7 @@ impl Engine {
     /// watch as [`Engine::settle_every`] does and reads the places where
     /// something is pending, from held state alone, settling none.
     pub fn begin_watch(&self, bound: Seconds) -> Result<WatchBegun, String> {
-        self.watch_begins(bound, || self.pending_places())
+        self.watch_begins(bound, false, || self.pending_places())
     }
 
     /// Begins flume host's look over all places, as its watch takes one each
@@ -176,9 +176,10 @@ impl Engine {
     /// flume-host-decides-each-places-events-in-turn,
     /// workers-within-their-tools-limit).
     pub fn look(&self, bound: Seconds) -> Result<WatchBegun, String> {
-        self.watch_begins(bound, || {
+        self.watch_begins(bound, true, || {
             self.say_missed();
             self.know_every();
+            self.judge_the_last_moments();
             self.times_again();
             self.wake_the_hosts_queues();
             (self.moved_by_hand(), vec![])
@@ -197,12 +198,13 @@ impl Engine {
         self.settle_host_steps(&ids);
     }
 
-    /// Writes that a watch's settle whose bound is `bound` began, and then
-    /// gives the places that `reads` gives: those to settle, and those whose
-    /// wake step alone is owed.
+    /// Writes that a watch's settle whose bound is `bound` began, flume host's
+    /// `own` or a caller's, and then gives the places that `reads` gives: those
+    /// to settle, and those whose wake step alone is owed.
     fn watch_begins(
         &self,
         bound: Seconds,
+        own: bool,
         reads: impl FnOnce() -> (Vec<PlaceId>, Vec<PlaceId>),
     ) -> Result<WatchBegun, String> {
         if bound == 0 {
@@ -214,6 +216,7 @@ impl Engine {
             bound,
             by: Some(self.host.command()),
             ended: None,
+            own,
         };
         self.keep_watch(watched.clone());
         let (places, unread) = reads();
@@ -298,6 +301,10 @@ impl Engine {
     /// and still stands.
     fn keep_watch(&self, watched: Watched) {
         for _ in 0..TRIES {
+            // A look that a stop of flume host overtook begins no watch.
+            if self.watches.are_over() {
+                return;
+            }
             let read = match self.store.read_host_or_why(&HostKey::Watch) {
                 Ok(read) => read,
                 Err(why) => return self.log(&format!("the host's watch was not written: {why}")),
@@ -346,12 +353,59 @@ impl Engine {
             let HostDocument::Watch(standing) = read.document else {
                 return;
             };
-            if standing.began != watched.began || standing.by != watched.by {
+            let of = |of: &Watched| (of.began, of.by.clone(), of.own);
+            if of(&standing) != of(watched) {
                 return;
             }
             let ended = Watched {
                 ended: Some(self.host.now()),
                 ..standing
+            };
+            let (at, next) = (Some(read.version), HostDocument::Watch(ended));
+            match self
+                .store
+                .write_host_or_why(&HostKey::Watch, at, Some(&next))
+            {
+                Ok(Written::Written { .. }) => return,
+                Ok(Written::Moved) => {}
+                Err(why) => return unwritten(why),
+            }
+        }
+        unwritten(format!("its version moved {TRIES} times"));
+    }
+
+    /// Writes that flume host's own watch over the host ended now, as flume
+    /// host stops, and keeps none after: its next start reads by it when this
+    /// run ended ([`Engine::on_host_start`]). Where a caller's settle that this
+    /// process ran stands in its place, a watch of flume's own begins and ends
+    /// at that time, since a caller's has no end in the store. It writes
+    /// nothing where this process began none.
+    pub fn end_own_watch(&self) {
+        let unwritten = |why: String| {
+            self.log(&format!(
+                "the end of flume host's own watch was not written: {why}"
+            ));
+        };
+        self.watches.over();
+        for _ in 0..TRIES {
+            let read = match self.store.read_host_or_why(&HostKey::Watch) {
+                Ok(Some(read)) => read,
+                Ok(None) => return,
+                Err(why) => return unwritten(why),
+            };
+            let HostDocument::Watch(standing) = read.document else {
+                return;
+            };
+            if standing.by != Some(self.host.command()) {
+                return;
+            }
+            let now = self.host.now();
+            let ended = Watched {
+                began: if standing.own { standing.began } else { now },
+                bound: standing.bound,
+                by: None,
+                ended: Some(now),
+                own: true,
             };
             let (at, next) = (Some(read.version), HostDocument::Watch(ended));
             match self
@@ -687,6 +741,7 @@ impl Engine {
         self.collect_take(id);
         self.contested(id);
         self.forecast_base(id);
+        self.judge_place(id);
         self.stall(id);
         let _settling = self.tell_all(id, settling, tells, true);
         self.show(id);
@@ -1099,11 +1154,12 @@ impl Engine {
         self.record(id);
         let next = self.ask(id, NextStage);
         match next.flatten() {
-            // A place past its lease's expiry starts nothing, and this
-            // settle takes no further step for it.
+            // A place past its lease's expiry starts nothing, and nothing
+            // starts while flume host ends, and this settle takes no further
+            // step for it.
             Some(next) => !matches!(
                 self.start_stage(id, next, None),
-                crate::start::Start::Lapsed(_)
+                crate::start::Start::Lapsed(_) | crate::start::Start::Stopping(_)
             ),
             None => false,
         }

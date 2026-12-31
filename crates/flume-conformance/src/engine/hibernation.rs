@@ -1411,6 +1411,7 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
         made: None,
         answers: None,
         asks_back: false,
+        question: None,
     };
     taken(
         &world
@@ -1496,6 +1497,7 @@ fn an_answer_that_resumes_counts_from_the_answer(_: &()) -> Outcome {
         made: None,
         answers: None,
         asks_back: false,
+        question: None,
     };
     taken(
         &world

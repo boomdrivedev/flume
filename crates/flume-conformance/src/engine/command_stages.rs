@@ -446,7 +446,7 @@ final = true
 "#;
 
 /// update@1 whose move takes no failure: on to `passed` alone.
-const UPDATE_UNTAKEN: &str = r#"[kinds.update]
+pub const UPDATE_UNTAKEN: &str = r#"[kinds.update]
 title = "An update's move, its failure taken by no stage"
 lands = true
 

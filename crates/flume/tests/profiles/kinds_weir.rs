@@ -2,7 +2,8 @@
 //! against it on scratch repositories, among them a place that keeps its
 //! kind's stages after its base declares the kind's next version, and a
 //! repository that declares no binding; a stage's repeat, an agents
-//! table's mode, an agents table's session read as no setting, an
+//! table's mode, a key and a tool that an agents table cannot have, a
+//! working copy's kinds checked, an
 //! elaboration section, a repository's goals and a stage's standing
 //! instructions, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
@@ -596,6 +597,7 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
             text: GOALS.into(),
         },
         plugin: None,
+        set_in: Some(".config/flume.toml".into()),
     };
     assert_eq!(
         Weir.read_context(&repository.name()),
@@ -652,6 +654,7 @@ fn a_repositorys_context_is_read_at_its_default_branch_from_each_worktree() {
     let source = |gives| ContextSource {
         gives,
         plugin: None,
+        set_in: Some(".config/flume.toml".into()),
     };
     let goals = source(ContextGives::File {
         path: "GOALS.md".into(),
@@ -1273,6 +1276,154 @@ fn status_names_a_misspelled_key_of_a_repositorys_kinds() {
     );
 }
 
+/// A repository that gives each agents table a key that flume does not know
+/// and a tool that is not on the list.
+const SLIPS: &str = r#"[agents]
+modle = "opus"
+
+[kinds.change.agents]
+efort = "high"
+
+[kinds.change.agents.stages.verify]
+subagent = ["Explore"]
+
+[kinds.bump.agents]
+colour = "red"
+doc = "Words for a person."
+
+[[kinds.bump.stages]]
+name = "code"
+prompt = "prompts/bump-code.md"
+deliverables = ["commits"]
+agents = [{ tool = ["search"], tools = ["serch", "fetch", "mcp__docs__find"], note = "Words." }]
+"#;
+
+/// How each slip of [`SLIPS`] is refused.
+const SLIPS_REFUSED: [&str; 6] = [
+    "agents.modle: is no key of agents; the closest is model",
+    "kinds.change.agents.efort: is no key of kinds.change.agents; the closest is effort",
+    "kinds.change.agents.stages.verify.subagent: is no key of kinds.change.agents.stages.verify; the closest is subagents",
+    "kinds.bump.agents.colour: is no key of kinds.bump.agents; take it out, or keep its words in a note",
+    "kinds.bump.stages[0].agents[0].tool: is no key of kinds.bump.stages[0].agents[0]; the closest is tools",
+    "kinds.bump.stages[0].agents[0].tools: `serch` is no tool on flume's list for Claude Code ",
+];
+
+/// Asserts that `reason` names each slip of [`SLIPS`], and neither `doc` nor
+/// `note`.
+fn names_each_slip(reason: &str) {
+    for slip in SLIPS_REFUSED.iter().chain(&[
+        "; the closest is `search`; the list has `shell`",
+        "`mcp__docs__find` is a tool of the server `docs`, which the stage does not list",
+    ]) {
+        assert!(reason.contains(slip), "{slip}\nnot in: {reason}");
+    }
+    for held in ["agents.doc", "].note", "`fetch` is no"] {
+        assert!(!reason.contains(held), "{held}\nin: {reason}");
+    }
+}
+
+/// kinds-profile's "A misspelled key in each agents table" and
+/// session-contents' "A misspelled tool": a launch is refused, naming the
+/// file, each table, key and tool and the closest one, and makes nothing.
+#[test]
+fn a_slip_in_an_agents_table_refuses_the_launch_and_makes_nothing() {
+    let reason = launch_refused("agents-slips", SLIPS, "bump");
+    assert!(
+        reason.contains(&format!(" declares in {DECLARATION} at ")),
+        "{reason}"
+    );
+    names_each_slip(&reason);
+}
+
+/// kinds-profile's "A table in an agents table": it is no other tool's, so
+/// it is refused as any other key is, also in a statechart's stage.
+#[test]
+fn a_table_that_an_agents_table_lacks_refuses_a_package() {
+    let scratch = Scratch::new("agents-table");
+    let kinds_dir = scratch.path("kinds/acme");
+    write_package(
+        &kinds_dir,
+        "lint@1",
+        &charting("lint", 1, "commits", "auto")
+            .replace("agents = [{}]", "agents = [{ dashboard = { x = 1 } }]"),
+        &[("prompts/build.md", "{{brief}}")],
+    );
+    let reason = package_refused(&kinds_dir, "lint", 1);
+    let at = "kinds.lint.regions.stages.states.build.params.agents[0]";
+    assert!(
+        reason.contains(&format!(
+            "kind.toml: {at}.dashboard: is no key of {at}; take it out"
+        )),
+        "{reason}"
+    );
+}
+
+/// kinds-profile's "A key that the host gives": each is refused, with whose
+/// it is to give.
+#[test]
+fn a_key_of_the_hosts_in_an_agents_table_says_whose_it_is() {
+    for (name, key) in [
+        ("session", "session = \"x\""),
+        ("servers", "servers = \"account\""),
+    ] {
+        let reason = launch_refused(
+            &format!("agents-{name}"),
+            &format!("[kinds.fix.agents]\n{key}\n"),
+            "fix",
+        );
+        assert!(
+            reason.contains(&format!("kinds.fix.agents.{name}: "))
+                && reason.contains("to give, and no declaration gives"),
+            "{reason}"
+        );
+    }
+}
+
+/// command-line's "A working copy's kinds" and "Each fault at once": the
+/// files are read as they stand, with no commit, and a package by its folder
+/// or by the folder that holds it.
+#[test]
+fn a_working_copys_kinds_are_checked_as_they_stand() {
+    use flume::profiles::kinds::weir::check;
+    let scratch = Scratch::new("checked");
+    let top = scratch.path("copy");
+    std::fs::create_dir_all(top.join(".config/prompts")).expect("the folders");
+    let reason = check(&top, &[]).expect_err("nothing to check");
+    assert!(reason.contains(DECLARATION), "{reason}");
+
+    let kinds_dir = top.join("kinds");
+    write_package(
+        &kinds_dir,
+        "review@2",
+        &reviewing("review", 2, ""),
+        &[("prompts/code.md", "{{brief}}")],
+    );
+    let packages = [kinds_dir.clone(), kinds_dir.join("review@2")];
+    for folder in &packages {
+        let read = check(&top, std::slice::from_ref(folder));
+        assert_eq!(read, Ok(vec!["repo/review@2".to_string()]));
+    }
+
+    std::fs::write(top.join(".config/prompts/bump-code.md"), "{{brief}}").expect("a prompt");
+    std::fs::write(top.join(DECLARATION), SLIPS).expect("the declaration");
+    write_package(
+        &kinds_dir,
+        "lint@1",
+        &reviewing("lint", 1, "").replace("agents = [{}]", "agents = [{ modl = \"x\" }]"),
+        &[("prompts/code.md", "{{brief}}")],
+    );
+    let reason = check(&top, &packages[..1]).expect_err("slips");
+    names_each_slip(&reason);
+    assert!(
+        reason.contains(&top.join(DECLARATION).display().to_string())
+            && reason.contains("kinds.lint.stages[0].agents[0].modl"),
+        "{reason}"
+    );
+    let empty = top.join(".config");
+    let reason = check(&top, std::slice::from_ref(&empty)).expect_err("no package");
+    assert!(reason.contains("is no package and holds none"), "{reason}");
+}
+
 #[test]
 fn an_elaboration_section_is_ignored() {
     let scratch = Scratch::new("elaboration");
@@ -1620,6 +1771,7 @@ fn boom_rules() -> ContextRead {
             run: vec!["boom".into(), "rules".into()],
         },
         plugin: Some("boom".into()),
+        set_in: Some(".config/flume.toml".into()),
     };
     ContextRead::Read {
         sources: BTreeMap::from([("boom".into(), boom)]),

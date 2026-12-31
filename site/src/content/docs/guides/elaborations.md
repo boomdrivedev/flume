@@ -80,7 +80,8 @@ However long the talk is quiet, also before it proposed anything, it's idle:
 flume never reports it stuck, and ends it only at the close. Its agent sleeps
 meanwhile, whatever its kind says, and wakes at the next words. A member's
 "Try again" wakes it too: the same session goes on, and a question that it
-asked stays open.
+asked stays open. A second press while it wakes starts nothing more, and says
+that its agent is being woken already.
 
 Where the agent crashes, or its computer starts again, the talk reads lost, and
 `flume retry` goes on in its session, whatever the talk delivers. So does your
@@ -89,7 +90,11 @@ what you did in the round meanwhile, the notes that it didn't answer, and your
 words. Where that session can't go on, the talk ends short and says why, and no
 new agent starts. One more `flume retry` tries the session again, such as after
 the reset of its account. Where it still can't go on, that retry starts a new
-agent, with the notes and the words that waited.
+agent, with the notes and the words that waited, and with what was said so
+far: each question with its answer, your messages and the versions that wait.
+Of a long talk it gets the newest part, and the commands that read the rest.
+Where a question of the talk still had no answer, the new agent puts it to you
+once more.
 
 [In an elaboration](/guides/kinds/#in-an-elaboration) has the whole table.
 
@@ -102,8 +107,14 @@ Each of these reaches the same agent, which wakes for it:
   answer. [Asking back](/guides/callers-and-waits/#asking-back) ends the
   question with no answer and gives the agent the words. It can ask again,
   and its new question names the one before it.
-- **A member's message.** The member presses "Go on" with new words that came
-  in about the shop's hours. flume checks their signature
+- **An answer.** The agent asked, and the person takes an hour, a night or a
+  week. No clock ends the talk meanwhile. Its agent is kept open for an hour,
+  then sleeps and holds no room, and the answer goes on in the same session.
+- **A member's message.** It answers no question: where the agent sleeps on
+  one, it wakes for the message, and the question stays open. An answer that
+  you give while it wakes waits until its agent has begun. The member
+  presses "Go on" with new words that came in about the shop's hours. flume
+  checks their signature
   ([a member's message](/guides/callers-and-waits/#a-members-message)).
 - **Notes sent from the book.** The person reads what was accepted, writes
   notes and sends them

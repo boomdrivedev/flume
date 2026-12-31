@@ -1575,6 +1575,66 @@ fn flume_host_stops_while_its_merge_queue_is_silent() {
         .expect("the client's ask ends with flume host");
 }
 
+/// settling's "A real flume host that is stopped": the stop of the program
+/// itself writes the end, so the next run reads it in the store.
+#[test]
+fn a_stopped_flume_host_leaves_the_end_of_its_watch() {
+    let user = common::resident::user_scratch();
+    let host = Host::with_no_flume_host("watch-end", &user);
+    let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+    let now = || {
+        let since = std::time::SystemTime::UNIX_EPOCH.elapsed();
+        since.expect("the host's clock").as_secs()
+    };
+    // What the watches of flume host say, in order, once it holds `count`.
+    let watches = |count: usize| {
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let read = host.drives().host_records().own_records(0);
+            let read = read.expect("the records of the host's store");
+            let of_watches: Vec<(String, Value)> = read
+                .iter()
+                .map(|(_, event)| (event.name().to_string(), event.args()))
+                .filter(|(name, _)| name.contains("Watch"))
+                .collect();
+            if of_watches.len() >= count {
+                return of_watches;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "{count} records of a watch did not come: {of_watches:?}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let names = |of: &[(String, Value)]| -> Vec<String> {
+        of.iter().map(|(name, _)| name.clone()).collect()
+    };
+
+    let first = flume_host_served(&host, &user, flume);
+    let begun = watches(1);
+    assert_eq!(names(&begun), ["v1.WatchStarted"]);
+    assert!(begun[0].1["by"].is_null(), "flume's own: {begun:?}");
+    let before = now();
+    first.stop();
+    let after = now();
+
+    // The next run's first look begins a watch after that end. A run that is
+    // killed writes none, so the run after it begins one with no end before.
+    let second = flume_host_served(&host, &user, flume);
+    let read = watches(3);
+    let ended = ["v1.WatchStarted", "v1.WatchFinished", "v1.WatchStarted"];
+    assert_eq!(names(&read), ended);
+    let at = read[1].1["at"].as_str().and_then(rfc3339_read);
+    let at = at.unwrap_or_else(|| panic!("the time of the end: {read:?}"));
+    assert!((before..=after).contains(&at), "{before} {at} {after}");
+    second.kill();
+    let third = flume_host_served(&host, &user, flume);
+    let read = watches(4);
+    assert_eq!(names(&read[3..]), ["v1.WatchStarted"]);
+    third.stop();
+}
+
 #[test]
 fn flume_host_writes_why_it_ends() {
     // flume host ends its run through weir-resident's: its log's last line
@@ -2111,6 +2171,41 @@ fn acme_host(label: &str) -> (Host, PathBuf) {
     write_package(&acme, "lint", 1, false, "Lint");
     declare_source(&host, "acme", &acme);
     (host, acme)
+}
+
+/// command-line's "No flume host" of `flume kinds check`: it reads the
+/// working copy with no flume host, exits 1 naming the key and the closest
+/// one, and 0 with each kind once the key is right, and leaves nothing.
+#[test]
+fn kinds_check_reads_a_working_copy_with_no_flume_host() {
+    let (host, _) = acme_host("kinds-check");
+    let repository = repository("kinds-check", None);
+    let folder = repository.dir.join("kinds/tidy@1");
+    std::fs::create_dir_all(folder.join("prompts")).expect("the package's folder");
+    std::fs::write(folder.join("prompts/code.md"), "{{brief}}").expect("its prompt");
+    let written = |key: &str| {
+        std::fs::write(
+            folder.join("kind.toml"),
+            format!(
+                "[kinds.tidy]\nversion = 1\nbranch = \"tidy\"\n\n[[kinds.tidy.stages]]\nname = \"code\"\nprompt = \"prompts/code.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {key} = \"opus\" }}]\n"
+            ),
+        )
+        .expect("its declaration");
+    };
+    let check = || host.flume(&repository.dir, &["kinds", "check", "kinds", "--json"], &[]);
+    written("modle");
+    let refused = check();
+    assert_eq!(refused.code, 1, "{}", refused.text);
+    assert!(
+        refused.text.contains("agents[0].modle") && refused.text.contains("the closest is model"),
+        "{}",
+        refused.text
+    );
+    written("model");
+    let read = answered(&check(), 0);
+    let kinds = read["checked"]["kinds"].as_array().expect("the kinds");
+    assert!(kinds.contains(&"repo/tidy@1".into()), "{read}");
+    assert!(!host_lock(&host).exists(), "it wrote a lock");
 }
 
 #[test]

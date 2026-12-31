@@ -65,7 +65,11 @@ fn source_of(source: &Value, file: Reader) -> Result<ContextSource, String> {
         }
         Some(_) => return Err(".plugin: must be a plugin's name, a string".into()),
     };
-    Ok(ContextSource { gives, plugin })
+    Ok(ContextSource {
+        gives,
+        plugin,
+        set_in: None,
+    })
 }
 
 /// The words of a source's command. Its program is one of the host's, by its
@@ -114,6 +118,7 @@ mod tests {
                 run: vec!["boom".into(), "rules".into()],
             },
             plugin: Some("boom".into()),
+            set_in: None,
         };
         let goals = ContextSource {
             gives: ContextGives::File {
@@ -121,6 +126,7 @@ mod tests {
                 text: "Each page is quick.\n".into(),
             },
             plugin: None,
+            set_in: None,
         };
         let both = BTreeMap::from([("boom".into(), boom), ("goals".into(), goals)]);
         assert_eq!(sources, Ok(both));

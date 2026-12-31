@@ -26,11 +26,11 @@ pub struct MemberMove {
 }
 
 /// One run of the moves with no answer: each move answered, by its id,
-/// with its answer; the words of each answer the store refused, and of
-/// each place that could not be read; each move of a place
-/// the store does not hold, the store's error, by its id with its words,
-/// which flume host says once while it stands; and the id of each move
-/// left for the host that holds its place.
+/// with its answer; the words of each answer the store refused, of each
+/// place that could not be read, and of each move that waits for the next
+/// run; each move of a place the store does not hold, the store's error, by
+/// its id with its words, which flume host says once while it stands; and
+/// the id of each move left for the host that holds its place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovesDone {
     pub answered: Vec<(String, MoveAnswerFacts)>,
@@ -40,15 +40,36 @@ pub struct MovesDone {
 }
 
 /// What flume host makes of one move: it leaves it for the host that
-/// registered its place, cannot read what it needs, so the next run reads the
-/// move again, answers it, done or not, with what flume says of it, or
-/// answered it in the turn that did it.
+/// registered its place, cannot read what it needs or do the move at this
+/// moment, so the next run reads the move again, answers it, done or not,
+/// with what flume says of it, or answered it in the turn that did it.
 enum Outcome {
     Left,
     Unread(String),
     Answered { done: bool, words: Option<String> },
     InTurn(MoveAnswerFacts),
 }
+
+/// Whether the agent that asked the question `key` of `held` is being woken with
+/// it open, so that it takes each of its moves again once that agent has begun.
+fn wakes(held: &HeldState, key: &str) -> bool {
+    (0..held.stages.len()).any(|index| crate::hibernate::wakes_on(held, index, key))
+}
+
+/// What flume host makes of the move `made` on the question `key` of `place`,
+/// whose agent is being woken. A retry asks for that wake itself, so it is
+/// answered at once, not done, since it changes nothing
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it). Any other
+/// move waits until that agent has begun.
+fn while_woken(place: &str, key: &str, made: &str) -> Outcome {
+    if made == "retry" {
+        return not_done(WOKEN_ALREADY.into());
+    }
+    Outcome::Unread(format!("the agent of the place {place} that asked the question {key} is being woken, and the question takes its moves again once that agent has begun"))
+}
+
+/// What a person reads of a second press on a question whose agent wakes.
+const WOKEN_ALREADY: &str = "The agent that asked this is being woken already, and goes on where it was. The question stays open, and nothing more was started.";
 
 fn not_done(words: String) -> Outcome {
     Outcome::Answered {
@@ -409,7 +430,9 @@ impl Engine {
     /// after it took the move; or not done, with the act's words, where it
     /// claimed the move and took it in no change of the place, or claimed
     /// none. While the place cannot be read, before the act or after it, the
-    /// move is not answered.
+    /// move is not answered. Nor is it where a retry that names its question
+    /// runs, or flume host was asked to end before the act took the move: the
+    /// next run does it, so nobody sends it again.
     fn move_outcome(
         &self,
         of: &str,
@@ -461,10 +484,24 @@ impl Engine {
         }
         let asked = match taking(&held, &question.key, &made.r#move) {
             Ok(asked) => asked,
+            Err(_) if wakes(&held, &question.key) => {
+                return while_woken(place, &question.key, &made.r#move)
+            }
             Err(words) => return not_done(words),
         };
         if let Some(words) = unanswering(&asked, made) {
             return not_done(words);
+        }
+        // A retry refuses each other act that would run beside it, and a person's
+        // words are never lost for that: the move is left for the next run, and
+        // no retry that names its question begins until this one is over.
+        let decides = matches!(asked.asked, Asked::Decision { .. });
+        let retries = !decides && made.r#move != "drop";
+        let beside = retries.then(|| self.watches.retries(&held.place.id, false));
+        if matches!(beside, Some(None)) {
+            return Outcome::Unread(format!(
+                "a retry of the place {place} that names its question is being taken now"
+            ));
         }
         let claim = MemberMove {
             id: made.id.clone(),
@@ -475,7 +512,7 @@ impl Engine {
         let answer = self.act_of_move(&held, &asked, made, &claim);
         let refusal = answer.refusal().map(str::to_string);
         // The turn that takes an answer to a decision answers its move.
-        if matches!(asked.asked, Asked::Decision { .. }) {
+        if decides {
             match self.drives.store(of).place(place) {
                 Ok(now) => {
                     let answer = now.and_then(|now| now.move_of(&made.id)?.answer.clone());
@@ -514,6 +551,13 @@ impl Engine {
                     done: true,
                     words: refusal,
                 }
+            }
+            // flume host's end refuses what it would start. The next run does
+            // the move, and a claim of it that no act took serves it then.
+            _ if self.watches.are_over() => Outcome::Unread(untaken()),
+            // A message woke the agent between the read and the act.
+            (Some(after), _) if wakes(after, &question.key) => {
+                while_woken(place, &question.key, &made.r#move)
             }
             // An act that claimed the move and refused before it changed
             // the place did nothing. The answer ends the claim.
@@ -575,6 +619,7 @@ impl Engine {
                             })
                         }),
                         asks_back: false,
+                        question: None,
                     },
                 ),
                 Asked::Decision { region } => {

@@ -1367,3 +1367,22 @@ flume host's answer to a `read` ask, which `flume store` prints, SHALL give unde
 
 - **WHEN** the end-to-end test `store_gives_the_amendments_of_a_removed_place` amends a place two times, drops it and has flume remove it, and asks `flume store --json`
 - **THEN** the place's `amendments` holds the two objects in their order, each equal to the object that came in
+
+### Requirement: kinds check reads a working copy's kinds and starts nothing
+
+`flume kinds check` SHALL read the `.config/flume.toml` of the working copy it runs in, or of `--repository`'s, and each package named, from the files as they stand, by the reader that a launch uses. It SHALL answer with each kind's identity, or refuse with every fault and exit 1. It SHALL ask no flume host, start nothing and write nothing (`each-command-of-flume-asks-flume-host`).
+
+#### Scenario: A working copy's kinds
+
+- **WHEN** a working copy holds the package `kinds/review@2`, not committed, and `flume kinds check kinds` or `flume kinds check kinds/review@2` runs in it
+- **THEN** it answers `repo/review@2` and exits 0
+
+#### Scenario: Each fault at once
+
+- **WHEN** the declaration of a working copy and a package named each hold a key that flume does not know
+- **THEN** it is refused naming both files and both keys, and exits 1
+
+#### Scenario: No flume host
+
+- **WHEN** it runs on a computer where no flume host answers
+- **THEN** it answers as it does beside one, and no file is written

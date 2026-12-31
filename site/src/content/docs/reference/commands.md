@@ -14,7 +14,7 @@ sidebar:
 | `flume prompt <place> <stage>` | The standing prompt and the exact prompt a stage would be sent at its next start, starting nothing. |
 | `flume intent [<place>]` | The words of the intent a place serves, and the claims accepted under it. |
 | `flume message <target> <words>` | Leave words at the address of a place's agent, or at a role's, `<stream>/<role>`: a notice tells the agent, and it reads them by `flume inbox`; to an agent kept open for its answer, the answer, `--answers <key>` naming the stop-short it answers. `flume tell` runs it too. |
-| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer, and `--ask-back` asks back in place of an answer. |
+| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer, or the question the retry answers, and `--ask-back` asks back in place of an answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
 | `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
@@ -30,6 +30,7 @@ sidebar:
 | `flume merge <launch> --number <n>` | Ask for the merge of a base place's branch at `--head <commit>`, or take the ask back with `--cancel`, by the place's launch and a number of the caller's own; the same number asked again is the same request; `--drive <drive>` names the drive. |
 | `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, moving its position there, so that delivery and each earlier one owed to it are delivered and pending for it no more. |
 | `flume wake <address>` | Wake a role's address, `<stream>/<role>`: launch its run where none stands, and nothing where an agent already holds it. |
+| `flume kinds check [<folder>…]` | Read the kinds of a working copy, and of each package named, and say each fault for which a launch would refuse to read them. It starts nothing. |
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
 | `flume open [<session>]` | Show a session of a stream's, by the session's name, in its stream's view: a window its terminal app opens, its multiplexer's own app, or the line to run. |
 | `flume relay <place>` | Relay the place's live agent's terminal to a program that carries a person's screen and keys: the screen out and the person's input in, as JSON lines. |
@@ -389,8 +390,9 @@ fix--the-parser-reads-tabs · fix@1 · code · run 2 · waiting on an answer
 **`--binding`** gives, beside the places, the repository the command
 runs in, or the one `--repository` names, as it holds its default
 branch: the `[profiles]` table of its `.config/flume.toml`, the merge
-queue it binds and whether that queue lands the default branch, and each
-kind flume can run there, whether it lands and why a launch of it there
+queue it binds and whether that queue lands the default branch, each
+source of [context](/reference/configuration/#context) with the file
+that sets it and the program that its name finds, and each kind flume can run there, whether it lands and why a launch of it there
 would be refused. It reads the branch as the host's copy of `origin`
 last fetched it, else the repository's own, gives that copy's age, and
 fetches, writes and launches nothing. Where `origin` moved since, run
@@ -408,6 +410,7 @@ repository /src/app
     change: openspec
     merge_queue: none
   merge queue: not ready: .config/flume.toml at main (4f1c2a9) names no merge_queue in its [profiles]
+  context handbook: handbook print, running /opt/bin/handbook; set in .config/flume.toml
   kinds:
     flume/fix@1 lands; refused: the kind flume/fix@1 lands, and no merge queue lands it: …
 ```
@@ -700,7 +703,7 @@ flume retry <place> [<stage>] --ask-back --words <words> [--picked <json>]
 |---|---|
 | `--stage <stage>`, or `<stage>` after the place | The stage to start again; the current one where none is named. The stages after it run again in order. |
 | `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
-| `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). |
+| `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). Or the key or the id of the question of another wait, a lost stage's among them, with no words needed: taken only while that question takes a retry, so a second retry naming it starts nothing. |
 | `--force` | End an agent of the place that is not quiet. |
 | `--submission` | Submit the place's head again, starting no agent. |
 | `--ask-back` | Ask back on the question that the stage's agent stopped short with, in place of an answer: `--words` says what you ask. |
@@ -2193,6 +2196,33 @@ With `--json` the answer is `{"woken":{…}}` for a run and
 `{"held":{…}}` for an agent that holds the address, as the [state
 reference](/reference/state/#the-answer-of-flume-wake-json)
 gives them.
+
+## `flume kinds check`
+
+```sh
+flume kinds check [<folder>…]
+```
+
+Reads the kinds of the working copy that the command runs in, or of
+`--repository`'s, from its files as they stand, committed or not. It
+reads `.config/flume.toml` with its `[agents]`, and each folder named: a
+package, `<name>@<version>`, or a folder that holds packages. It needs no
+flume host, starts nothing and writes nothing, so a repository's own
+checks can run it.
+
+It exits `0` and names each kind where all of them read. Otherwise it
+exits `1` and names every fault at once: the file, the table, the key or
+the tool, and the closest one that flume knows.
+
+```console
+$ flume kinds check kinds
+repo/review@2 reads
+$ flume kinds check kinds
+refused: the package repo/review@2 at /w/kinds/review@2/kind.toml: kinds.review.stages[0].agents[0].modle: is no key of kinds.review.stages[0].agents[0]; the closest is model
+```
+
+It reads what a declaration says. What a launch resolves on its host, such
+as the agent's program or the base, only the launch checks.
 
 ## `flume kinds lock`
 

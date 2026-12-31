@@ -386,6 +386,49 @@ start and type nothing. An answer with no key SHALL be taken as before
 - **WHEN** a caller retries a stage that ended short with words and no key
 - **THEN** it is taken as before, and the end records the answer with no key named
 
+### Requirement: A retry names the question of a wait
+
+A retry naming by `--answers` the key or the id of a wait's question, a lost stage's among them, SHALL be taken only while that question takes a retry, and SHALL start what the question waits on. It needs no words. Otherwise it SHALL be refused before anything is ended or started, saying that the question was answered, that the place holds no such question, or that the question is another stage's (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: One question named twice
+
+- **WHEN** the engine scenario `cut off: a second retry that names an answered question is refused as answered, by its key and by its id, and starts nothing` names a lost code stage's question in two retries
+- **THEN** the first starts code's run 2, and the second is refused, saying that the question was answered, with one agent started
+
+#### Scenario: A question answered since a retry read it
+
+- **WHEN** the unit test `a_retry_whose_question_was_answered_writes_nothing` has two retries that name one question write one after the other
+- **THEN** the second is told that the question was answered, and the place's state stays as it was
+
+#### Scenario: Two restarts in ten minutes
+
+- **WHEN** the engine scenario `cut off: two restarts of the computer in ten minutes ask two questions, and a retry of each starts one agent` reboots the fake host, retries by the question, and reboots it again ten minutes later
+- **THEN** the second loss is a new question, a retry naming the first starts nothing, and one naming the second starts code again
+
+#### Scenario: A question misnamed
+
+- **WHEN** the engine scenario `cut off: a retry that names no question of the place, or another stage than its question's, is refused and starts nothing` names a key that the place never asked, and names code's question for the submission
+- **THEN** each is refused, saying why, and no agent starts
+
+#### Scenario: On the command line
+
+- **WHEN** the test `a_retry_names_a_lost_stages_question_once` runs `flume retry <place> --answers <key>` twice with the key of a lost stage's question
+- **THEN** the first starts code again, and the second is refused, saying that the question was answered
+
+### Requirement: A retry that names its question runs alone
+
+flume host SHALL take no retry of a place while one that names its question is under way, and none that names its question while any other is. The refusal SHALL come before anything is read, ended or started, and SHALL say that another retry is being taken now. So no retry ends the fresh agent of another that answered the same question (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: Two callers at the same moment
+
+- **WHEN** the engine scenario `cut off: two callers that name one question at the same moment start one agent, which no close ends, and one of them is refused` has a second caller name the question while the terminal opens the first one's agent, and has two callers begin together forty times
+- **THEN** one retry is taken each time, one agent is opened and lives, and nothing is closed
+
+#### Scenario: What runs beside what
+
+- **WHEN** the unit test `a_retry_that_names_its_question_runs_alone` begins retries of two places
+- **THEN** one with its question's name runs beside none of its own place, and those with none run beside each other
+
 ### Requirement: An answer is claimed before it is typed
 
 An answer handed to the agent kept open, and one naming its key that a
@@ -697,7 +740,7 @@ stopped, so nothing resumes it after (42, 51, 212).
 
 ### Requirement: A message to a hibernating stage resumes it
 
-A message naming a place whose stage hibernates SHALL resume the stage at once: recorded at its agent's address, what waits there the resumed agent's prompt, each with its confirm; or, where the stage waits on its answer, recorded as that answer on its stop-short alone, the prompt the question, its words and then what waits (53, 198, 213).
+A message naming a place whose stage hibernates SHALL resume the stage: recorded at its agent's address, what waits there the resumed agent's prompt, each with its confirm; or, where the stage waits on its answer, recorded as that answer on its stop-short alone, the prompt the question, its words and then what waits (53, 198, 213).
 
 #### Scenario: A message to a hibernating stage
 

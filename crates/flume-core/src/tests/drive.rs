@@ -145,6 +145,7 @@ fn waiting(why: Waits, words: Option<&str>) -> HeldState {
             words: words.map(str::to_string),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -192,6 +193,7 @@ fn a_lost_waits_question_is_keyed_by_its_wait() {
         words: None,
         open_until: None,
         closed: None,
+        cut_off_by: None,
     };
     assert_eq!(
         wait_key(&on).as_deref(),

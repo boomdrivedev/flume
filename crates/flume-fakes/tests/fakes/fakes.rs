@@ -52,6 +52,36 @@ fn the_fake_host_reboots() {
 }
 
 #[test]
+fn the_fake_hosts_user_signs_in_again() {
+    // seam-fakes: the fake host's user signs out and in, giving no sign-in
+    // before.
+    let host = FakeHost::default();
+    assert_eq!(host.signed_in_at(), None);
+    let before = host.now();
+    host.sign_in_again();
+    assert_eq!(host.signed_in_at(), Some(before + 1));
+    assert_eq!(host.booted_at(), None, "a sign-in is no boot");
+}
+
+#[test]
+fn the_fake_host_records_when_it_stopped() {
+    // seam-fakes: the fake host records each shutdown and each sign-out at its
+    // time, and none where its power went.
+    let host = FakeHost::default();
+    let at = host.now();
+    host.lose_power();
+    assert!(!host.stopped_between(0, at + 10), "its power went");
+    let stopped = host.now();
+    host.reboot_after(840);
+    assert_eq!(host.booted_at(), Some(stopped + 840));
+    assert!(host.stopped_between(stopped, stopped), "its shutdown");
+    assert!(!host.stopped_between(stopped + 1, stopped + 840));
+    let signed_out = host.now();
+    host.sign_in_again();
+    assert!(host.stopped_between(signed_out, signed_out), "the sign-out");
+}
+
+#[test]
 fn what_another_process_does_runs_once_at_the_next_sleep() {
     // seam-fakes: another process acting while a command sleeps.
     let host = Arc::new(FakeHost::default());
@@ -2246,6 +2276,7 @@ fn the_clock_lets_the_hosts_watch_lapse() {
         bound: 30,
         by: Some(host.command()),
         ended: None,
+        own: false,
     };
     host.advance(90);
     assert!(
@@ -2272,6 +2303,7 @@ fn the_clock_lets_the_hosts_watch_lapse() {
         bound: 30,
         by: Some(host.command()),
         ended: Some(host.now()),
+        own: false,
     };
     assert!(next.kept(host.now(), alive));
 }
@@ -4175,6 +4207,42 @@ fn the_fake_drive_store_gives_the_moves_with_no_answer() {
     assert_eq!(store.log.count("unanswered"), 2);
     store.unreadable(Some("the disk is gone"));
     assert_eq!(store.unanswered(), Err("the disk is gone".to_string()));
+}
+
+/// The fake drive store gives a question's new words among the events that a
+/// place's state is built from, and counts them, as the real store does, and
+/// its new moves in neither.
+#[test]
+fn the_fake_drive_store_gives_a_questions_new_words_of_its_place() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let place = "0af7651916cd43dd8448eb211c80319c";
+    let question = "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91";
+    let at = "2026-11-30T09:30:00Z";
+    let words = flume_events::question_words_changed(place, None, question, "lost: why", at);
+    let event = |name: &str, json: serde_json::Value| {
+        flume_seams::Event::read(name, json).expect("an event of version 1")
+    };
+    let asked = event(
+        "v1.QuestionAsked",
+        serde_json::json!({
+            "id": question, "place": place, "lease": null,
+            "question": "wait/lost/code/1", "stage": "code", "words": "lost",
+            "addressee": null, "asked_at": at, "moves": ["retry", "drop"]
+        }),
+    );
+    let moves = event(
+        "v1.QuestionMovesChanged",
+        serde_json::json!({
+            "place": place, "lease": null, "question": question,
+            "moves": ["retry"], "at": at
+        }),
+    );
+    store.seed(&[launched(place), asked, moves, words.clone()]);
+    assert_eq!(store.events_of(place), Ok(vec![words]));
+    assert_eq!(store.event_count(place), Ok(1));
+    let other = "1bf7651916cd43dd8448eb211c80319d";
+    assert_eq!(store.events_of(other), Ok(vec![]));
 }
 
 /// The fake drive store gives its live controls from its log in commit

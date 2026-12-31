@@ -823,6 +823,70 @@ pub struct WaitingOn {
     /// let go, once a settle recorded it. None for any other move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<SessionClosed>,
+    /// For a retry of a stage whose agent was lost, or never began, or whose
+    /// command's run failed, because the computer stopped or its user signed
+    /// out, which of the two. None
+    /// for every other reason and any other move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_off_by: Option<CutOff>,
+}
+
+/// What cut a stage's agent or its command off, which is no fault of its work:
+/// the computer stopped, or its user signed out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutOff {
+    ComputerStopped,
+    UserSignedOut,
+}
+
+/// The work of a stage that a stop cuts off: its agent's, or its command's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageWork {
+    Agent,
+    Command,
+}
+
+impl CutOff {
+    /// The words that the end of a stage so cut off closes with, and that its
+    /// question says to a person: of `work` that had `begun`, or of one that
+    /// had not.
+    pub fn words(self, work: StageWork, begun: bool) -> &'static str {
+        use StageWork::{Agent, Command};
+        match (self, work, begun) {
+            (CutOff::ComputerStopped, Agent, true) => {
+                "The computer restarted while the agent was at work."
+            }
+            (CutOff::ComputerStopped, Agent, false) => {
+                "The computer restarted before the agent began."
+            }
+            (CutOff::ComputerStopped, Command, true) => {
+                "The computer restarted while the command ran."
+            }
+            (CutOff::ComputerStopped, Command, false) => {
+                "The computer restarted before the command began."
+            }
+            (CutOff::UserSignedOut, Agent, true) => "You signed out while the agent was at work.",
+            (CutOff::UserSignedOut, Agent, false) => "You signed out before the agent began.",
+            (CutOff::UserSignedOut, Command, true) => "You signed out while the command ran.",
+            (CutOff::UserSignedOut, Command, false) => "You signed out before the command began.",
+        }
+    }
+
+    /// What `words`, those that an end closed with, say cut the work off; none
+    /// for any other words.
+    pub fn of_words(words: &str) -> Option<CutOff> {
+        let says = |of: &CutOff| {
+            [StageWork::Agent, StageWork::Command].iter().any(|work| {
+                [true, false]
+                    .iter()
+                    .any(|begun| of.words(*work, *begun) == words)
+            })
+        };
+        [CutOff::ComputerStopped, CutOff::UserSignedOut]
+            .into_iter()
+            .find(says)
+    }
 }
 
 impl WaitingOn {
@@ -886,6 +950,10 @@ pub enum Waits {
     /// A stage ended short needing an answer, or having found work that
     /// sends the place back to no fix round before it.
     Answer,
+    /// A stage with a source of its context that flume could not read, which
+    /// flume asks again by itself
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    Context,
     /// A stage whose agent was lost (a-lost-stage-waits-for-its-caller).
     Lost,
     /// A stage whose prompt was never begun.
@@ -2819,6 +2887,12 @@ pub struct RoomWait {
     /// None for any other wait.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left: Option<Identity>,
+    /// Which source of the stage's context could not be read, in words, where
+    /// the stage waits for that and not for room: the place then waits on its
+    /// caller. The wait on the caller says it in flume's store
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
 }
 
 /// A stage's wait to carry the conversation of a start whose agent
@@ -2889,7 +2963,9 @@ pub struct LiveProcess {
 pub struct StageEnd {
     pub head: Option<Revision>,
     pub report: Option<String>,
-    /// A stop-short's words, whole.
+    /// A stop-short's words, whole; or, for a lost, never-begun or failed end,
+    /// those of [`CutOff::words`] where the computer's stop or its user's sign-out
+    /// made it.
     pub words: Option<String>,
     /// For a stop-short that asked its question as a set, the set, which
     /// `words` say as one text

@@ -11,10 +11,10 @@
 //! run folder as a command's is
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
-use crate::machine::asks::runs::{RunBegun, StartEnds};
+use crate::machine::asks::runs::{began_otherwise, stop_gives, RunBegun, StartEnds};
 use crate::Engine;
 use flume_seams::{
-    History, Identity, PlaceId, Ran, Secret, StageEnd, StageHeld, StageState, StartHeld,
+    History, Identity, PlaceId, Ran, Secret, StageEnd, StageHeld, StageState, StageWork, StartHeld,
     StartRecord,
 };
 use serde::{Deserialize, Serialize};
@@ -422,8 +422,8 @@ impl Engine {
     /// begun; the run read stopped, and no exit recorded at a read after
     /// that, failed. An unknown reading fails nothing. At an end, the
     /// run's exit and its output's path are recorded with words that say
-    /// how it ended and never what its output holds, and its pane or block
-    /// is closed. True when it changed something.
+    /// how it ended, a stop of the computer that cut it off among them, and
+    /// never what its output holds, and its pane or block is closed. True when it changed something.
     pub(crate) fn read_run(&self, id: &PlaceId, index: usize) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -464,7 +464,8 @@ impl Engine {
                 how.push("its program differed".into());
             }
             format!(
-                "`{session}` began otherwise than its start recorded, {}, so its command was not run",
+                "{}, {}, so its command was not run",
+                began_otherwise(&session),
                 how.join(", ")
             )
         });
@@ -507,6 +508,12 @@ impl Engine {
             };
             (state, end)
         };
+        // What a stop that can have ended the run says of it.
+        let cut_off = |can: bool| {
+            let of = can.then(|| self.cut_off(id, &start)).flatten()?;
+            let begun = stage.state == StageState::Begun || launched.is_some();
+            Some(of.words(StageWork::Command, begun).to_string())
+        };
         let (state, end) = match (exit, otherwise) {
             (Some(0), None)
                 if self.history.holds_since(
@@ -524,10 +531,17 @@ impl Engine {
                     place.branch
                 ),
             ),
-            (Some(code), None) => judged(
-                code,
-                format!("`{session}` exited with {code}; its output is at {output}"),
-            ),
+            (Some(code), None) => {
+                // A signal's exit that no run of flume host judged before the
+                // stop was told as the computer stopped.
+                let cut_off = cut_off(stop_gives(code));
+                judged(
+                    code,
+                    cut_off.unwrap_or_else(|| {
+                        format!("`{session}` exited with {code}; its output is at {output}")
+                    }),
+                )
+            }
             (Some(code), Some(otherwise)) => (
                 StageState::Failed,
                 ended(Some(format!(
@@ -548,9 +562,11 @@ impl Engine {
                 }
                 (
                     StageState::Failed,
-                    ended(Some(format!(
-                        "`{session}` stopped with no exit recorded; its output is at {output}"
-                    ))),
+                    ended(Some(cut_off(true).unwrap_or_else(|| {
+                        format!(
+                            "`{session}` stopped with no exit recorded; its output is at {output}"
+                        )
+                    }))),
                 )
             }
         };

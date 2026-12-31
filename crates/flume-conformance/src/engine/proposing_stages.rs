@@ -4778,7 +4778,7 @@ fn a_talk_cut_off_again_goes_on(_: &()) -> Outcome {
 }
 
 /// The question that draft asks before its account is spent.
-const WHICH_STORE: &str = "Which store holds the log?";
+pub(super) const WHICH_STORE: &str = "Which store holds the log?";
 
 /// The paper place `cache` of an elaboration, on the first of two accounts,
 /// whose draft asked [`WHICH_STORE`] and was let go as that account was spent
@@ -4919,7 +4919,7 @@ fn try_again_on_a_talk_that_sleeps(_: &()) -> Outcome {
             ensure_eq!(waits.state, StageState::WaitingForRoom, "draft, no room");
             let second = make_on(&world, &id, &key, "retry", None, 2)?;
             answer_moves(&world)?;
-            answered_not_done(&world, &second, &[])?;
+            answered_not_done(&world, &second, &["being woken already"])?;
             ensure_eq!(
                 stage_of(&world, &id, "draft")?,
                 waits,

@@ -69,8 +69,8 @@ agent already started SHALL stay where it opened (32, 107, 143, 199).
 A launch SHALL name a session for every stage or one by its settings'
 `session`, which SHALL come before every session its stream names, for
 the place's kind's stage, for its kind or for itself; no layer of clause 32 but the launch's
-SHALL give one, a kind's or a host's agents table naming `session`
-giving nothing; and a stage whose settings name a pane SHALL open beside
+SHALL give one, a declaration's agents table naming `session` refused
+and a host's giving nothing; and a stage whose settings name a pane SHALL open beside
 it, whatever session is named (32, 107, 158, 199).
 
 #### Scenario: A launch's session over its stream's
@@ -91,7 +91,7 @@ it, whatever session is named (32, 107, 158, 199).
 #### Scenario: A session no other layer gives
 
 - **WHEN** a launch's declaration gives a stage's agent `session = "x"` and the host's `[kinds.fix.agents]` gives `session = "y"`
-- **THEN** neither is read as a setting, and the fix's agents open in its stream's session (32, 158)
+- **THEN** the launch is refused naming the declaration's `session`, and without that key the fix's agents open in its stream's session (32, 158)
 
 #### Scenario: A launch's session over the stream's word for a kind
 

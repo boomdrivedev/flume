@@ -249,6 +249,10 @@ pub enum Answer {
         recorded: Vec<LockedKind>,
         removed: Vec<String>,
     },
+    /// `flume kinds check`'s act: the identity of each kind that a working
+    /// copy declares, each read with no fault
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    Checked { kinds: Vec<String> },
     /// Each place's line asked alone, of the place named or of every
     /// place on the host, read from its held state, the change at its
     /// head and its live agent's asking mark alone
@@ -664,6 +668,12 @@ pub struct PlaceStatus {
     /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub context_left_out: Vec<String>,
+    /// Each source that the place's stages ask, by its name: the file that
+    /// sets it and the program that its name finds, so that a wrong one is
+    /// seen before a start fails of it
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_sources: Vec<ContextSourceStatus>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.
@@ -1480,6 +1490,10 @@ pub struct WaitingPlace {
     /// where the move answers none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_short: Option<StopShortWaited>,
+    /// Whether `flume finish` may end the stage whose question it waits on,
+    /// where what stands is right as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finishes: bool,
 }
 
 /// The role a stop-short named, in the words status gives it: handed to
@@ -2015,6 +2029,9 @@ pub enum RoomWanted {
     Context {
         source: String,
         why: String,
+        /// The file that sets the source, none where flume knows of none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set_in: Option<String>,
     },
     /// Its turn: its room and its account are free, and `ahead` stages of
     /// other places stand before it in the order stages start and can
@@ -2034,7 +2051,59 @@ pub(crate) fn and_list(items: &[String]) -> String {
     }
 }
 
+/// A command's words, which may stand on several lines, in one.
+fn in_one_line(words: &str) -> String {
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl RoomWanted {
+    /// Which source of a stage's context could not be read, by which program
+    /// and with what words, and what is done about it: what the place's
+    /// caller reads. None for any other reason.
+    pub fn unread(&self) -> Option<String> {
+        let RoomWanted::Context {
+            source,
+            why,
+            set_in,
+        } = self
+        else {
+            return None;
+        };
+        let set = set_in.as_ref().map(|file| format!(", set in {file},"));
+        Some(format!(
+            "the source {source} of its context{} could not be read: {}. flume asks it again by itself, and a retry asks it at once",
+            set.unwrap_or_default(),
+            in_one_line(why).trim_end_matches('.')
+        ))
+    }
+
+    /// `words`, which say why a stage could not start, with what its start
+    /// asks another tool for now, this one, after them.
+    pub(crate) fn beside(&self, words: &str) -> String {
+        match self {
+            RoomWanted::Context { source, why, .. } => format!("{words}. {source}: {why}"),
+            _ => words.to_string(),
+        }
+    }
+
+    /// What a stage's start asks another tool for now, this one, where
+    /// `before` held the stage till then: a source that could not be read
+    /// stays named, with why and with what is asked now.
+    pub(crate) fn after(self, before: &RoomWanted) -> RoomWanted {
+        match before {
+            RoomWanted::Context {
+                source,
+                why,
+                set_in,
+            } => RoomWanted::Context {
+                source: source.clone(),
+                why: self.beside(why.trim_end_matches('.')),
+                set_in: set_in.clone(),
+            },
+            _ => self,
+        }
+    }
+
     /// The reason as a person reads it: what holds the stage, then what
     /// of it holds it.
     pub fn words(&self) -> String {
@@ -2055,12 +2124,17 @@ impl RoomWanted {
                     )
                 ),
             },
-            RoomWanted::Context { source, why } => {
-                // A command's words may stand on several lines, and a reason
-                // is one.
-                let why: Vec<&str> = why.split_whitespace().collect();
-                let why = why.join(" ");
-                format!("the text of its context that {source} gives, which flume could not read: {why}")
+            RoomWanted::Context {
+                source,
+                why,
+                set_in,
+            } => {
+                let set = set_in.as_ref().map(|file| format!(", set in {file},"));
+                format!(
+                    "the text of its context that {source}{} gives, which flume could not read: {}",
+                    set.unwrap_or_default(),
+                    in_one_line(why)
+                )
             }
             RoomWanted::Paused {
                 stream,
@@ -2557,10 +2631,33 @@ pub struct StageStatus {
     pub waits: Option<StageWait>,
 }
 
+/// A source of context as its repository, or its host, sets it: the file that
+/// sets it, by which layer, the command it runs with the file that its
+/// program's name finds in the login environment, or the text file it reads,
+/// and the file of the host's source of the same name that it stands over
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSourceStatus {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run: Vec<String>,
+    /// None where the name finds no program, or the source runs none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    pub from: Layer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
+}
+
 /// The one reason that holds a stage that waits to start, tagged `on`: its
 /// caller, whose retry its kind has it wait for, with words that say so; its
 /// place's readiness, which failed and waits on its caller's retry, with
-/// the step that failed and its words, as `waiting_on` words it; or the
+/// the step that failed and its words, as `waiting_on` words it; its context,
+/// a source of which could not be read, with which source and why; or the
 /// host, with the reason its entry in the host's queue gives, the same as
 /// that entry; each with since when the stage waits
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from,
@@ -2579,6 +2676,10 @@ pub enum StageWait {
         words: Option<String>,
         since: Option<Seconds>,
     },
+    Context {
+        words: String,
+        since: Option<Seconds>,
+    },
     Host {
         wants: RoomWanted,
         since: Option<Seconds>,
@@ -2591,6 +2692,7 @@ impl StageWait {
         match self {
             StageWait::Caller { since, .. }
             | StageWait::Readiness { since, .. }
+            | StageWait::Context { since, .. }
             | StageWait::Host { since, .. } => *since,
         }
     }

@@ -41,6 +41,7 @@ use crate::settings::program_name;
 use crate::start::Starts;
 use crate::subject::{subject_by, turns_on_default};
 use crate::talk_round::sleeps;
+use crate::under_way::FactsFrom;
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
@@ -102,6 +103,11 @@ fn effort_status(start: &StartHeld, variable: Option<&'static str>) -> Option<Ef
         outranked_by,
     })
 }
+
+/// Why the answer to an act does not say whether a stage that delivers claims
+/// delivered.
+const NO_CLAIMS_ASKED: &str =
+    "whether the stage delivered: this answer waits for no claim store, and `flume status` gives it";
 
 /// Whether status reads a place's facts where they live: not for a place
 /// being made, gone or tidied.
@@ -221,6 +227,23 @@ pub(crate) struct OwnFacts {
     pub agent: Option<AgentRead>,
     /// The life of each start that can hold room, by its identity.
     pub lives: Vec<(Identity, Observation)>,
+    /// Where a tool that holds facts of the place did not answer, since when
+    /// they stand.
+    pub late: Option<Late>,
+}
+
+/// Facts of a place that were not read anew: when they were read last, none
+/// where they never were.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Late(pub Option<Seconds>);
+
+/// What a place's head, its change and its deliverable give its status.
+#[derive(Default)]
+struct FactsGiven {
+    head: Option<Revision>,
+    delivered: Option<bool>,
+    change: Option<ChangeFacts>,
+    tasks: Option<Vec<Task>>,
 }
 
 /// What the host's part gives of a place's agents, which a status of another
@@ -242,6 +265,33 @@ pub(crate) struct FirstAgent {
 }
 
 impl OwnFacts {
+    /// Says that a tool did not answer the read of the facts, which are those
+    /// read at `since`, none where they never were. `claims` says that the
+    /// claim store is one that was asked.
+    pub(crate) fn as_of(&mut self, since: Option<Seconds>, claims: bool) {
+        self.late = Some(Late(since));
+        self.status.cannot_read.push(late_words(since, claims));
+    }
+
+    /// The facts as they were read, for `held` as it stands now: whether the
+    /// stage delivered only where the same start of it is still the current
+    /// one.
+    fn given(&self, held: &HeldState) -> FactsGiven {
+        let stage = |status: &PlaceStatus| {
+            let current = status.current.as_ref()?;
+            let stage = status.stages.iter().find(|stage| stage.name == *current)?;
+            Some((stage.name.clone(), stage.starts))
+        };
+        let now = held.current.map(|at| &held.stages[at]);
+        let now = now.map(|stage| (stage.name.clone(), stage.starts));
+        FactsGiven {
+            head: self.status.head.clone(),
+            delivered: (self.status.delivered).filter(|_| stage(&self.status) == now),
+            change: self.change.clone(),
+            tasks: self.status.tasks.clone(),
+        }
+    }
+
     /// What the host's part gives of the place's agents.
     pub(crate) fn agents(&self) -> AgentFacts {
         AgentFacts {
@@ -254,6 +304,19 @@ impl OwnFacts {
             lives: self.lives.clone(),
         }
     }
+}
+
+/// Why a status gives facts that were read at `since`, or none.
+fn late_words(since: Option<Seconds>, claims: bool) -> String {
+    let tool = match claims {
+        true => "the claim store, or another tool that flume asks for them,",
+        false => "a tool that flume asks for them",
+    };
+    let stands = match since {
+        Some(since) => format!("they are as read at {}", rfc3339_of(since)),
+        None => "they are not known yet".into(),
+    };
+    format!("the head, the change and whether the stage delivered: {tool} has not answered, so {stands}")
 }
 
 /// What a notice needs to know of an agent read in `state` and `asking`.
@@ -460,6 +523,17 @@ impl Engine {
     /// [`Engine::place_status`], which waits for the merge queue until
     /// `until`.
     pub(crate) fn place_status_by(&self, held: &HeldState, until: Instant) -> PlaceStatus {
+        self.place_status_from(held, until, FactsFrom::Tools)
+    }
+
+    /// [`Engine::place_status_by`], whose head, change and deliverable are
+    /// read from what `from` says.
+    pub(crate) fn place_status_from(
+        &self,
+        held: &HeldState,
+        until: Instant,
+        from: FactsFrom<'_>,
+    ) -> PlaceStatus {
         let _pass = self.history.pass([&held.place]);
         let read = self
             .repository_reads(&[held], &[], until)
@@ -477,7 +551,7 @@ impl Engine {
             true => self.queue().queued(),
             false => vec![],
         };
-        let mut own = self.own_facts(held, read, until);
+        let mut own = self.own_facts(held, read, until, from);
         self.read_shown(held, &mut own.status);
         let elsewhere = Elsewhere {
             on_branch,
@@ -512,7 +586,23 @@ impl Engine {
             }
         }
         for (index, stage) in status.stages.iter_mut().enumerate() {
-            stage.waits = stage_wait(held, index, queued);
+            // What its start asks another tool for now says more than what held
+            // it before, but where a source of its context was not read: the
+            // place then waits on its caller, and the ask stands beside that.
+            let asking = self.unread_contexts.asking(&(place.id.clone(), index));
+            stage.waits = match (asking, stage_wait(held, index, queued)) {
+                (Some((now, _)), Some(StageWait::Context { words, since })) => {
+                    Some(StageWait::Context {
+                        words: now.beside(&words),
+                        since,
+                    })
+                }
+                (Some((wants, at)), _) => Some(StageWait::Host {
+                    wants,
+                    since: Some(at),
+                }),
+                (None, waits) => waits,
+            };
         }
         let count = on_branch.as_ref().map(Vec::len);
         let waiting = waiting_now(held, count);
@@ -524,6 +614,13 @@ impl Engine {
             None,
             status.elaboration.as_ref(),
         );
+        if let Some(Late(since)) = own.late {
+            status.line.full.push_str(crate::line::SEPARATOR);
+            status.line.full.push_str(&match since {
+                Some(since) => format!("as read at {}", rfc3339_of(since)),
+                None => "not read yet".into(),
+            });
+        }
         status.waits_on = waits_on(held, &status.line.state, count);
         let on_queue = status.waits_on == Some(crate::WaitsOn::MergeQueue);
         status.merge_queue_unreached_since = on_queue.then(|| self.merge_queue_away()).flatten();
@@ -589,12 +686,14 @@ impl Engine {
     /// `read` gives them where its repository was read for it, and what is
     /// asked of the merge queue here answered by `until`; but where its
     /// terminal shows its clues, which the caller reads for all its places
-    /// at once.
+    /// at once. Its head, its change and its deliverable are read from what
+    /// `from` says.
     pub(crate) fn own_facts(
         &self,
         held: &HeldState,
         read: RepositoryReading,
         until: Instant,
+        from: FactsFrom<'_>,
     ) -> OwnFacts {
         let RepositoryReading {
             submission,
@@ -627,15 +726,20 @@ impl Engine {
             let cut_off = |bound: &Bound| crate::launch::cut_off(bound.place.as_ref(), place);
             failures.extend(bound.as_ref().and_then(cut_off));
         }
+        let asks = !matches!(from, FactsFrom::Last(_));
+        let index = with_start.filter(|_| !matches!(from, FactsFrom::NoClaims));
         let facts = bound
             .as_ref()
-            .filter(|_| read_facts && !base)
-            .map(|bound| self.facts(held, bound, with_start));
+            .filter(|_| read_facts && !base && asks)
+            .map(|bound| self.facts(held, bound, index));
+        if matches!(from, FactsFrom::NoClaims) && with_start.is_some() {
+            cannot_read.push(NO_CLAIMS_ASKED.into());
+        }
         // A base place's head is read where the merge queue says its
         // branch lives, as the host's copy holds it, and nothing at its
         // location (a-host-fetches-only-for-an-act-even-under-load).
         let base_head = match bound.as_ref().and_then(|bound| bound.merge_queue.as_ref()) {
-            Some(queue) if read_facts && base => {
+            Some(queue) if read_facts && base && asks => {
                 match self.base_place_held(place, queue.as_ref()) {
                     Ok(head) => Some(head),
                     Err(reason) => {
@@ -647,7 +751,7 @@ impl Engine {
             _ => None,
         };
         let change = match facts.as_ref().and_then(|facts| facts.change.as_ref()) {
-            Some(ChangeRead::Read { facts }) => Some(facts),
+            Some(ChangeRead::Read { facts }) => Some(facts.clone()),
             _ => None,
         };
         let tasks = match facts.as_ref().and_then(|facts| facts.change.as_ref()) {
@@ -658,6 +762,22 @@ impl Engine {
             }
             None => None,
         };
+        let given = match from {
+            FactsFrom::Last(last) => last
+                .filter(|_| read_facts)
+                .map(|(last, _)| last.given(held))
+                .unwrap_or_default(),
+            FactsFrom::Tools | FactsFrom::NoClaims => FactsGiven {
+                head: facts
+                    .as_ref()
+                    .map(|facts| place.counts_from(&facts.head).clone())
+                    .or(base_head),
+                delivered: index.and(facts.as_ref().map(|facts| facts.delivered)),
+                change,
+                tasks,
+            },
+        };
+        let change = given.change.as_ref();
         // A simple kind's place has one live agent at most; a statechart
         // place's every live session has its own.
         let live = if held.chart.is_some() { usize::MAX } else { 1 };
@@ -896,7 +1016,6 @@ impl Engine {
             .and(agent.as_ref())
             .map(|agent| agent_read(agent.state, agent.asking));
         let lives = self.lives_of(held);
-        let change = change.cloned();
         let status = PlaceStatus {
             place: place.id.clone(),
             store_id: crate::drive::store_id(held.trace.as_ref()),
@@ -930,7 +1049,10 @@ impl Engine {
             goals: place.goals.as_ref().map(TextStatus::of),
             intent_brief: place.intent_brief.as_ref().map(TextStatus::of),
             rules: place.rules.clone(),
-            context_left_out: sources.map_or(vec![], |sources| left_out_of(held, &sources)),
+            context_left_out: (sources.as_ref())
+                .map_or(vec![], |sources| left_out_of(held, sources)),
+            context_sources: (sources.as_ref())
+                .map_or(vec![], |sources| self.sources_asked(held, sources)),
             params: place.params.clone(),
             lands: place.kind.lands,
             phase: held.phase.clone(),
@@ -938,12 +1060,9 @@ impl Engine {
             stages,
             current: current.map(|index| held.stages[index].name.clone()),
             agent,
-            head: facts
-                .as_ref()
-                .map(|facts| place.counts_from(&facts.head).clone())
-                .or(base_head),
-            delivered: with_start.and(facts.as_ref().map(|facts| facts.delivered)),
-            tasks,
+            head: given.head.clone(),
+            delivered: given.delivered,
+            tasks: given.tasks.clone(),
             submission,
             refused_acts,
             cannot_read,
@@ -994,13 +1113,24 @@ impl Engine {
             last_read,
             read_at: None,
         };
-        OwnFacts {
+        let mut own = OwnFacts {
             status,
-            change,
+            change: given.change,
             asking,
             agent: reading,
             lives,
+            late: None,
+        };
+        if let FactsFrom::Last(last) = from {
+            // Those of an earlier read that a tool did not answer are as old
+            // as that one said.
+            let since = last.and_then(|(last, at)| last.late.map_or(Some(at), |late| late.0));
+            own.as_of(
+                since,
+                held.current.is_some_and(|at| held.declared(at).proposes()),
+            );
         }
+        own
     }
 
     /// The copies of `checkout`'s repository that the merge queue its
@@ -1240,7 +1370,8 @@ fn kind_waits(held: &HeldState, name: &str) -> String {
 }
 
 /// The one reason that holds the stage at `index` of `held` where it
-/// waits to start, with since when: on its caller, as its kind says; on its
+/// waits to start, with since when: on its caller, as its kind says, or
+/// since a source of its context could not be read; on its
 /// place's failed readiness, with the step that failed as `waiting_on`
 /// words it; or, waiting for room, the reason of its entry in `queued`,
 /// the host's queue as status read it, and that entry's since. None for
@@ -1249,6 +1380,7 @@ fn kind_waits(held: &HeldState, name: &str) -> String {
 pub(crate) fn stage_wait(held: &HeldState, index: usize, queued: &[Queued]) -> Option<StageWait> {
     let stage = &held.stages[index];
     let live = held.phase == Phase::Live;
+    let unread = stage.room.as_ref().and_then(|room| room.context.clone());
     match stage.state {
         StageState::WaitingOnCaller if live => Some(StageWait::Caller {
             words: Some(kind_waits(held, &stage.name)),
@@ -1264,10 +1396,19 @@ pub(crate) fn stage_wait(held: &HeldState, index: usize, queued: &[Queued]) -> O
         StageState::WaitingForRoom => queued
             .iter()
             .find(|queued| queued.place == held.place.id && queued.stage == stage.name)
-            .map(|queued| StageWait::Host {
-                wants: queued.wants.clone(),
-                since: queued.since,
-            }),
+            .map(
+                |queued| match queued.wants.unread().or_else(|| unread.clone()) {
+                    // It waits for no room: the place waits on its caller.
+                    Some(words) => StageWait::Context {
+                        words,
+                        since: queued.since,
+                    },
+                    None => StageWait::Host {
+                        wants: queued.wants.clone(),
+                        since: queued.since,
+                    },
+                },
+            ),
         _ => None,
     }
 }
@@ -1325,6 +1466,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
             words,
             open_until: None,
             closed: None,
+            cut_off_by: None,
         })
     };
     let submission = &held.submission;
@@ -1537,6 +1679,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             words: Some(words.clone()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         });
     }
     let session = (0..held.stages.len())
@@ -1565,6 +1708,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             }),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         });
     }
     if !chart.over {
@@ -1592,15 +1736,17 @@ pub(crate) fn waits_for_done(since: Option<Seconds>) -> WaitingOn {
         words: None,
         open_until: None,
         closed: None,
+        cut_off_by: None,
     }
 }
 
 /// The move the stage at `index` waits on its caller for from its own
 /// state, a simple kind's or a statechart kind's session: a person's
 /// answer to the dialog its agent's program shows; an answer to its
-/// stop-short, but found work flume acts on; a retry where it is held,
-/// unready, lost, never begun, refused or stopped, or where a command
-/// stage's run failed and no stage took the failure on; none otherwise.
+/// stop-short, but found work flume acts on; a retry where it is held, a
+/// source of its context was not read, it is unready, lost, never begun,
+/// refused or stopped, or where a command stage's run failed and no stage
+/// took the failure on; none otherwise.
 fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
     let stage = &held.stages[index];
     let on = |act, why, since, words| {
@@ -1612,9 +1758,18 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
             words,
             open_until: None,
             closed: None,
+            cut_off_by: None,
         })
     };
     let retry = |why, words| on(Act::Retry, why, stage.since, words);
+    // Its end closed with flume's own words where the computer's stop or its
+    // user's sign-out made it, so a later stop changes nothing of it.
+    let words = stage.end.as_ref().and_then(|end| end.words.as_deref());
+    let cut_off_by = words.and_then(CutOff::of_words);
+    let lost = |why| {
+        let words = words.filter(|_| cut_off_by.is_some()).map(str::to_string);
+        retry(why, words).map(|on| WaitingOn { cut_off_by, ..on })
+    };
     match stage.state {
         StageState::Starting | StageState::Started => {
             let dialog = stage.start.as_ref()?.dialog.as_ref()?;
@@ -1650,8 +1805,13 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
                 .failed()
                 .map(|step| format!("{}: {}", step.step, step.words)),
         ),
-        StageState::Lost => retry(Waits::Lost, None),
-        StageState::NeverBegun => retry(Waits::NeverBegun, None),
+        // Its wait for room is none while a source of its context is not read.
+        StageState::WaitingForRoom => {
+            let unread = stage.room.as_ref().and_then(|room| room.context.clone());
+            unread.and_then(|words| on(Act::Retry, Waits::Context, None, Some(words)))
+        }
+        StageState::Lost => lost(Waits::Lost),
+        StageState::NeverBegun => lost(Waits::NeverBegun),
         StageState::Refused => retry(
             Waits::Refused,
             stage
@@ -1665,10 +1825,10 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
         // time, with the failure's words. So does an exit that its kind takes,
         // until the tick after its end takes it
         // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
-        StageState::Failed | StageState::Exited => retry(
-            Waits::Failed,
-            stage.end.as_ref().and_then(|end| end.words.clone()),
-        ),
+        StageState::Failed | StageState::Exited => {
+            let failed = retry(Waits::Failed, words.map(str::to_string));
+            failed.map(|on| WaitingOn { cut_off_by, ..on })
+        }
         // A hibernating stage waits on no move of its caller's, and is
         // never stalled: a resume, a message or its answer wakes it.
         StageState::Hibernating => None,
@@ -1696,6 +1856,7 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
             words,
             open_until: None,
             closed: None,
+            cut_off_by: None,
         })
     };
     if on_branch > 0 {

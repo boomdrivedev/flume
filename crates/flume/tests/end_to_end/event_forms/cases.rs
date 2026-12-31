@@ -4429,6 +4429,7 @@ fn documents(t: &mut Table) {
                 bound: 60,
                 by,
                 ended: ended.then_some(now),
+                own: true,
             }))
         })
     };

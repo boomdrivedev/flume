@@ -628,6 +628,15 @@ The fake drive store SHALL number each event it takes by its place among every e
 - **WHEN** the test `the_fake_drive_store_numbers_each_event_it_takes` commits a place's launch, a `v4.Delivery`, a `v4.Delivery` as another host's copy and a `v4.Confirmation`, the fake as it opens, and reads the delivery events after 0
 - **THEN** it gives the first delivery numbered 2 and the confirmation numbered 4, and not the other host's delivery
 
+### Requirement: The fake drive store gives what a place is built from
+
+The fake drive store SHALL give of a place the same events as the store that LiveStore keeps: those of version 10, flume's answers of its moves and of its live controls, and a question's new words. It SHALL count the same ones (`each-place-is-a-state-machine-built-from-its-events`).
+
+#### Scenario: A question's new words
+
+- **WHEN** the test `the_fake_drive_store_gives_a_questions_new_words_of_its_place` puts a launch and a question of version 1, a `QuestionMovesChanged` and a `QuestionWordsChanged` of one place in the fake
+- **THEN** it gives and counts the last alone of that place, and nothing of another
+
 ### Requirement: The fake claims hold each claim in memory
 
 The fakes SHALL give the claims seam over a list in memory, shared by every engine built over the same fakes, refusing a claim of a delivery and recipient that stands, as flume host's claims do (75).
@@ -664,6 +673,15 @@ The fake host SHALL give, where a test scripts a scope, the hold words `/host/bi
 
 - **WHEN** the unit test `the_fake_host_scripts_a_hold_and_its_end` asks the fake host for a hold of `s1`, scripts `no user manager` for why it makes no scope and asks for a hold of `s1` again, scripts a scope and asks for a hold of `s2`, scripts `41 sleep` and what runs during the next end, then ends the hold of `s2` twice
 - **THEN** the first hold has no words, no scope and no why, the second has none of the first two and `no user manager`, the third has `/host/bin/hold s2 --` and `hold-s2` and no why, the first end left `41 sleep` and ran what was given during it, the second answered ended and ran nothing, and the log holds the three holds and both ends in order
+
+### Requirement: The fake claim store holds its asks
+
+The fake claim store SHALL hold each ask at a gate from when a test says so until the test opens the gate or halts it, as a store whose host takes the connection and stays silent does. The gate SHALL give how many asks wait at it.
+
+#### Scenario: An ask held
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_and_no_other_place` has the fake claim store hold its asks, settles a place that delivers claims, and opens the gate
+- **THEN** one ask waits at the gate and the settle with it, and the settle ends once the gate is open
 
 ### Requirement: The fake claim store scripts a person's notes
 
@@ -841,6 +859,24 @@ The fake host SHALL give no boot time until a test reboots it, and a reboot SHAL
 
 - **WHEN** the test `the_fake_host_reboots` asks a new fake host its boot time, reboots it, and asks again
 - **THEN** it gives none, then the time a second after the clock stood before the reboot, which the clock now reads
+
+### Requirement: The fake host's user signs in again
+
+The fake host SHALL give no sign-in time until a test signs its user in again, which SHALL move its clock on a second and give that time as the sign-in, and SHALL be no boot; the fake terminal's agents SHALL stand as the test leaves them.
+
+#### Scenario: A sign-in
+
+- **WHEN** the test `the_fake_hosts_user_signs_in_again` asks a new fake host when its user signed in, signs them in again, and asks again
+- **THEN** it gives none, then the time a second after the clock stood before, and still no boot time
+
+### Requirement: The fake host records when it stopped
+
+The fake host SHALL record its shutdown at each reboot, however long it then stands off, and its user's sign-out at each sign-in again, and SHALL record nothing where a test has it lose its power.
+
+#### Scenario: What the fake host recorded
+
+- **WHEN** the test `the_fake_host_records_when_it_stopped` has it lose its power, reboot a quarter of an hour later and sign its user in again
+- **THEN** it says that nothing stopped it at the first, and gives the times of the other two alone
 
 ### Requirement: The fake terminal scripts that it holds no agent
 

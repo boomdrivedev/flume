@@ -1721,6 +1721,7 @@ fn waiting_on_an_answer(_: &()) -> Outcome {
             words: Some(question.into()),
             open_until: Some(asked + KEEP_OPEN),
             closed: None,
+            cut_off_by: None,
         }),
         "the move the place waits on"
     );
@@ -4298,6 +4299,7 @@ fn a_submission_whose_landing_the_forge_refused(_: &()) -> Outcome {
             words: Some(written.clone()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         "the move the place waits on"
     );

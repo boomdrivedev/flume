@@ -448,7 +448,24 @@ impl HostConfig {
         if let Some(left_out) = &mut config.configuration.left_out {
             left_out.file = Some(local.display().to_string());
         }
+        config.context_set_in(managed, local);
         config.with_sources(managed)
+    }
+
+    /// Names with each source of context the file that sets it, `local`
+    /// where the local layer gives it and `managed` otherwise.
+    fn context_set_in(&mut self, managed: &Path, local: &Path) {
+        for (name, source) in &mut self.context {
+            // A source is one unit of the local layer, so its table is one value.
+            let key = format!("context.{}", quoted(name));
+            let is_local =
+                |value: &ConfigValue| value.layer == ConfigLayer::Local && value.key == key;
+            let by = match self.configuration.values.iter().any(is_local) {
+                true => local,
+                false => managed,
+            };
+            source.set_in = Some(by.display().to_string());
+        }
     }
 
     /// This configuration with the sources in `sources/` beside the
@@ -6701,6 +6718,29 @@ label = "inception"
                 "{text}: {refused}"
             );
         }
+    }
+
+    /// place-status's "The host's two files".
+    #[test]
+    fn a_hosts_source_names_the_file_that_sets_it() {
+        let scratch = Scratch::new("context-set-in");
+        let managed = scratch.write(
+            "config.toml",
+            "[context.claims]\nrun = [\"claims\"]\n[context.\"the style\"]\nrun = [\"style\"]\n",
+        );
+        let set_in = |config: &HostConfig, name: &str| config.context[name].set_in.clone();
+        let named = |path: &Path| Some(path.display().to_string());
+        let alone = HostConfig::read_layers(&managed, &managed.with_file_name("none")).unwrap();
+        assert_eq!(set_in(&alone, "claims"), named(&managed));
+        let local = scratch.write(
+            "config.local.toml",
+            "[context.\"the style\"]\nrun = [\"own\"]\n[context.mine]\nrun = [\"mine\"]\n",
+        );
+        let config = HostConfig::read_layers(&managed, &local).unwrap();
+        assert_eq!(config.configuration.local, LocalLayer::Taken);
+        assert_eq!(set_in(&config, "claims"), named(&managed));
+        assert_eq!(set_in(&config, "the style"), named(&local));
+        assert_eq!(set_in(&config, "mine"), named(&local));
     }
 
     #[test]

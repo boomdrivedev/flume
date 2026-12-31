@@ -169,6 +169,12 @@ impl Engine {
                 kept.stage
             ));
         }
+        if act == Act::Message && !self.attended() {
+            // The settle goes on behind the message, since it can stand on a
+            // tool that does not answer.
+            self.word_taken(id);
+            return self.message_status(id);
+        }
         self.settle_place(id);
         self.acted(act, id)
     }
@@ -470,6 +476,18 @@ fn unanswered(held: &HeldState, index: usize) -> Option<&EndHeld> {
         let ours = *name == stage.name && *n == start.n && *answered == start.answered;
         ours && asks && end.answer.is_none()
     })
+}
+
+/// The newest question that an agent of the stage at `index` asked, whichever
+/// start it was of, where nobody answered it or asked back on it.
+pub(crate) fn last_question(held: &HeldState, index: usize) -> Option<&EndHeld> {
+    let name = &held.stages.get(index)?.name;
+    let asked = held.ends.iter().rev().find(|end| {
+        matches!(&end.of, EndOf::Stage { stage, state: StageState::EndedShort, end: of, .. }
+            if stage == name && of.needs == Some(StopKind::NeedsAnswer))
+            && !flumes_own(end)
+    });
+    asked.filter(|end| end.answer.is_none())
 }
 
 /// Ends the stage at `index` short again with the question that its start

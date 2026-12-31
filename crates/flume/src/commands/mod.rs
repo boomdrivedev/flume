@@ -284,7 +284,11 @@ enum Command {
         /// status give it: taken only while the place waits on that
         /// stop-short and only once, with words and naming its stage, and
         /// otherwise refused, before any agent is ended, naming the answer
-        /// it took or the move the place waits on now.
+        /// it took or the move the place waits on now. Or the question that
+        /// the retry answers, by its key or its id in flume's store, a lost
+        /// stage's among them, which needs no words: taken only while that
+        /// question takes a retry, so a second retry that names it starts
+        /// nothing.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
         /// Ask back on the question that the stage's agent stopped short
@@ -636,8 +640,8 @@ enum Command {
         /// A location, or `<kind>--<name>` in the repository.
         place: String,
     },
-    /// The kinds a lock records, by which a kind from outside flume and
-    /// the repository runs.
+    /// A repository's kinds checked, and the kinds a lock records, by which
+    /// a kind from outside flume and the repository runs.
     Kinds {
         #[command(subcommand)]
         kinds: KindsCommand,
@@ -653,6 +657,21 @@ enum LaterStages {
 
 #[derive(Debug, Subcommand)]
 enum KindsCommand {
+    /// Read the kinds of the working copy the command runs in, or of
+    /// `--repository`'s, from its files as they stand, and say each fault
+    /// for which a launch would refuse to read them: a key or a tool that
+    /// flume does not know, with the closest one, among them.
+    ///
+    /// It reads `.config/flume.toml` with its `[agents]`, and each package
+    /// named. It needs no flume host, starts nothing and writes nothing, so
+    /// the repository's own checks can run it. What a launch resolves on its
+    /// host, such as a program or a base, it does not check. It exits 1
+    /// where anything is refused.
+    Check {
+        /// A package's folder, `<name>@<version>`, or a folder of packages.
+        #[arg(value_name = "FOLDER")]
+        packages: Vec<PathBuf>,
+    },
     /// Record each kind, named whole as `<source>/<name>@<version>`, at
     /// its content's hash: in `.config/flume.lock` of the working copy the
     /// command runs in, which its caller commits, or in the host's lock
@@ -1299,7 +1318,8 @@ impl Command {
     /// (each-command-of-flume-asks-flume-host). `flume status` asks flume
     /// host for the document it keeps, by an ask of its own; a hook's command
     /// leaves its message by itself; `flume host` is flume host; `flume
-    /// store` asks flume host for each store's sync by itself; and `flume mcp`,
+    /// store` asks flume host for each store's sync by itself; `flume kinds
+    /// check` reads a working copy's files alone; and `flume mcp`,
     /// `flume relay` and `flume open` serve the process they run in, its
     /// streams or the person's windows, each act of an MCP tool being a
     /// command that asks.
@@ -1326,7 +1346,9 @@ impl Command {
             | Command::Inbox { .. }
             | Command::Confirm { .. }
             | Command::Wake { .. }
-            | Command::Kinds { .. }
+            | Command::Kinds {
+                kinds: KindsCommand::Lock { .. },
+            }
             | Command::List { .. }
             | Command::Clone { .. }
             | Command::Prompt { .. }
@@ -1335,6 +1357,9 @@ impl Command {
             | Command::Merge { .. } => true,
             Command::Status { .. }
             | Command::Store
+            | Command::Kinds {
+                kinds: KindsCommand::Check { .. },
+            }
             | Command::Open { .. }
             | Command::Relay { .. }
             | Command::Mcp
@@ -1605,6 +1630,13 @@ fn run_in(
                 code,
             };
         }
+        Command::Kinds {
+            kinds: KindsCommand::Check { packages },
+        } => {
+            let checked = check_kinds(packages, cli.repository.as_deref(), caller);
+            let answer = checked.unwrap_or_else(Answer::refused);
+            return answered(&answer, cli.json);
+        }
         Command::Store => {
             let answered = crate::served::store().and_then(|document| {
                 if cli.json {
@@ -1668,6 +1700,24 @@ fn run_in(
         _ => {}
     }
     outcome(&cli, caller, build, calls)
+}
+
+/// The kinds that the working copy at `given`, or the one the command runs
+/// in, declares, with those of `packages`, each found from the caller's
+/// folder. It builds no core, so it asks no flume host
+/// (each-command-of-flume-asks-flume-host).
+fn check_kinds(
+    packages: &[PathBuf],
+    given: Option<&Path>,
+    caller: &Caller<'_>,
+) -> Result<Answer, String> {
+    let top = place::top_of(given, &caller.folder)?;
+    let packages = packages
+        .iter()
+        .map(|folder| caller.absolute(folder))
+        .collect::<Result<Vec<_>, _>>()?;
+    let kinds = crate::profiles::kinds_checked(Path::new(&top), &packages)?;
+    Ok(Answer::Checked { kinds })
 }
 
 /// What the command prints and its exit, the core built by `build`.
@@ -1983,9 +2033,16 @@ fn act(
                 (None, true) => Retry::Submission,
                 (None, false) => Retry::Current,
             };
-            let key = key_of(answers)?;
+            let question = answers.as_deref().filter(|named| names_a_question(named));
+            let key = match question {
+                Some(_) => None,
+                None => key_of(answers)?,
+            };
             let core = build()?;
-            let answering = answering(&core, env, key);
+            let answering = Answering {
+                question: question.map(str::to_string),
+                ..answering(&core, env, key)
+            };
             core.retry_answering(&place, target, words.clone(), *force, &answering)
         }
         Command::Tidy { place } => {
@@ -2124,6 +2181,9 @@ fn act(
         }
         Command::Open { session } => build()?.open_session(session.as_deref()),
         Command::Hook { .. }
+        | Command::Kinds {
+            kinds: KindsCommand::Check { .. },
+        }
         | Command::Amend(_)
         | Command::Ack { .. }
         | Command::Mcp
@@ -2222,6 +2282,7 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
         made: None,
         answers: None,
         asks_back: false,
+        question: None,
     }
 }
 
@@ -2237,6 +2298,12 @@ fn picked_of(json: &str) -> Result<flume_seams::Answers, String> {
 /// the forms a key takes before the core is asked anything.
 fn key_of(answers: &Option<String>) -> Result<Option<EndKey>, String> {
     answers.as_deref().map(str::parse::<EndKey>).transpose()
+}
+
+/// Whether `named`, which a retry's `--answers` gives, is a question's own
+/// name and no end's key: the key of a wait's question, or a question's id.
+fn names_a_question(named: &str) -> bool {
+    named.starts_with("wait/") || uuid::Uuid::parse_str(named).is_ok()
 }
 
 /// A forced act on the place `forced` names.

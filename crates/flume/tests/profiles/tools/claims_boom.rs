@@ -11,34 +11,22 @@
 //! accepted version and sends her notes by `boom send --person ada`,
 //! which signs nothing; each as its scenario asks, by boom's own commands.
 //!
-//! boom registers a security key alone, and signs a person's act with the
-//! `ssh-keygen` on its `PATH`, which reaches the key's authenticator. No
-//! authenticator is at hand in a test, so the test holds an ed25519 key in
-//! software as a security key's, `sk-ssh-ed25519@openssh.com` for the
-//! application `ssh:`, and a stand-in `ssh-keygen` first on the `PATH` of
-//! the harness's own calls hands each message to the test, which signs it
-//! as the authenticator would, its user-presence flag set. boom checks
-//! every signature as it checks a person's; the profile's own calls sign
+//! ada's acts are signed as `boom_store` says; the profile's own calls sign
 //! nothing and run the pinned boom as `PATH` finds it.
 
+use crate::boom_store::Store;
 use crate::common::*;
-use base64::Engine as _;
-use ed25519_dalek::{Signer as _, SigningKey};
-use flume::profiles::claims::boom::{Boom, CORRELATION_VARIABLE, KINDS};
+use flume::profiles::claims::boom::{Boom, KINDS};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::claim_store::{
     self, ClaimStoreHarness, IntentMade, Made, SendMade, Served,
 };
 use flume_seams::*;
 use serde_json::Value;
-use sha2::{Digest, Sha256, Sha512};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::fs;
-use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The scratch drive each store is made on.
 const DRIVE: &str = "scratch";
@@ -48,12 +36,6 @@ const REPOSITORY: &str = "claims-scratch";
 
 /// The scratch repository's remote, as git and Boom name it.
 const REMOTE: &str = "https://example.invalid/acme/claims-scratch.git";
-
-/// The application a security key is made for by `ssh-keygen`.
-const APPLICATION: &str = "ssh:";
-
-/// The type of the key boom registers.
-const SK_ED25519: &str = "sk-ssh-ed25519@openssh.com";
 
 /// The narrative proposed under an origin: its last three paragraphs
 /// hold "a drive", its paragraph 3 among them, however its heading counts.
@@ -69,108 +51,14 @@ fn now() -> Seconds {
         .as_secs()
 }
 
-/// `bytes` as an SSH string: its length, then itself.
-fn string(out: &mut Vec<u8>, bytes: &[u8]) {
-    out.extend(
-        u32::try_from(bytes.len())
-            .expect("a short string")
-            .to_be_bytes(),
-    );
-    out.extend(bytes);
-}
-
-/// The key held in software as a security key's, and the counter its
-/// signatures carry.
-struct SoftKey {
-    key: SigningKey,
-    counter: Cell<u32>,
-}
-
-impl SoftKey {
-    fn new() -> SoftKey {
-        SoftKey {
-            key: SigningKey::from_bytes(&[7; 32]),
-            counter: Cell::new(0),
-        }
-    }
-
-    /// The public key's blob, as an `sk-ssh-ed25519` key's.
-    fn public(&self) -> Vec<u8> {
-        let mut blob = vec![];
-        string(&mut blob, SK_ED25519.as_bytes());
-        string(&mut blob, self.key.verifying_key().as_bytes());
-        string(&mut blob, APPLICATION.as_bytes());
-        blob
-    }
-
-    /// The line of its `.pub` file.
-    fn public_line(&self) -> String {
-        format!(
-            "{SK_ED25519} {} ada@scratch\n",
-            base64::engine::general_purpose::STANDARD.encode(self.public())
-        )
-    }
-
-    /// The armored SSH signature of `message` in the namespace `boom`,
-    /// hashed with SHA-512, as `ssh-keygen -Y sign` gives it through a
-    /// security key that saw its person present (OpenSSH's PROTOCOL.sshsig
-    /// and PROTOCOL.u2f).
-    fn sign(&self, message: &[u8]) -> String {
-        let mut signed = b"SSHSIG".to_vec();
-        string(&mut signed, b"boom");
-        string(&mut signed, b"");
-        string(&mut signed, b"sha512");
-        string(&mut signed, &Sha512::digest(message));
-        let flags = 0x01u8;
-        let counter = self.counter.get() + 1;
-        self.counter.set(counter);
-        let mut touched = Sha256::digest(APPLICATION.as_bytes()).to_vec();
-        touched.push(flags);
-        touched.extend(counter.to_be_bytes());
-        touched.extend(Sha256::digest(&signed));
-        let signature = self.key.sign(&touched).to_bytes();
-        let mut blob = vec![];
-        string(&mut blob, SK_ED25519.as_bytes());
-        string(&mut blob, &signature);
-        blob.push(flags);
-        blob.extend(counter.to_be_bytes());
-        let mut sshsig = b"SSHSIG".to_vec();
-        sshsig.extend(1u32.to_be_bytes());
-        string(&mut sshsig, &self.public());
-        string(&mut sshsig, b"boom");
-        string(&mut sshsig, b"");
-        string(&mut sshsig, b"sha512");
-        string(&mut sshsig, &blob);
-        let encoded = base64::engine::general_purpose::STANDARD.encode(sshsig);
-        let lines: Vec<&str> = encoded
-            .as_bytes()
-            .chunks(70)
-            .map(|line| std::str::from_utf8(line).expect("base64"))
-            .collect();
-        format!(
-            "-----BEGIN SSH SIGNATURE-----\n{}\n-----END SSH SIGNATURE-----\n",
-            lines.join("\n")
-        )
-    }
-}
-
 /// A scratch store made by the pinned boom with ada its first owner, the
 /// scratch repository Boom registers, and the profile over them.
 struct Harness {
     repository: Repository,
     /// The folder the harness's other scratch lies in.
     folder: PathBuf,
-    /// The variables every call of boom's runs with: the scratch's home
-    /// and XDG folders.
-    env: Vec<(String, String)>,
-    /// The `PATH` of the harness's own calls, the stand-in `ssh-keygen`
-    /// first.
-    path: String,
-    /// The folder the stand-in hands messages to the test through.
-    asks: PathBuf,
-    /// ada's key, as `--key` names it.
-    key: PathBuf,
-    soft: SoftKey,
+    /// ada's store, whose calls run in the scratch's home and XDG folders.
+    store: Store,
     seam: Boom,
     /// Repositories a scenario made beside the scratch one, kept until
     /// the harness goes.
@@ -182,10 +70,8 @@ impl Harness {
         let repository = Repository::new("boom-claims");
         repository.git(&["remote", "add", "origin", REMOTE]);
         let folder = repository.scratch.path("boom");
-        let (home, asks, bin) = (folder.join("home"), folder.join("asks"), folder.join("bin"));
-        for dir in [&home, &asks, &bin] {
-            fs::create_dir_all(dir).expect("the harness's folders");
-        }
+        let home = folder.join("home");
+        fs::create_dir_all(&home).expect("the harness's home");
         let env: Vec<(String, String)> = [
             ("HOME", home.clone()),
             ("XDG_DATA_HOME", home.join("data")),
@@ -195,56 +81,18 @@ impl Harness {
         .into_iter()
         .map(|(name, dir)| (name.to_string(), dir.to_string_lossy().into_owned()))
         .collect();
-        let stand_in = bin.join("ssh-keygen");
-        fs::write(
-            &stand_in,
-            format!(
-                r#"#!/bin/sh
-d='{asks}'
-n=$$
-cat >"$d/ask.$n.part" && mv "$d/ask.$n.part" "$d/ask.$n"
-i=0
-until [ -f "$d/sig.$n" ]; do
-  i=$((i + 1))
-  [ "$i" -le 3000 ] || {{ echo "the test signed nothing" >&2; exit 1; }}
-  sleep 0.01
-done
-cat "$d/sig.$n"
-"#,
-                asks = asks.display()
-            ),
-        )
-        .expect("the stand-in ssh-keygen");
-        fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o755)).expect("it runs");
-        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        )))
-        .expect("a PATH")
-        .to_string_lossy()
-        .into_owned();
-        let soft = SoftKey::new();
-        let key = folder.join("ada");
-        fs::write(&key, "held by the test\n").expect("the key's private half");
-        fs::write(folder.join("ada.pub"), soft.public_line()).expect("the key's public half");
         let mut seam = Boom::new();
         for (name, value) in &env {
             seam = seam.with_env(name, Some(value));
         }
-        let harness = Harness {
+        let store = Store::made(&folder, &repository.dir, DRIVE, env, (REPOSITORY, REMOTE));
+        Harness {
             repository,
             folder,
-            env,
-            path,
-            asks,
-            key,
-            soft,
+            store,
             seam,
             others: RefCell::default(),
-        };
-        let key = harness.key.to_string_lossy().into_owned();
-        harness.boom(&["init", "--person", "ada", "--key", &key]);
-        harness.boom(&["repo", "add", REPOSITORY, "--remote", REMOTE, "--key", &key]);
-        harness
+        }
     }
 
     /// The pinned boom run with `args` on the scratch drive in the scratch
@@ -268,70 +116,9 @@ cat "$d/sig.$n"
         let origin = id
             .filter(|_| given.is_empty())
             .map(|id| ["--origin".to_string(), self.origin(id)]);
-        let mut command = Command::new("boom");
-        command
-            .args(["--drive", DRIVE, "--json"])
-            .args(args)
-            .current_dir(&self.repository.dir)
-            .env("PATH", &self.path)
-            .env_remove("BOOM_REPOSITORY")
-            .env_remove("BOOM_DRIVE")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        for (name, value) in &self.env {
-            command.env(name, value);
-        }
-        command.env_remove(CORRELATION_VARIABLE);
-        command.args(origin.iter().flatten()).envs(given);
-        let mut child = command.spawn().expect("the pinned boom runs");
-        let reader = |mut pipe: Box<dyn Read + Send>| {
-            std::thread::spawn(move || {
-                let mut text = String::new();
-                let _ = pipe.read_to_string(&mut text);
-                text
-            })
-        };
-        let stdout = reader(Box::new(child.stdout.take().expect("its output")));
-        let stderr = reader(Box::new(child.stderr.take().expect("its errors")));
-        let began = Instant::now();
-        let status = loop {
-            self.sign_asks();
-            if let Some(status) = child.try_wait().expect("boom's exit") {
-                break status;
-            }
-            assert!(
-                began.elapsed() < Duration::from_secs(60),
-                "boom {args:?} ran past a minute"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        let (stdout, stderr) = (
-            stdout.join().expect("its output"),
-            stderr.join().expect("its errors"),
-        );
-        assert!(status.success(), "boom {args:?} {status}: {stdout}{stderr}");
-        serde_json::from_str(stdout.trim())
-            .unwrap_or_else(|error| panic!("boom {args:?} answered no JSON: {error}: {stdout}"))
-    }
-
-    /// Signs each message the stand-in handed over, writing its signature
-    /// where the stand-in reads it.
-    fn sign_asks(&self) {
-        for entry in fs::read_dir(&self.asks).expect("the asks").flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(pid) = name
-                .strip_prefix("ask.")
-                .filter(|pid| !pid.ends_with(".part"))
-            else {
-                continue;
-            };
-            let message = fs::read(entry.path()).expect("the message");
-            let part = self.asks.join(format!("sig.{pid}.part"));
-            fs::write(&part, self.soft.sign(&message)).expect("the signature");
-            fs::rename(&part, self.asks.join(format!("sig.{pid}"))).expect("the signature handed");
-            fs::remove_file(entry.path()).expect("the ask answered");
-        }
+        let origin = origin.iter().flatten().map(String::as_str);
+        let args: Vec<&str> = args.iter().copied().chain(origin).collect();
+        self.store.boom_with(&given, &args)
     }
 
     /// The narrative `the-cache` proposed by an agent under `origin`:
@@ -403,7 +190,7 @@ cat "$d/sig.$n"
     }
 
     fn key_arg(&self) -> String {
-        self.key.to_string_lossy().into_owned()
+        self.store.key()
     }
 
     /// The entry an answer names it was written in.

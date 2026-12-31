@@ -136,6 +136,7 @@ impl OfPlace for Event {
     fn of_place(&self) -> Option<&str> {
         match self {
             Event::MoveAnswered(answered) => Some(&answered.place),
+            Event::QuestionWordsChanged(changed) => Some(&changed.place),
             event if event.version() == DECIDED => event.place(),
             _ => None,
         }

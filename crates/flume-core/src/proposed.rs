@@ -17,9 +17,11 @@
 //! the id. Its correlation id is then the elaboration that it runs, else its
 //! own id.
 
+use crate::context::ReadingContext;
 use crate::subject::refused_elaboration;
 use crate::Engine;
 use flume_seams::*;
+use std::collections::BTreeMap;
 
 /// What names the versions of one place: its origin, and the correlation id
 /// where its store takes one.
@@ -124,7 +126,61 @@ pub(crate) fn proposed_by(
     })
 }
 
+/// What a start is given of the claim store.
+#[derive(Clone, Debug)]
+pub(crate) struct StartClaims {
+    /// The variables that carry the place's correlation id to its agent.
+    pub variables: BTreeMap<String, String>,
+    /// What names the claims of a stage whose agent is told so, or why
+    /// nothing does.
+    pub by: Result<ProposedBy, String>,
+    /// The store's last entry, for a stage that proposes.
+    pub entry: Option<BoomEntry>,
+}
+
 impl Engine {
+    /// Whether a start of a place that `held` holds is given anything of the
+    /// claim store.
+    pub(crate) fn asks_for_claims(&self, held: &HeldState) -> bool {
+        held.place.claims_origin.is_some() && held.place.binding.claims.is_some()
+    }
+
+    /// Begins the read of what the claim store gives the start of the stage at
+    /// `index` of `held`, by which status says what the start waits on; none
+    /// where a read for it runs.
+    pub(crate) fn begins_claims(
+        &self,
+        held: &HeldState,
+        index: usize,
+    ) -> Option<ReadingContext<'_>> {
+        let of = (held.place.id.clone(), index);
+        let store = held.place.binding.claims.clone().unwrap_or_default();
+        self.unread_contexts.begin(&of, store, self.host.now())
+    }
+
+    /// What a start of the stage at `index` of `held` is given of the claim
+    /// store. A store can stay silent for as long as it likes, so it is asked
+    /// under no lock that another place waits for: neither the host's room's
+    /// nor a status's (a-call-that-can-wait-never-holds-a-queue).
+    pub(crate) fn start_claims(&self, held: &HeldState, index: usize) -> StartClaims {
+        let bound = self.bound(&held.place).ok();
+        let claims = bound.and_then(|bound| bound.claims);
+        let variables = match (claims, correlation_of(held)) {
+            (Some(claims), Some(id)) => claims.variables(&id),
+            _ => BTreeMap::new(),
+        };
+        let stage = held.declared(index);
+        let by = match stage.proposes() || stage.talk() {
+            true => self.proposed_by(held),
+            false => Err("no agent of the stage is told what names its claims".into()),
+        };
+        StartClaims {
+            variables,
+            by,
+            entry: self.boom_entry(held, index),
+        }
+    }
+
     /// What the words of a round of the place `held` name it by.
     pub(crate) fn round_named(&self, held: &HeldState) -> String {
         let by = self.proposed_by(held);

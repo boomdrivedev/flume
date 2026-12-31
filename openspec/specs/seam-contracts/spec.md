@@ -1903,6 +1903,39 @@ The host seam SHALL give the time of the host's last boot by the host's clock, n
 - **WHEN** the unit test `an_observation_round_trips` writes and reads an observation exited with the why `rebooted`
 - **THEN** it reads the same, written as `"rebooted"`
 
+### Requirement: The host gives when its user signed in
+
+The host seam SHALL give the time its user last signed in, by the host's clock, none by default. The real host SHALL read it anew at each ask: on macOS from the console's entry of that user in the system's record of sign-ins, on Linux as the start of the user's manager under systemd. Where the system gives no such time it SHALL give none.
+
+#### Scenario: The real host's sign-in
+
+- **WHEN** the unit test `the_real_host_signs_in_after_its_boot` asks the real host when its user signed in
+- **THEN** it answers a time from its boot on and not past now, and none only while that user is not signed in
+
+### Requirement: The host gives whether the system recorded a stop
+
+The host seam SHALL say whether the system recorded its shutdown, or a sign-out of the process's user, between two times, false by default. The real host SHALL read both on macOS from the system's history of sign-ins, where a sign-out is the end of the session of that user's sign-in at the console, and shutdowns alone on Linux from `/var/log/wtmp`. Where the system keeps no such record it SHALL say no.
+
+#### Scenario: Sign-outs and shutdowns of a history
+
+- **WHEN** the unit test `the_stops_of_a_history` reads a history with this user's sign-out, another user's, a terminal's end and a shutdown
+- **THEN** it gives the first and the last alone
+
+#### Scenario: The real history of a Mac
+
+- **WHEN** the unit test `the_real_history_holds_the_boot_and_the_sign_in` reads the history of the computer that it runs on
+- **THEN** it holds a boot, and the sign-in at the console that the host gives
+
+#### Scenario: Shutdowns of a Linux record
+
+- **WHEN** the unit test `the_shutdowns_of_a_wtmp` reads records of either layout, a boot and another change of run level among them
+- **THEN** it gives the time of the shutdown alone
+
+#### Scenario: What cut a stage off round trips
+
+- **WHEN** the unit test `what_cut_a_stage_off_is_read_from_its_words` writes each cause and reads it back from the words that a stage's end closes with
+- **THEN** each is written in snake case and reads the same, and other words read as no cause
+
 ### Requirement: The terminal seam says whether it holds its agents
 
 The terminal seam SHALL say whether it holds what it opened, true by default, asking the terminal nothing: the printed command SHALL say it does not, its agents running where a person ran them. The core SHALL read nothing standing under an exited start's identity in a terminal that holds no agent, whatever state it answers, and SHALL read any state but stopped as something standing in one that does (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).

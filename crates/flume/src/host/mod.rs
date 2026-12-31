@@ -330,6 +330,18 @@ impl Host for RealHost {
         *BOOTED.get_or_init(self::process::booted)
     }
 
+    /// Read anew at each ask, since a flume host that a terminal's session
+    /// runs can outlive its user's sign-out.
+    fn signed_in_at(&self) -> Option<Seconds> {
+        self::process::signed_in()
+    }
+
+    fn stopped_between(&self, from: Seconds, to: Seconds) -> bool {
+        self::process::stops()
+            .iter()
+            .any(|at| (from..=to).contains(at))
+    }
+
     /// Read by the system's own call, which opens no file, so a host that
     /// may open no more still gives one.
     fn secret(&self) -> Secret {
@@ -475,6 +487,11 @@ impl Host for RealHost {
 
     fn login(&self, name: &str) -> Option<String> {
         self.login_environment().get(name).cloned()
+    }
+
+    fn program(&self, name: &str) -> Option<String> {
+        let path = self.login("PATH").unwrap_or_default();
+        process::found_on(path.as_ref(), Path::new(name)).map(|file| file.display().to_string())
     }
 
     /// The host's reading in the file at `path` as it stands now, read
@@ -640,6 +657,34 @@ mod tests {
         assert!(booted < started, "booted at {booted}, started at {started}");
         assert!(booted < host.now(), "booted at {booted}");
         assert_eq!(host.booted_at(), Some(booted), "kept");
+    }
+
+    /// The seam-contracts spec's scenario "The real host's sign-in": where its
+    /// user is signed in, a time after its boot and not past now. The console
+    /// of a Mac is its signed-in user's, and systemd keeps a folder of each
+    /// user whose manager runs.
+    #[test]
+    fn the_real_host_signs_in_after_its_boot() {
+        use std::os::unix::fs::MetadataExt;
+        let state = std::env::temp_dir().join("flume-sign-in-test");
+        let host = super::RealHost::new(&state, super::HostConfig::default(), None);
+        let booted = host.booted_at().expect("the host's boot reads");
+        // SAFETY: getuid reads the process's own user and changes nothing.
+        let user = unsafe { libc::getuid() };
+        let stands = if cfg!(target_os = "macos") {
+            "/dev/console".to_string()
+        } else {
+            format!("/run/user/{user}/systemd/private")
+        };
+        let signed_in = std::fs::metadata(stands).is_ok_and(|of| of.uid() == user);
+        assert!(
+            host.signed_in_at().is_some() || !signed_in,
+            "the user is signed in, and the host gives no time"
+        );
+        if let Some(signed_in) = host.signed_in_at() {
+            assert!(signed_in >= booted, "in at {signed_in}, booted at {booted}");
+            assert!(signed_in <= host.now(), "in at {signed_in}");
+        }
     }
 
     /// The agent-processes spec's scenario "The runtime folder kept".

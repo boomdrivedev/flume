@@ -228,6 +228,9 @@ let
 
   astGrepVersion = "0.45.1";
 
+  # headwater asks GitHub through it.
+  ghVersion = "2.100.0";
+
   flakeInputs = import ./nix/inputs.nix { };
 
   sitePackages = import ./site/packages.nix { inherit pkgs lib; };
@@ -365,6 +368,29 @@ let
     '';
   };
 
+  # root:pins runs it. To bump: the version, and the three checksums from the
+  # release's assets. headwater publishes no x86_64-darwin build.
+  headwaterVersion = "0.11.0";
+  headwaterHashes = {
+    aarch64-darwin = "84e7261fa4f436988530cd29ff565b703efb2f394776a6910438fece4cf00691";
+    aarch64-linux = "2457bfc6d7410a4a4873b2706be9294bbd8706afc0a9fea55db23c4ab0ed68f0";
+    x86_64-linux = "4b003c51f5e0bda017c96a4fe7ca0ce30bae98583341ace8b14fd9b26ef5b5f5";
+  };
+  headwaterSystem = pkgs.stdenv.hostPlatform.system;
+  headwater = pkgs.stdenv.mkDerivation {
+    pname = "headwater";
+    version = headwaterVersion;
+    src = pkgs.fetchurl {
+      url = "https://github.com/boomdrivedev/headwater/releases/download/v${headwaterVersion}/headwater-${headwaterSystem}.tar.gz";
+      sha256 =
+        headwaterHashes.${headwaterSystem}
+          or (throw "headwater ${headwaterVersion}: no release build for ${headwaterSystem}");
+    };
+    sourceRoot = ".";
+    dontStrip = true;
+    installPhase = "install -Dm755 -t $out/bin headwater";
+  };
+
 in
 {
   imports = [ "${inputs.boomdrive}/nix/devenv/structure.nix" ];
@@ -413,6 +439,12 @@ in
         "devenv.lock's nixpkgs gives ast-grep ${pkgs.ast-grep.version}, devenv.nix pins ${astGrepVersion}";
       pkgs.ast-grep
     )
+    (
+      assert lib.assertMsg (
+        pkgs.gh.version == ghVersion
+      ) "devenv.lock's nixpkgs gives gh ${pkgs.gh.version}, devenv.nix pins ${ghVersion}";
+      pkgs.gh
+    )
     proto
     vale
     allium
@@ -424,6 +456,7 @@ in
     herdr
     sluice
     boom
+    headwater
     pkgs.bun
     pkgs.playwright-test
   ]

@@ -287,6 +287,14 @@ pub fn wait_key(on: &WaitingOn) -> Option<String> {
     ))
 }
 
+/// Whether `key` is that of a wait on the stage `stage` for `why`, whenever
+/// it began.
+pub(crate) fn asks_of(key: &str, why: Waits, stage: &str) -> bool {
+    let of = format!("wait/{}/{stage}/", why_word(why));
+    key.strip_prefix(&of)
+        .is_some_and(|since| !since.contains('/'))
+}
+
 /// The words of the question of the wait `on`. They are the word that the
 /// place's line gives the reason, then `: ` and the wait's own words, if
 /// any. They are whole: the event that holds them is given them cleaned and

@@ -32,7 +32,8 @@ pub const NOTICE_BRIEF: usize = 60;
 /// The end's delivery's message, one line every recipient shares: the
 /// place, its brief's first line cut at [`NOTICE_BRIEF`] characters, what
 /// ended, until when a stop-short's agent is kept open for its answer,
-/// the end's key, for a stage flume ended short for its quiet agent the
+/// the end's key, for a question of its agent's the two ways on
+/// ([`ways_on`]), for a stage flume ended short for its quiet agent the
 /// one command that clears it ([`clear_command`]), for an agent that
 /// outlives its start the one that ends it by force, where flume would take
 /// it ([`unanswered_start`]), and the command that
@@ -69,6 +70,14 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         }
         EndOf::Stage { stage, end, .. } if end.is_flumes_own() => {
             format!("; clear: {}", clear_command(held, stage))
+        }
+        EndOf::Stage {
+            stage,
+            state: StageState::EndedShort,
+            end,
+            ..
+        } if end.needs == Some(StopKind::NeedsAnswer) => {
+            format!("; {}", ways_on(held, stage))
         }
         _ => String::new(),
     };
@@ -167,6 +176,33 @@ pub fn clear_command(held: &HeldState, stage: &str) -> String {
     } else {
         format!("flume retry {short}")
     }
+}
+
+/// The ways on from the question that the agent of `stage` stopped short
+/// with: a retry with words, which answers it, and, where a finish may end
+/// the stage, the finish that takes what stands as it is
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+fn ways_on(held: &HeldState, stage: &str) -> String {
+    let answer = format!(
+        "to answer: {} --words \"<answer>\"",
+        clear_command(held, stage)
+    );
+    match finishes(held, stage) {
+        true => format!(
+            "{answer}; where what stands is right as it is: flume finish {}",
+            held.place.short()
+        ),
+        false => answer,
+    }
+}
+
+/// Whether a finish may end `stage` once it waits on its question: a stage
+/// that delivers claims ends by the person's round, and an open
+/// elaboration's place by its close.
+pub(crate) fn finishes(held: &HeldState, stage: &str) -> bool {
+    let index = held.stages.iter().position(|held| held.name == stage);
+    index.is_some_and(|index| !held.declared(index).proposes())
+        && crate::elaborations::finish_closes_nothing(held).is_none()
 }
 
 /// The words a stage flume ended short for its quiet agent ends with, the
@@ -670,12 +706,40 @@ mod tests {
         // neither a key nor a command.
         let kept = delivery(
             "fix--one/0a1b2c3d/stage/code/1/ended-short",
-            "flume: fix--one code needs an answer, its agent kept open for the answer until 90 [stage/code/1/ended-short]; read: flume inbox",
+            "flume: fix--one code needs an answer, its agent kept open for the answer until 90 [stage/code/1/ended-short]; to answer: flume retry fix--one --words \"<answer>\"; where what stands is right as it is: flume finish fix--one; read: flume inbox",
         );
         assert_eq!(
             notice_of("ops", &[&kept]),
             "flume: 1 waits for ops. fix--one code needs an answer, its agent kept open for the answer until 90. Read it: flume inbox --recipient ops"
         );
+    }
+
+    /// end-delivery's "A stage that no finish ends".
+    #[test]
+    fn a_question_names_both_ways_on() {
+        let mut held = crate::telemetry::tests::held();
+        let of = EndOf::Stage {
+            stage: "code".into(),
+            start: 1,
+            state: StageState::EndedShort,
+            quiet_from: None,
+            answered: 0,
+            end: Box::new(StageEnd {
+                needs: Some(StopKind::NeedsAnswer),
+                ..StageEnd::default()
+            }),
+        };
+        let answer = "to answer: flume retry fix--one --words \"<answer>\"";
+        let finish = "where what stands is right as it is: flume finish fix--one";
+        let told = notice(&held, &of);
+        assert!(
+            told.contains(&format!("; {answer}; {finish}; read: ")),
+            "{told}"
+        );
+        held.place.kind.stages[0].deliverables = vec![Deliverable::Claims];
+        let told = notice(&held, &of);
+        assert!(told.contains(&format!("; {answer}; read: ")), "{told}");
+        assert!(!told.contains("flume finish"), "{told}");
     }
 
     #[test]
@@ -749,6 +813,7 @@ mod tests {
                 words: None,
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: false,
         }

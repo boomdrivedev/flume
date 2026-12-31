@@ -845,6 +845,34 @@ core.13).
 - **WHEN** the resident is stopped
 - **THEN** it ends within a second, its subscription and every watch it armed with it
 
+### Requirement: flume host writes when its own watch ended
+
+At a stop by its service manager or a person, flume host SHALL write by `WatchFinished` when its own watch over the host ended, before it ends its tasks, and SHALL wait a second at most for it. No look SHALL begin a watch after it. Its next start SHALL read there when the last run ended. A run that was killed writes no end.
+
+#### Scenario: The end of the watch at a stop
+
+- **WHEN** the unit test `a_stop_writes_the_end_of_flume_hosts_own_watch` has flume host stop seven seconds after a look, and one more look comes
+- **THEN** the host's watch has ended at the time of the stop, that look writes none, the next run reads the same end, and that run's first look begins a watch of its own; where a caller's settle stands as the newest watch at the stop, the end is flume host's own too
+
+#### Scenario: One event for one run
+
+- **WHEN** the unit test `a_watch_that_its_process_ends_reads_back_ended` has one process look twice and end its watch in the middle of the second
+- **THEN** the store of the host holds one `WatchStarted` and one `WatchFinished` of it, and a process that starts later reads both times
+
+#### Scenario: A real flume host that is stopped
+
+- **WHEN** the end-to-end test `a_stopped_flume_host_leaves_the_end_of_its_watch` stops the program `flume host` by a SIGTERM and starts it again, and then kills it and starts it again
+- **THEN** the store of the host holds the end of the first run's watch, at a time within that stop, and no end of the killed run's
+
+### Requirement: A caller's watch has no end in the store
+
+`WatchStarted` SHALL name the process of a caller's watch, where its start is known as a time, and SHALL name none for flume host's own. flume SHALL write a `WatchFinished` for flume host's own watch alone. It SHALL keep when a caller's settle ended in flume host's memory. A caller's watch that stands as flume host stops gets no end: a watch of flume host's own begins and ends then in its place.
+
+#### Scenario: The watch of a caller
+
+- **WHEN** the unit test `a_callers_watch_names_its_process_and_has_no_end` has one process run a caller's settle to its end, look, and stop while one more settle of a caller's stands
+- **THEN** each start of a caller's names the process, the look's names none, the end of the first settle writes nothing, and the stop writes a start and an end of flume host's own
+
 ### Requirement: A look is the net under the events
 
 Each look after the first SHALL find from memory alone each place on which
@@ -1858,6 +1886,38 @@ Each answer SHALL hold every change that `flume host` made or was told of before
 
 - **WHEN** the unit test `asks_at_once_share_one_read_and_a_change_reads_it_again` makes three asks at once after changes of two places, and a fourth after no change
 - **THEN** the two places are read once each for the three asks, and nothing is read for the fourth
+
+### Requirement: No read of the status stands on one place
+
+A read of the status that waits for another tool about one place for 5 seconds SHALL be given up and made again without that place, and without each other whose claims it would ask for. Such a place SHALL be given as read last until the read given up ends. What that read gave SHALL then be taken where no change named the place since, and the place read again otherwise (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: Ten statuses over a silent claim store
+
+- **WHEN** the unit test `a_status_answers_while_the_claim_store_stays_silent` changes the priority of a place that delivers claims and of a fix, has the fake claim store hold every ask, and asks status ten times, with the keeper's bounds a fraction of a second
+- **THEN** each answer comes in time with both priorities, the place that delivers claims says that a tool has not answered and the fix does not, one read alone waits for the store, a later change of the fix shows, and once the store answers the first place is given as read anew
+
+### Requirement: An ask's read of the status ends within 20 seconds
+
+An ask SHALL wait for one read of the status 20 seconds at most, whatever holds it. It SHALL then be answered from the parts as they stand, each place saying since when, or be refused where none was read yet. While that read runs on, no ask SHALL begin another (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: A silent merge queue holds the whole read
+
+- **WHEN** the unit test `a_status_answers_while_the_merge_queue_stays_silent` has the fake merge queue hold each read of a repository before anything was read, asks status, lets it answer, changes a place, holds it again and asks ten times
+- **THEN** the first ask is refused in time, each of the ten gives the place as read last, one read alone waits, and once the merge queue answers the status holds the change
+
+### Requirement: No wait on another tool about one place holds another place
+
+`flume host` SHALL ask the claim store for what a start is given before it takes the lock of the host's room. A stage that waits for room SHALL keep its turn for 2 seconds of that ask, or of its context's, and the others SHALL start meanwhile where it takes longer. `flume host` SHALL ask the merge queue again for the worktrees that it refused beside its looks, one such run at a time (`a-call-that-can-wait-never-holds-a-queue`).
+
+#### Scenario: A silent claim store holds no other place
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_and_no_other_place` holds the settle of a place that delivers claims at the fake claim store, and settles a place of a repository that binds none, whose stage delivered
+- **THEN** the other place's next stage begins while the first settle is held
+
+#### Scenario: A silent claim store holds no other start
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_to_a_talk_and_no_other_start` holds the resume of a talk at the fake claim store, and launches a place of a repository that binds none
+- **THEN** that place's first stage begins while the resume is held
 
 ### Requirement: One settle of one place costs the same whatever other places there are
 

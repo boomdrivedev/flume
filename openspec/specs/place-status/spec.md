@@ -1017,6 +1017,15 @@ Where the merge queue does not answer within a status answer's bound, status SHA
 - **WHEN** the unit test `a_part_last_read_is_printed_with_its_age` prints a place whose `last_read` is 60 seconds old
 - **THEN** the lines say that the merge queue's part is as last read 60 seconds ago, with the words saying why
 
+### Requirement: Status says since when a place's facts were not read anew
+
+Where another tool has not answered about a place, status SHALL give what flume holds of the place as it stands, and its head, its change and whether its stage delivered as flume host read them last. `cannot_read` SHALL say so with the time of that read, or that they are not known yet, and the place's line SHALL end `as read at` that time or `not read yet` (`a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`).
+
+#### Scenario: A silent claim store
+
+- **WHEN** the unit test `a_status_answers_while_the_claim_store_stays_silent` asks the status of a place whose claim store answers nothing, after a change of the place's priority
+- **THEN** the place has the new priority, and its `cannot_read` says that a tool has not answered
+
 ### Requirement: Status says when a finished place was read
 
 Status SHALL give a place whose work is over, with no agent, question or submission of it open, `read_at`: when its git was read, in seconds since 1970. A person SHALL read it as `as read at` with the time of day in the computer's zone, and the day where that is not today. Every other place SHALL have no `read_at` (`flume-host-answers-status-from-the-status-it-keeps`).
@@ -1241,6 +1250,25 @@ For each entry of its stage's context, status SHALL give among a start's setting
 
 - **WHEN** the unit test `a_starts_context_line` forms an agent's settings with such an entry
 - **THEN** a line gives `context.2 = ` with those words and `(from repository)`
+
+### Requirement: Status gives where each source of context comes from
+
+For each source that a place's stages ask, status SHALL give its name, the file that sets it, the layer that does, and the command with the file that its program's name finds in the login environment, or that it finds none, or the text file it reads. For a repository that its ask names it SHALL give the same for every source of the repository and its host, and the host's file that a source stands over, or why they could not be read. It SHALL run no source's command.
+
+#### Scenario: Where each source comes from
+
+- **WHEN** the engine scenario "stage context: status gives each source's file and program" gives a source of the repository's over the host's of its name, and another of the host's whose program no name finds
+- **THEN** the place gives the one that its stage asks, with both files and the program's full path, the repository gives both, the second with no program, and once the repository's sources cannot be read it says why
+
+#### Scenario: The person's form of the sources
+
+- **WHEN** the unit test `a_repositorys_binding_its_merge_queue_and_its_kinds` forms a repository with three sources
+- **THEN** a line for each gives what runs or which file it reads, that a program was not found, and the file that sets it
+
+#### Scenario: The host's two files
+
+- **WHEN** the unit test `a_hosts_source_names_the_file_that_sets_it` reads a managed file, and then a local file over it that sets one source again and adds another
+- **THEN** each source names the file that sets it
 
 ### Requirement: Status names each entry of a context that nobody gives
 

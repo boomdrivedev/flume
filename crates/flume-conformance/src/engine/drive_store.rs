@@ -1202,6 +1202,7 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
             made: None,
             answers: None,
             asks_back: false,
+            question: None,
         },
     );
     match answered.refusal() {

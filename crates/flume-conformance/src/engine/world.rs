@@ -1087,6 +1087,7 @@ impl World {
             bound: 7 * 24 * 60 * 60,
             by: None,
             ended: None,
+            own: true,
         };
         let at = self
             .store

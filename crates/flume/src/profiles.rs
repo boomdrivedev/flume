@@ -1190,6 +1190,22 @@ pub use drive::livestore::MergeRequestsWait;
 /// LiveStore (code-outside-a-profile-names-no-tool).
 pub use drive::livestore::OffersWait;
 
+/// Why no agents table can name the tool `name`, where the list of the agent
+/// program's profile has no such word. Claude Code's profile alone gives its
+/// program a list, so its list is the one that every table is held to, also
+/// where the table names another program
+/// (code-outside-a-profile-names-no-tool).
+pub fn tool_listed(name: &str) -> Result<(), String> {
+    agent::claude::listed::tool_listed(name)
+}
+
+/// What the working copy at `top` and each folder of `packages` declare, by
+/// the identity of each kind, read as a launch reads them; or every fault
+/// ([`kinds::weir::check`]).
+pub fn kinds_checked(top: &Path, packages: &[PathBuf]) -> Result<Vec<String>, String> {
+    kinds::weir::check(top, packages)
+}
+
 /// Whether the hook for `event` reads its input on standard input. Every
 /// hook of the agent program reads its input, and so does the report of
 /// the usage windows. The status line reads none.

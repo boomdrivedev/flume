@@ -10,7 +10,7 @@ use super::agent_settings::{drive_variables, opened};
 use super::standing_roles::{an_end_for_ops, declares, ops_id, ops_run};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, Retry, RoomWanted};
+use flume_core::{Act, Answer, ContextSourceStatus, Retry, RoomWanted, StageWait, WaitsOn};
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 use serde_json::json;
@@ -62,6 +62,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "stage context: a source that fails and comes back",
             cites: &["28"],
             run: a_source_that_fails_and_comes_back,
+        },
+        Scenario {
+            name: "stage context: a source that cannot be read waits on the caller, told once",
+            cites: &["28", "56"],
+            run: an_unread_source_waits_on_the_caller,
+        },
+        Scenario {
+            name: "stage context: a source that is asked again and stays silent leaves the place waiting on its caller, and status says both",
+            cites: &["8", "130"],
+            run: an_unread_source_asked_again,
+        },
+        Scenario {
+            name: "stage context: what could mend a source asks it at once",
+            cites: &["28"],
+            run: what_could_mend_a_source,
+        },
+        Scenario {
+            name: "stage context: each waiting stage asks its source for itself",
+            cites: &["28"],
+            run: each_waiting_stage_asks_for_itself,
+        },
+        Scenario {
+            name: "stage context: status gives each source's file and program",
+            cites: &["28", "56"],
+            run: each_sources_file_and_program,
         },
         Scenario {
             name: "stage context: sources that cannot be read hold a stage that lists one",
@@ -288,7 +313,16 @@ fn unasked(source: &str, why: &str) -> RoomWanted {
     RoomWanted::Context {
         source: source.into(),
         why: why.into(),
+        set_in: (source == "boom").then(|| ".config/flume.toml".into()),
     }
+}
+
+/// What the caller of a place whose stage's source `boom` failed with `why`
+/// reads.
+fn told_unread(why: &str) -> String {
+    format!(
+        "the source boom of its context, set in .config/flume.toml, could not be read: {why}. flume asks it again by itself, and a retry asks it at once"
+    )
 }
 
 /// What status gives of each entry of the context that the place `id`'s
@@ -605,6 +639,7 @@ fn the_launch_over_the_repository_over_the_host(_: &()) -> Outcome {
             text: text.into(),
         },
         plugin: None,
+        set_in: Some("/host/config.toml".into()),
     };
     world
         .host
@@ -704,6 +739,189 @@ fn a_source_that_fails_and_comes_back(_: &()) -> Outcome {
     Ok(())
 }
 
+/// stage-context's "An unread source that stays silent".
+fn an_unread_source_asked_again(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    world.place.fail_answer(COMMAND, NO_STORE);
+    let id = begins(&world, "plan", "one")?;
+    world.host.advance(60);
+    let gate = world.place.hold_answers();
+    let (status, whole) = std::thread::scope(|scope| {
+        let settles = scope.spawn(|| world.engine().settle(None));
+        while gate.waiting() == 0 && !settles.is_finished() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let read = (world.status(&id), waits_on(&world, "plan", "one"));
+        gate.open();
+        read
+    });
+    let mut status = status?;
+    let on = status.waiting_on.map(|on| (on.why, on.words));
+    ensure_eq!(
+        on,
+        Some((Waits::Context, Some(told_unread(NO_STORE)))),
+        "what the place waits on while its source is asked again"
+    );
+    let waits = status.stages.remove(0).waits;
+    let both = |words: &str| {
+        words.contains(NO_STORE.trim_end_matches('.')) && words.ends_with("has not answered yet")
+    };
+    ensure!(
+        matches!(&waits, Some(StageWait::Context { words, .. }) if both(words)),
+        "what the stage waits on: {waits:?}"
+    );
+    let whole = whole?;
+    ensure!(both(&whole.words()), "the queue's reason: {whole:?}");
+    Ok(())
+}
+
+/// stage-context's "Whom the stage waits on".
+fn an_unread_source_waits_on_the_caller(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.host.set_recipient(Some("ops"));
+    world.place.fail_answer(COMMAND, NO_STORE);
+    let id = begins(&world, "plan", "one")?;
+    let since = world.host.now();
+    let status = world.status(&id)?;
+    ensure_eq!(status.waits_on, Some(WaitsOn::Caller), "whom it waits on");
+    let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
+    ensure_eq!(
+        (waiting.act, waiting.stage.as_deref(), waiting.why),
+        (Act::Retry, Some("code"), Waits::Context),
+        "the move"
+    );
+    ensure_eq!(waiting.words, Some(told_unread(NO_STORE)), "its words");
+    ensure_eq!(
+        status.stages[0].waits,
+        Some(StageWait::Context {
+            words: told_unread(NO_STORE),
+            since: Some(since),
+        }),
+        "what the stage waits on"
+    );
+    let listed = world.engine().capacity().streams;
+    ensure!(
+        listed.iter().all(|stream| stream.waiting.is_empty()),
+        "the capacity lists it as short of room"
+    );
+    ensure!(
+        !status.line.full.contains("room"),
+        "its line says it waits for room: {}",
+        status.line.full
+    );
+    // It stands past a restart, whose memory holds nothing of the ask.
+    world.reads("ops");
+    world.restart();
+    world.host.set_recipient(Some("ops"));
+    ensure_eq!(
+        world.status(&id)?.waiting_on.map(|on| (on.why, on.words)),
+        Some((Waits::Context, Some(told_unread(NO_STORE)))),
+        "the move after a restart"
+    );
+    let again = world.status(&id)?.stages[0].waits.clone();
+    ensure!(
+        matches!(again, Some(StageWait::Context { .. })),
+        "what the stage waits on after a restart: {again:?}"
+    );
+    let stalls = || {
+        let notices = world.terminal.notices("ops").into_iter();
+        notices.filter(|text| text.contains(" stalled: ")).count()
+    };
+    for _ in 0..12 {
+        world.host.advance(60);
+        world.engine().settle(None);
+    }
+    ensure!(commands(&world) > 2, "the source was not asked again");
+    ensure!(world.status(&id)?.stalled, "it did not stall");
+    ensure_eq!(stalls(), 1, "the notices");
+    world.place.set_answer(COMMAND, RULES);
+    world.host.advance(60);
+    world.engine().settle(None);
+    prompt_of(&world, &id, &code("plan", "one", 1))?;
+    ensure_eq!(
+        world.status(&id)?.waiting_on,
+        None,
+        "once the source answers"
+    );
+    Ok(())
+}
+
+/// stage-context's "What could mend a source".
+fn what_could_mend_a_source(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    world.place.fail_answer(COMMAND, NO_STORE);
+    let id = begins(&world, "plan", "one")?;
+    let settled = |times: usize| {
+        (0..times).for_each(|_| {
+            world.host.advance(1);
+            world.engine().settle(None);
+        });
+        commands(&world)
+    };
+    ensure_eq!(settled(5), 1, "the commands of five settles");
+    // The settings: another command gives the source.
+    world
+        .kinds
+        .set_command_source(REPOSITORY, "boom", &["rules", "again", COMMAND]);
+    ensure_eq!(settled(5), 2, "the commands once the settings changed");
+    launched_or_acted(&world.engine().message(&id, "the store is there now"))?;
+    ensure_eq!(settled(5), 3, "the commands after a message");
+    let answer = world.engine().retry(&id, Retry::Current, None, false);
+    launched_or_acted(&answer)?;
+    ensure_eq!(settled(5), 4, "the commands after a retry");
+    world.place.set_answer(COMMAND, RULES);
+    let words = Some("mind the tabs".to_string());
+    launched_or_acted(&world.engine().retry(&id, Retry::Current, words, false))?;
+    let prompt = prompt_of(&world, &id, &code("plan", "one", 1))?;
+    ensure!(prompt.contains("mind the tabs"), "the words: {prompt}");
+    Ok(())
+}
+
+/// stage-context's "Three stages wait on one source".
+fn each_waiting_stage_asks_for_itself(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    world.place.fail_answer(COMMAND, NO_STORE);
+    let names = ["one", "two", "three"];
+    for name in names {
+        let asked = Launch {
+            rules: vec![format!("{name}-rule@1")],
+            ..launch("plan", name, Some(BRIEF))
+        };
+        launched(&world.engine().launch(&asked))?;
+    }
+    ensure_eq!(commands(&world), 3, "the commands at first");
+    world.host.advance(30);
+    world.engine().settle(None);
+    ensure_eq!(commands(&world), 3, "the commands 30 seconds after");
+    world.host.advance(30);
+    world.engine().settle(None);
+    let ran = world.place.log.of("answer");
+    ensure_eq!(ran.len(), 6, "the commands a minute after");
+    let inputs = world.place.answer_inputs();
+    for name in names {
+        let folder = format!("answer {} rules print", World::id("plan", name));
+        let rule = format!("{name}-rule@1");
+        ensure_eq!(
+            (
+                ran.iter().filter(|line| **line == folder).count(),
+                inputs.iter().filter(|input| input.contains(&rule)).count(),
+            ),
+            (2, 2),
+            format!("the commands in the folder of {name}, and those with its rules")
+        );
+    }
+    Ok(())
+}
+
+/// The act was not refused.
+fn launched_or_acted(answer: &Answer) -> Outcome {
+    match answer.refusal() {
+        Some(reason) => Err(format!("refused: {reason}")),
+        None => Ok(()),
+    }
+}
+
 fn sources_that_cannot_be_read(_: &()) -> Outcome {
     let world = plan_and_fix();
     begins(&world, "plan", "one")?;
@@ -782,7 +1000,7 @@ fn a_slow_command(_: &()) -> Outcome {
     let gate = world.place.hold_answers();
     let agents = || world.terminal.log.count("open");
     let pause = || std::thread::sleep(std::time::Duration::from_millis(5));
-    let (fix, during, plan) = std::thread::scope(|scope| {
+    let (fix, during, plan, status) = std::thread::scope(|scope| {
         let plan = scope.spawn(|| begins(&world, "plan", "one"));
         while gate.waiting() == 0 && !plan.is_finished() {
             pause();
@@ -795,13 +1013,24 @@ fn a_slow_command(_: &()) -> Outcome {
             turns += 1;
         }
         let during = (gate.waiting(), agents(), fix.is_finished());
+        // What the plan's start asks shows while it is asked.
+        let status = world.status(&World::id("plan", "one"));
         gate.open();
-        (fix.join(), during, plan.join())
+        (fix.join(), during, plan.join(), status)
     });
     ensure_eq!(
         during,
         (1, 1, true),
         "the commands, the agents and the fix's launch while the command ran"
+    );
+    let waits = status?.stages.remove(0).waits;
+    ensure!(
+        matches!(
+            &waits,
+            Some(flume_core::StageWait::Host { wants: RoomWanted::Context { source, why, .. }, since: Some(_) })
+                if source == "boom" && why.ends_with("has not answered yet")
+        ),
+        "what the plan's stage waits on while the command ran: {waits:?}"
     );
     fix.map_err(|_| "the fix's launch panicked")??;
     plan.map_err(|_| "the plan's launch panicked")??;
@@ -880,6 +1109,57 @@ fn an_entry_that_nobody_gives(_: &()) -> Outcome {
             format!("{ask}: left out, since its command printed nothing")
         )],
         "what status gives of it"
+    );
+    Ok(())
+}
+
+/// place-status's "Where each source comes from".
+fn each_sources_file_and_program(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    let command = |run: &[&str], set_in: &str| ContextSource {
+        gives: ContextGives::Command {
+            run: run.iter().map(|word| word.to_string()).collect(),
+        },
+        plugin: None,
+        set_in: Some(set_in.into()),
+    };
+    let hosts = ["boom", "claims"].map(|name| (name, command(&[name], "/host/config.toml")));
+    for (name, source) in hosts {
+        world.host.set_context_source(name, source);
+    }
+    world.host.set_program("rules", "/opt/bin/rules");
+    let id = begins(&world, "plan", "one")?;
+    let boom = ContextSourceStatus {
+        name: "boom".into(),
+        run: vec!["rules".into(), COMMAND.into()],
+        program: Some("/opt/bin/rules".into()),
+        file: None,
+        from: Layer::Repository,
+        set_in: Some(".config/flume.toml".into()),
+        over: Some("/host/config.toml".into()),
+    };
+    ensure_eq!(
+        world.status(&id)?.context_sources,
+        vec![boom.clone()],
+        "the one source that the place's stages ask"
+    );
+    let claims = ContextSourceStatus {
+        name: "claims".into(),
+        run: vec!["claims".into()],
+        program: None,
+        file: None,
+        from: Layer::Host,
+        set_in: Some("/host/config.toml".into()),
+        over: None,
+    };
+    let read = world.engine().repository(REPOSITORY);
+    ensure_eq!(read.context, vec![boom, claims], "the repository's");
+    world.kinds.unreadable_context(REPOSITORY, "no table");
+    let read = world.engine().repository(REPOSITORY);
+    ensure_eq!(
+        (read.context, read.context_unread),
+        (vec![], Some("no table".to_string())),
+        "sources that cannot be read"
     );
     Ok(())
 }

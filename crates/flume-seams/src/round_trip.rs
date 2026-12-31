@@ -410,6 +410,7 @@ pub(crate) fn held() -> HeldState {
                 no_round_on: None,
             }),
             room: Some(RoomWait {
+                context: Some("the source boom of its context could not be read".into()),
                 live_unread: None,
                 live: vec![],
                 left: None,
@@ -710,6 +711,7 @@ pub(crate) fn held() -> HeldState {
                 words: Some("its kind has review wait for its caller".into()),
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: true,
         }),
@@ -1223,6 +1225,7 @@ fn a_held_state_with_a_command_stage() {
             words: Some("main.move#1/1 exited with 2".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -1328,6 +1331,7 @@ fn the_waiting_move_and_the_stall_bound() {
     for why in [
         Waits::KindWaits,
         Waits::Answer,
+        Waits::Context,
         Waits::Lost,
         Waits::NeverBegun,
         Waits::Dialog,
@@ -1365,6 +1369,7 @@ fn a_moves_words() {
         words: Some("which?".into()),
         open_until: None,
         closed: None,
+        cut_off_by: None,
     };
     assert_eq!(
         on(Act::Retry, Some("construct")).move_words(),
@@ -1987,6 +1992,7 @@ fn talk() -> HeldState {
         ..StageEnd::default()
     });
     stage.room = Some(RoomWait {
+        context: None,
         order: 4,
         words: Some("we were on the second option".into()),
         carry: Some(CarryFrom {
@@ -2495,6 +2501,7 @@ fn a_wait_on_a_live_session() {
     // A wait on a session live could not read, naming a variable and no
     // path.
     let unread = RoomWait {
+        context: None,
         order: 5,
         words: None,
         carry: None,
@@ -3510,6 +3517,7 @@ fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldSt
             words: Some("Which file?".into()),
             open_until: None,
             closed: Some(closed),
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -4268,20 +4276,13 @@ fn settings_add_their_names_together() {
     assert_eq!(settings().under(&settings()).skills, None);
 }
 
-/// Each of flume's words names its tool and no other word does, in words
-/// that name it and flume's own.
+/// Each of flume's words is how its tool is written.
 #[test]
 fn a_tool_is_one_of_flumes_words() {
     for tool in Tool::ALL {
-        assert_eq!(Tool::from_word(tool.word()), Ok(tool));
         assert_eq!(serde_json::to_value(tool).unwrap(), tool.word());
         round_trips(tool);
     }
-    let refused = Tool::from_word("Bash").unwrap_err();
-    for tool in Tool::ALL {
-        assert!(refused.contains(&format!("`{}`", tool.word())), "{refused}");
-    }
-    assert!(refused.contains("`Bash`"), "{refused}");
 }
 
 /// What a start holds: each thing with its layer, one not found, one not
@@ -5337,12 +5338,17 @@ fn the_hosts_watch() {
         bound: 120,
         by: Some("command-1".into()),
         ended: None,
+        own: false,
     };
     let ended = Watched {
         ended: Some(47_460),
         ..running.clone()
     };
-    for watched in [&running, &ended] {
+    let own = Watched {
+        own: true,
+        ..ended.clone()
+    };
+    for watched in [&running, &ended, &own] {
         round_trips(watched.clone());
         round_trips(HostVersioned {
             version: 2,
@@ -5804,7 +5810,11 @@ fn a_binding() {
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
     });
-    let source = |gives, plugin| ContextSource { gives, plugin };
+    let source = |gives, plugin| ContextSource {
+        gives,
+        plugin,
+        set_in: Some(".config/flume.toml".into()),
+    };
     let run = vec!["rules".into(), "print-all".into()];
     let goals = ContextGives::File {
         path: "GOALS.md".into(),
@@ -6293,6 +6303,7 @@ fn a_held_submission_and_its_outcome() {
             words: Some("the forge refused the submission's landing: push declined".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -8417,6 +8428,24 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
 /// Each exit, each answer of a watch, and each observation, a living one
 /// working with its start's word, its receipt and its asking read, reads
 /// back unchanged (one-observation-says-whether-a-starts-agent-lives).
+#[test]
+fn what_cut_a_stage_off_is_read_from_its_words() {
+    for (of, word) in [
+        (CutOff::ComputerStopped, "computer_stopped"),
+        (CutOff::UserSignedOut, "user_signed_out"),
+    ] {
+        assert_eq!(serde_json::to_value(of).unwrap(), serde_json::json!(word));
+        for work in [StageWork::Agent, StageWork::Command] {
+            for begun in [true, false] {
+                assert_eq!(CutOff::of_words(of.words(work, begun)), Some(of));
+            }
+        }
+    }
+    let at_work = CutOff::ComputerStopped.words(StageWork::Agent, true);
+    let said = format!("{at_work} Go on.");
+    assert_eq!(CutOff::of_words(&said), None, "an agent's own words");
+}
+
 #[test]
 fn an_observation_round_trips() {
     let exits = [

@@ -15,7 +15,7 @@
 //! that was not carried once more, since its account can be usable again, and
 //! else starts the talk anew ([`stops`], a-lost-stage-waits-for-its-caller).
 
-use crate::hibernate::ResumeKept;
+use crate::hibernate::{without_waking, ResumeKept};
 use crate::machine::asks::runs::{SessionGone, UncarriedRead, WaitsAgain};
 use crate::start::{then_words, StartReason};
 use crate::talk_round::elaborates;
@@ -154,6 +154,9 @@ impl Engine {
             starts.contains(&&kept.start)
         });
         let words = words.map(Into::into).or(kept.and_then(|kept| kept.words));
+        // This end takes the place of the question that the session slept on, so
+        // no later start is told that its answer comes.
+        let words = words.and_then(|words| without_waking(&words).map(str::to_string));
         // The session was not carried, and no start of it was made, so a later
         // retry can find that it goes on.
         let again = after.carry && after.start == start.identity;
@@ -177,7 +180,7 @@ impl Engine {
             _ => "",
         };
         let says = format!(
-            "{SESSION_GONE}, since {why}. No new agent was started.{waits} {next} A new agent gets the notes and the words that wait, and nothing else that was said."
+            "{SESSION_GONE}, since {why}. No new agent was started.{waits} {next} A new agent gets each question with its answer, the messages, the notes and the words that wait, and nothing else that was said."
         );
         let origin = held.place.claims_origin.clone();
         let end = StageEnd {

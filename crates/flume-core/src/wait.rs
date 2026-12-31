@@ -710,6 +710,11 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
                     stop_short.key
                 ));
             }
+            if place.finishes {
+                lines.push(format!(
+                    "- where what stands is right as it is: flume finish {short}"
+                ));
+            }
         }
         (_, Act::Done, _) => lines.push(format!("- make the move: flume done {short}")),
         (_, Act::Answer, _) => {
@@ -765,6 +770,11 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
         stream: place.stream.name.clone(),
         brief: place.brief_line().map(str::to_string),
         waiting_on: on.clone(),
+        finishes: stop_short.is_some()
+            && on
+                .stage
+                .as_deref()
+                .is_some_and(|stage| crate::ends::finishes(held, stage)),
         stop_short,
     })
 }
@@ -959,6 +969,7 @@ mod tests {
                     words: Some("The plan misreads the queue.".into()),
                     open_until: None,
                     closed: None,
+                    cut_off_by: None,
                 },
                 stop_short: Some(StopShortWaited {
                     words: Some("The plan misreads the queue.".into()),
@@ -966,6 +977,7 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
+                finishes: false,
             }],
             messages: vec![],
             left_owed: vec![],

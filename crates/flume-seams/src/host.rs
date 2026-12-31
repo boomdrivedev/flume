@@ -1143,6 +1143,24 @@ pub trait Host: Send + Sync {
         None
     }
 
+    /// When the user of this process last signed in on the host, by its
+    /// clock, while they are. A sign-out ends the agents of its user, so a
+    /// start begun before it whose agent does not live was cut off by the
+    /// sign-out before it. None by default, and on a host that gives no such
+    /// time: flume then says nothing of a sign-out.
+    fn signed_in_at(&self) -> Option<Seconds> {
+        None
+    }
+
+    /// Whether the system recorded, from `from` to `to`, that it shut down or
+    /// that this process's user signed out. False by default, and on a host
+    /// that keeps no such record: flume then doesn't say that a stop explains
+    /// an end before it.
+    fn stopped_between(&self, from: Seconds, to: Seconds) -> bool {
+        let _ = (from, to);
+        false
+    }
+
     /// A secret no other start has
     /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
     fn secret(&self) -> Secret;
@@ -1276,6 +1294,12 @@ pub trait Host: Send + Sync {
     /// them, never of the calling command's session. None when it lacks
     /// it (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     fn login(&self, name: &str) -> Option<String>;
+
+    /// The file that a command's program `name` finds in the host user's
+    /// login environment, by its whole path: the first on the folders of its
+    /// `PATH` that may run, or the file itself where `name` is a whole path.
+    /// None where it finds none.
+    fn program(&self, name: &str) -> Option<String>;
 
     /// The host's own reading of an account in the file at `path`, an
     /// absolute path, as it stands now, read and never written; or why

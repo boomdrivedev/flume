@@ -1341,6 +1341,7 @@ fn a_session_asks_and_is_answered(_: &()) -> Outcome {
             made: None,
             answers: None,
             asks_back: false,
+            question: None,
         },
     );
     ensure!(

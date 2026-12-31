@@ -2238,6 +2238,7 @@ mod tests {
                 ended: Some(1_000_000),
                 bound: 1_000_000,
                 by: None,
+                own: true,
             }),
         );
     }

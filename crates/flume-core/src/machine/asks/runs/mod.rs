@@ -24,9 +24,9 @@ family!(
     WaitsAgain, UncarriedRead, SessionGone, UnsettledRead, ResumeWaits,
     // What a settle reads of its agent.
     AgentRead, IdleOver, IdleBegun, ReadOut, AgentsWaiting, ObservationsRecorded, UnreadReported,
-    OwnWorkReported, OutlivesBegun, OutlivesReported, SessionReadAgain,
+    OwnWorkReported, OutlivesBegun, OutlivesReported, SessionReadAgain, ContextReadAgain,
     // Its end.
-    RunBegun, RunFailed, StartEnded, StageEnded, StageIdled, LeftInPane, EndedQuiet,
+    RunBegun, RunFailed, StartEnded, CutOffFound, StageEnded, StageIdled, LeftInPane, EndedQuiet,
     RunOver, HoldsDue, HoldsEnded,
     // Its hibernation.
     TurnEnded, HibernationClaimed, HibernationLetGo, HibernationEnded, RoundWaited,

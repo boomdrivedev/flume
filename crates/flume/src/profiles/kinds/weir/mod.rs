@@ -6,7 +6,8 @@
 //! as could not be read, naming every field that fails. A key that the
 //! format does not name is refused too, with the closest that it does, but
 //! for `doc` and `note`, words for a person, and a table close to no name,
-//! which is another tool's and is passed over
+//! which is another tool's and is passed over. An agents table is flume's
+//! alone, so every key of it that flume does not read is refused
 //! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused,
 //! flume-reads-only-the-places-and-stages-of-a-simple-kind). A held kind is
 //! read back whatever keys it holds, so a place at work runs on
@@ -132,7 +133,7 @@ use flume_seams::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use weir_kinds::toml::{Table, Value};
 use weir_kinds::{Policy, Refusal, UnknownKey};
 
@@ -1088,9 +1089,13 @@ fn sources_held(repository: &str) -> Result<BTreeMap<String, ContextSource>, Str
             .ok_or_else(|| format!("{in_tree} is not in the revision"))?;
         Ok((in_tree, text))
     };
-    root_of(&text)
+    let mut sources = root_of(&text)
         .and_then(|root| crate::context::sources_of(root.get("context"), &beside))
-        .map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
+        .map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))?;
+    for source in sources.values_mut() {
+        source.set_in = Some(DECLARATION.to_string());
+    }
+    Ok(sources)
 }
 
 /// The folder of the declaration in a repository's tree, which each path
@@ -1166,6 +1171,107 @@ fn read_in_tree(
         let text = file(&in_tree)?.ok_or_else(|| format!("{in_tree} is not in {at}"))?;
         Ok((in_tree, text))
     })
+}
+
+/// What the working copy at `top` declares, read from its files as they
+/// stand and with what a launch would refuse of them: the kinds of its
+/// declaration, where it has one, with the settings beside them, and each
+/// package at `packages`, a package's folder or a folder that holds
+/// packages. The identity of each kind, or every fault. It starts nothing,
+/// writes nothing and calls no other process.
+pub fn check(top: &Path, packages: &[PathBuf]) -> Result<Vec<String>, String> {
+    let mut kinds = vec![];
+    let mut faults = vec![];
+    let declaration = top.join(DECLARATION);
+    match in_folder(top, DECLARATION) {
+        Ok(None) if packages.is_empty() => faults.push(format!(
+            "{} does not exist, and no package is named",
+            declaration.display()
+        )),
+        Ok(None) => {}
+        Ok(Some(text)) => match read_in_tree(
+            &text,
+            &|path| in_folder(top, path),
+            &top.display().to_string(),
+        ) {
+            KindsRead::Read { kinds: read, .. } => kinds.extend(
+                read.iter()
+                    .map(|kind| format!("{}/{}@{}", weir_kinds::REPO, kind.name, kind.version)),
+            ),
+            KindsRead::CouldNotRead { reason } => {
+                faults.push(format!("{}: {reason}", declaration.display()));
+            }
+        },
+        Err(reason) => faults.push(reason),
+    }
+    for folder in packages {
+        match packages_at(folder) {
+            Err(reason) => faults.push(reason),
+            Ok(held) => {
+                for (dir, name, version) in held {
+                    match Weir.read_package(weir_kinds::REPO, &dir, &name, version) {
+                        PackageRead::Read { package } => kinds.push(package.identity.spelled),
+                        PackageRead::CouldNotRead { reason } => faults.push(reason),
+                    }
+                }
+            }
+        }
+    }
+    match faults.is_empty() {
+        true => Ok(kinds),
+        false => Err(faults.join("; ")),
+    }
+}
+
+/// The file at `path` under the folder `top`, none where there is none.
+fn in_folder(top: &Path, path: &str) -> Result<Option<String>, String> {
+    let file = top.join(path);
+    match std::fs::read_to_string(&file) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{} could not be read: {error}", file.display())),
+    }
+}
+
+/// The packages at `folder`, each by the folder that holds it, its name and
+/// its version: the one that `folder` is, where it holds a `kind.toml`, else
+/// each that it holds; refused where there is none.
+fn packages_at(folder: &Path) -> Result<Vec<(String, String, u32)>, String> {
+    let shown = |dir: &Path| dir.to_string_lossy().into_owned();
+    if folder.join(KIND_TOML).is_file() {
+        let real = folder
+            .canonicalize()
+            .map_err(|error| format!("{} could not be read: {error}", folder.display()))?;
+        let entry = real
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut problems = vec![];
+        let identity = held_at(weir_kinds::REPO, &entry)
+            .map(|held| map_identity(&held, &mut problems))
+            .map_err(|reason| {
+                format!(
+                    "{} is no folder of a package, which is named <name>@<version>: {reason}",
+                    folder.display()
+                )
+            })?;
+        if !problems.is_empty() {
+            return Err(problems.join("; "));
+        }
+        let dir = shown(real.parent().unwrap_or(Path::new("/")));
+        return Ok(vec![(dir, identity.name, identity.version)]);
+    }
+    let dir = shown(folder);
+    match Weir.read_source(weir_kinds::REPO, &dir) {
+        SourceRead::CouldNotRead { reason } => Err(reason),
+        SourceRead::Read { kinds } if kinds.is_empty() => Err(format!(
+            "{dir} is no package and holds none, a folder <name>@<version> with a {KIND_TOML}"
+        )),
+        SourceRead::Read { kinds } => Ok(kinds
+            .into_iter()
+            .map(|kind| (dir.clone(), kind.name, kind.version))
+            .collect()),
+    }
 }
 
 /// Every kind a declaration's text holds, its prompts and its agents
@@ -1255,7 +1361,10 @@ fn every_kind(sections: &Table, beside: Reader, problems: &mut Vec<String>) -> S
             problems.push(format!("agents.{key}: {words}"));
         }
     }
-    map_settings(agents, "agents", beside, problems)
+    // The keys refused above are named once.
+    let mut agents = agents.clone();
+    agents.retain(|key, _| !["stages", "streams", "beside"].contains(&key));
+    map_settings(&agents, "agents", beside, problems)
 }
 
 fn refused(refusal: &Refusal) -> String {
@@ -1839,6 +1948,78 @@ fn map_settings(table: &Table, at: &str, beside: Reader, problems: &mut Vec<Stri
     map_agent(table, at, beside, problems)
 }
 
+/// The keys of an agents table that flume reads.
+const AGENTS_KEYS: [&str; 13] = [
+    "program",
+    "model",
+    "effort",
+    "mode",
+    "instructions",
+    "memories",
+    "skills",
+    "tools",
+    "subagents",
+    "plugins",
+    "programs",
+    "beside",
+    CONTEXT,
+];
+
+/// The keys that flume knows and that no declaration gives, each with why.
+const NOT_A_DECLARATIONS: [(&str, &str); 6] = [
+    (
+        "env",
+        "an agent's environment is its account's to give, and no declaration gives one",
+    ),
+    (
+        "keep_open",
+        "how long an agent is kept open for an answer is the host's or the launch's to give, and no declaration gives one",
+    ),
+    (
+        "hibernate_after",
+        "how long a conversation may idle before it hibernates is the host's or the launch's to give, and no declaration gives one",
+    ),
+    // The variables set to the place's drive name tools of the host
+    // (an-agents-settings-give-it-its-places-drive).
+    (
+        "drive_variables",
+        "the variables set to the place's drive are the host's to give, in its configuration's agents tables, and no declaration gives them",
+    ),
+    // A kind names nothing a host owns, a session among it
+    // (a-kind-names-nothing-a-host-owns).
+    (
+        "session",
+        "the session that an agent opens in is its stream's or the launch's to give, and no declaration gives one",
+    ),
+    (
+        "servers",
+        "whose servers an agent has is the host's to give, and no declaration gives them",
+    ),
+];
+
+/// Pushes onto `problems` each key of the agents table `agent` at `at` that
+/// a declaration cannot give: one that is another's to give, with whose it
+/// is, and one that flume does not know, as [`refuse_unknown`] names a
+/// kind's. The table is flume's alone, so a table in it is refused as any
+/// other key is
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+fn refuse_agents_keys(agent: &Table, at: &str, problems: &mut Vec<String>) {
+    let mut unknown = vec![];
+    for key in agent.keys() {
+        if let Some((_, why)) = NOT_A_DECLARATIONS.iter().find(|(name, _)| name == key) {
+            problems.push(format!("{at}.{key}: {why}"));
+        } else if !AGENTS_KEYS.contains(&key.as_str()) {
+            unknown.push(UnknownKey {
+                table: at.to_string(),
+                key: key.clone(),
+                is_table: false,
+                suggestion: weir_policy::closest(key, AGENTS_KEYS),
+            });
+        }
+    }
+    refuse_unknown(&unknown, problems);
+}
+
 /// The key by which a stage lists what its agent starts with.
 const CONTEXT: &str = "context";
 
@@ -1888,16 +2069,10 @@ fn map_agents(
 /// as a prompt is, so never outside the repository or the package, any
 /// part not as it reads them failing it naming the field, and `skills`,
 /// `tools`, `subagents` and `plugins`, what its session holds, read by
-/// [`crate::names::read`], and `memories` one of its two words; an `env` fails
-/// it, naming the field, since an agent's environment is its account's
-/// alone, and so does a `keep_open`, since how long an agent is kept open
-/// for an answer trades the host's room and its accounts' and is the
-/// host's or the launch's to give, a `drive_variables`, since the
-/// variables set to the place's drive name the host's tools and are the
-/// host's to give (an-agents-settings-give-it-its-places-drive), and a
-/// program named by a location, a `/` in it, since a location is the
-/// host's (a-kind-names-nothing-a-host-owns); every other key is the
-/// runner's, and ignored.
+/// [`crate::names::read`], and `memories` one of its two words. A program
+/// named by a location, a `/` in it, fails it, since a location is the
+/// host's (a-kind-names-nothing-a-host-owns), and so does every other key
+/// but `doc` and `note` ([`refuse_agents_keys`]).
 fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>) -> Settings {
     let mut text = |name: &str| match agent.get(name) {
         None => None,
@@ -1937,28 +2112,7 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
         .map_err(|reason| problems.push(format!("{at}.memories: {reason}")))
         .ok()
         .flatten();
-    if agent.contains_key("env") {
-        problems.push(format!(
-            "{at}.env: an agent's environment is its account's to give, and no declaration gives one"
-        ));
-    }
-    if agent.contains_key("keep_open") {
-        problems.push(format!(
-            "{at}.keep_open: how long an agent is kept open for an answer is the host's or the launch's to give, and no declaration gives one"
-        ));
-    }
-    if agent.contains_key("hibernate_after") {
-        problems.push(format!(
-            "{at}.hibernate_after: how long a conversation may idle before it hibernates is the host's or the launch's to give, and no declaration gives one"
-        ));
-    }
-    // The variables set to the place's drive name tools of the host
-    // (an-agents-settings-give-it-its-places-drive).
-    if agent.contains_key("drive_variables") {
-        problems.push(format!(
-            "{at}.drive_variables: the variables set to the place's drive are the host's to give, in its configuration's agents tables, and no declaration gives them"
-        ));
-    }
+    refuse_agents_keys(agent, at, problems);
     if let Some(program) = program.as_deref().filter(|program| program.contains('/')) {
         problems.push(format!(
             "{at}.program: `{program}` names a program by a location, which is the host's, and a declaration names its program by name"
@@ -2643,85 +2797,37 @@ agents = [{ programs = { claude = { file = "claude-bump.json" } } }]
     }
 
     #[test]
-    fn a_session_in_an_agents_table_gives_no_setting() {
+    fn a_session_in_an_agents_table_refuses_the_declaration() {
         // A kind names nothing a host owns, a session among it: `session`
         // in an agents table, for every stage and for one, in a
-        // repository's table for a kind it does not declare, in a kind's
-        // own and in a stage's agents, reads as no setting, and the
-        // settings beside it are read.
+        // repository's table for a kind it does not declare and in a
+        // stage's agents, fails the read naming each.
         let repository = Tree::new("declared-session");
         repository.write(
             DECLARATION,
             r#"[kinds.change.agents]
 session = "x"
-model = "opus"
 
 [kinds.change.agents.stages.verify]
 session = "y"
-instructions = "Read every task."
-
-[kinds.bump.agents]
-session = "x"
-model = "sonnet"
-
-[kinds.bump.agents.stages.code]
-session = "y"
-model = "haiku"
 
 [[kinds.bump.stages]]
 name = "code"
 prompt = "prompts/bump-code.md"
 deliverables = ["commits"]
-agents = [{ session = "z", instructions = "keep it short" }]
+agents = [{ session = "z" }]
 "#,
         );
         repository.write(".config/prompts/bump-code.md", "{{brief}}");
         repository.commit("a session for every stage and for one");
-        let KindsRead::Read {
-            kinds, settings, ..
-        } = repository.read()
-        else {
-            panic!("the declaration did not read");
-        };
-        let change = &settings["change"];
-        assert_eq!(change.every_stage.session, None, "change's every stage");
-        assert_eq!(change.for_stage("verify").session, None, "change's verify");
-        assert_eq!(
-            change
-                .every_stage
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("opus")
-        );
-        assert_eq!(
-            change.for_stage("verify").instructions.as_deref(),
-            Some("Read every task.")
-        );
-        let bump = &kinds[0];
-        assert_eq!(bump.agents.every_stage.session, None, "bump's every stage");
-        assert_eq!(bump.agents.for_stage("code").session, None, "bump's code");
-        assert_eq!(bump.stages[0].agents[0].session, None, "code's own agent");
-        assert_eq!(
-            bump.agents
-                .every_stage
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("sonnet")
-        );
-        assert_eq!(
-            bump.agents
-                .for_stage("code")
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("haiku")
-        );
-        assert_eq!(
-            bump.stages[0].agents[0].instructions.as_deref(),
-            Some("keep it short")
-        );
+        let reason = repository.could_not_read();
+        for field in [
+            "kinds.change.agents.session: ",
+            "kinds.change.agents.stages.verify.session: ",
+            "kinds.bump.stages[0].agents[0].session: ",
+        ] {
+            assert!(reason.contains(field), "{field} not in: {reason}");
+        }
     }
 
     #[test]

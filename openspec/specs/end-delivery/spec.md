@@ -143,6 +143,20 @@ the JSON form and in the notice's words (43, 198).
 - **WHEN** a code agent stops short needing an answer at a time t, on a terminal that hands a running agent words
 - **THEN** the end delivered to each recipient gives its agent kept open until t plus its `keep_open`, and the notice's words say so (43, 198)
 
+### Requirement: A question's end names both ways on
+
+The message of a stage that stopped short needing an answer SHALL name the retry that answers it, `flume retry <place> --words "<answer>"`, with `--stage` in a statechart place, and, where what stands is right as it is, `flume finish <place>`. It SHALL leave the finish out for a stage that delivers claims and for the place of an open elaboration, which no finish ends (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: Both ways on
+
+- **WHEN** a restarted session is given what waits on it, a construct's stop-short among it, and an answerer's run starts with that stop-short
+- **THEN** the message and the session's words each name the retry with words and `flume finish change--plan`
+
+#### Scenario: A stage that no finish ends
+
+- **WHEN** the unit test `a_question_names_both_ways_on` reads the notice of a stop-short of a stage that delivers commits, and of one that delivers claims
+- **THEN** the first names the retry and the finish, and the second the retry alone
+
 ### Requirement: A wait after an answer waits on the next end
 
 A wait on a stage SHALL answer only an end of its current start read

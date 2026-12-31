@@ -438,6 +438,33 @@ impl Decides for SessionReadAgain {
     }
 }
 
+/// The context of the stage at `index`, which waits to start, was asked
+/// again: why it is `unread`, none once each source answered. A source that
+/// fails as it did writes nothing
+/// (each-wait-names-whom-or-what-it-waits-on).
+#[derive(Clone, Debug)]
+pub(crate) struct ContextReadAgain {
+    pub index: usize,
+    pub unread: Option<String>,
+}
+
+impl Decides for ContextReadAgain {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        let live = held.phase == Phase::Live;
+        let stage = &mut held.stages[self.index];
+        let waits = live && stage.state == StageState::WaitingForRoom;
+        match stage.room.as_mut().filter(|_| waits) {
+            Some(room) if room.context != self.unread => {
+                room.context.clone_from(&self.unread);
+                Step::Write(())
+            }
+            _ => Step::Keep(()),
+        }
+    }
+}
+
 /// The command's run under `identity` began.
 #[derive(Clone, Debug)]
 pub(crate) struct RunBegun {
@@ -565,6 +592,182 @@ impl Decides for StartEnded {
             if stage.state == StageState::Delivered {
                 stage.counts = None;
             }
+        }
+        Step::Write(())
+    }
+}
+
+/// How long a computer's stop, or a sign-out, can take from the first
+/// process that it ends to the end of flume host, at the most: systemd kills
+/// what still runs 90 seconds after it asked it to end, for the system and
+/// for a user alike, and macOS sooner, since its login window gives an app 45
+/// seconds and launchd a service 20.
+pub(crate) const STOP_TAKES: Seconds = 90;
+
+/// flume host's last run ended at `ended`, and the computer stopped or its
+/// user signed out after it, `by`. So the end of the start under `identity`,
+/// which that run recorded in its last moments, is judged once more
+/// (a-lost-stage-waits-for-its-caller).
+#[derive(Clone, Debug)]
+pub(crate) struct CutOffFound {
+    pub identity: Identity,
+    pub ended: Seconds,
+    /// When the computer had started again, or its user signed in: what was
+    /// recorded from then on is a later run's.
+    pub until: Seconds,
+    pub by: CutOff,
+}
+
+/// Why a start was not opened, where the terminal refused it for `reason`.
+pub(crate) fn open_refused(identity: &Identity, reason: &str) -> String {
+    format!("the terminal did not open {identity}: {reason}")
+}
+
+/// Why a start got no prompt, where the terminal refused it for `reason`.
+pub(crate) fn send_refused(identity: &Identity, reason: &str) -> String {
+    format!("the terminal did not send {identity} its prompt: {reason}")
+}
+
+impl CutOffFound {
+    /// Whether the place waits on its caller for the stage at `index`, and
+    /// nothing but the stop explains how that stage ended: its command's run
+    /// failed as one that a stop ends does, or it is lost or never begun, no end of its own words, no act of somebody's
+    /// and no close of flume's ended its agent, and in the last moments of that
+    /// run its agent's exit was recorded, which does not say why it came, or
+    /// its terminal failed to open it or to give it its prompt.
+    pub(crate) fn explains(&self, held: &HeldState, index: usize) -> bool {
+        let stage = &held.stages[index];
+        let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+            return false;
+        };
+        let waits = held.waiting.as_ref().map(|waiting| &waiting.on);
+        let waited_on = waits.is_some_and(|on| on.stage.as_ref() == Some(&stage.name));
+        if !waited_on || start.stop_asked || end.unsettled.is_some() {
+            return false;
+        }
+        let judged = match stage.state {
+            StageState::Lost | StageState::NeverBegun => terminal_failed(held, stage),
+            // A command tells its exit itself, so its end holds what its
+            // watch would have given.
+            StageState::Failed if run_stopped(stage) => true,
+            _ => return false,
+        };
+        if judged {
+            return stage.since.is_some_and(|at| self.in_the_last_moments(at));
+        }
+        let by_itself =
+            end.words.is_none() && start.ended_quiet_at.is_none() && start.outlives_since.is_none();
+        by_itself
+            && start
+                .observed
+                .as_ref()
+                .is_some_and(|of| stop_can_end(&of.observation) && self.in_the_last_moments(of.at))
+    }
+
+    /// Whether `at` is at most [`STOP_TAKES`] before that run ended, and
+    /// before the next one could begin.
+    fn in_the_last_moments(&self, at: Seconds) -> bool {
+        at.saturating_add(STOP_TAKES) >= self.ended && at < self.until
+    }
+}
+
+/// Whether a stop can give a program the exit `code`: that of a signal that a
+/// stop sends, SIGHUP, SIGKILL or SIGTERM, 128 and the signal's number. A
+/// program that exits with any other code ended by itself.
+pub(crate) fn stop_gives(code: i32) -> bool {
+    matches!(code, 129 | 137 | 143)
+}
+
+/// How a failure begins of a run whose session `session` began otherwise than
+/// its start recorded.
+pub(crate) fn began_otherwise(session: &str) -> String {
+    format!("`{session}` began otherwise than its start recorded")
+}
+
+/// Why a command was not run, where its script was not written for `failure`.
+pub(crate) fn script_unwritten(identity: &Identity, failure: &str) -> String {
+    format!("{identity}'s script was not written: {failure}")
+}
+
+/// Whether the run of the command stage `stage`, which failed, ended as one
+/// that a stop ends does: with no exit told, its terminal's failure to run it
+/// among them, or with a signal's. One that flume did not run, since its script
+/// was not written or it began otherwise than recorded, did not.
+fn run_stopped(stage: &StageHeld) -> bool {
+    let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+        return false;
+    };
+    let Some(ran) = &end.ran else {
+        return false;
+    };
+    let others = [
+        began_otherwise(&stage.name),
+        script_unwritten(&start.identity, ""),
+    ];
+    let words = end.words.as_deref().unwrap_or_default();
+    ran.exit.is_none_or(stop_gives)
+        && CutOff::of_words(words).is_none()
+        && !others.iter().any(|other| words.starts_with(other))
+}
+
+/// Whether a stop can have made the exit `of`: a signal that a stop sends ended
+/// its program, or nothing gives its code.
+fn stop_can_end(of: &Observation) -> bool {
+    match of {
+        Observation::Exited { exit } => match exit {
+            Exit::Code { code } => stop_gives(*code),
+            Exit::Ended | Exit::Gone => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether the terminal failed the start of `stage`, which never began, as one
+/// that is ending does: it refused the open, gave no answer to it, never
+/// brought the agent up, or refused the prompt. A file of the start that was
+/// not written is no failure of the terminal's.
+fn terminal_failed(held: &HeldState, stage: &StageHeld) -> bool {
+    let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+        return false;
+    };
+    if stage.state != StageState::NeverBegun {
+        return false;
+    }
+    let begins = |words: &str, by: String| words.starts_with(&by);
+    if start.named {
+        let sends = |failure: &String| begins(failure, send_refused(&start.identity, ""));
+        return end.words.is_none() && held.failures.iter().any(sends);
+    }
+    let refused = |words: &String| begins(words, open_refused(&start.identity, ""));
+    start.unanswered.is_some() || end.words.as_ref().is_none_or(refused)
+}
+
+impl Decides for CutOffFound {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        let live = held.phase == Phase::Live;
+        let Some(index) = held.index_of(&self.identity).filter(|_| live) else {
+            return Step::Keep(());
+        };
+        // Its caller may have retried it since it was read.
+        if !self.explains(held, index) {
+            return Step::Keep(());
+        }
+        let stage = &mut held.stages[index];
+        let (work, begun) = match stage.state {
+            StageState::Failed => {
+                let start = stage.start.as_ref();
+                (
+                    StageWork::Command,
+                    start.is_some_and(|start| start.begun_at.is_some()),
+                )
+            }
+            state => (StageWork::Agent, state == StageState::Lost),
+        };
+        if let Some(end) = &mut stage.end {
+            end.words = Some(self.by.words(work, begun).to_string());
         }
         Step::Write(())
     }

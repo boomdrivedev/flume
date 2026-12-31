@@ -190,12 +190,14 @@ impl Entry {
         })
     }
 
-    /// Whether a place's state is built from it: an event of version 10, or
-    /// flume's answer of a move or of a live control.
+    /// Whether a place's state is built from it: an event of version 10,
+    /// flume's answer of a move or of a live control, or the new words of a
+    /// question.
     fn decides(&self) -> bool {
         self.name.starts_with("v10.")
             || self.name == name_of::<flume_events::v1::MoveAnswered>()
             || self.name == name_of::<flume_events::v1::LiveControlAnswered>()
+            || self.name == name_of::<flume_events::v1::QuestionWordsChanged>()
     }
 }
 
@@ -726,6 +728,42 @@ mod tests {
             given: 0,
         };
         assert_eq!(kept.counts(), counts);
+    }
+
+    /// The new words of a question are a fact of its place's state, and the
+    /// question's other events of version 1 are none.
+    #[test]
+    fn a_questions_new_words_are_among_what_a_place_is_built_from() {
+        let checkers = HeldCheckers::new(flume_events::checker);
+        let of = |n: i64, name: &str| {
+            let mut files = flume_events::v1::SCHEMA.files.iter().copied();
+            let (_, file) = files
+                .find(|(known, _)| *known == name)
+                .expect("the event's schema");
+            let file: Value = serde_json::from_str(file).expect("a schema is JSON");
+            let mut event = row(n);
+            event.name = format!("v1.{name}");
+            event.args = file["examples"][0].clone();
+            event.args["place"] = format!("{:032x}", 1).into();
+            event
+        };
+        let heads = || Heads {
+            head: SeqNum::new(2, 0, 0),
+            border: None,
+        };
+        let mut kept = Kept::default();
+        kept.refresh("flume_a", &checkers, heads, |_| {
+            Ok(vec![
+                of(1, "QuestionMovesChanged"),
+                of(2, "QuestionWordsChanged"),
+            ])
+        })
+        .expect("a read");
+        let place = format!("{:032x}", 1);
+        let deciding = kept.deciding(&place).expect("the place's events");
+        let names: Vec<_> = deciding.iter().map(|event| event.name()).collect();
+        assert_eq!(names, ["v1.QuestionWordsChanged"]);
+        assert_eq!(kept.count(&place), (2, 1));
     }
 
     /// An event that does not read holds back the reads of its own place and

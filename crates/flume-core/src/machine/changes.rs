@@ -542,6 +542,10 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
     if same && end_core(&was) == end_core(stage) {
         return;
     }
+    if same && found_cut_off(&was, stage) {
+        question_reworded(turn, next);
+        return;
+    }
     // A run that began and ended since the last write says both.
     let begun = held.begun_at.is_none() && start.begun_at.is_some();
     if begun && stage.state != StageState::Begun {
@@ -613,6 +617,31 @@ fn end_core(stage: &StageHeld) -> Option<EndCore<'_>> {
         needs: end.needs,
         ran: end.ran.is_some(),
     })
+}
+
+/// Whether flume found only after the stage ended what cut its work off:
+/// the run ended once, and its question alone has new words, in place of none
+/// or of how its terminal failed.
+fn found_cut_off(was: &StageHeld, stage: &StageHeld) -> bool {
+    let words = |of: &StageHeld| of.end.as_ref().and_then(|end| end.words.clone());
+    let says = |of: &StageHeld| words(of).is_some_and(|words| CutOff::of_words(&words).is_some());
+    let ended = matches!(
+        stage.state,
+        StageState::Lost | StageState::NeverBegun | StageState::Failed
+    );
+    ended && was.end.is_some() && !says(was) && says(stage)
+}
+
+/// The new words of the question of the move that the place waits on its
+/// caller for (each-wait-of-a-place-on-its-caller-is-one-question).
+fn question_reworded(turn: &mut Turn, next: &HeldState) {
+    let Some(on) = next.waiting.as_ref().map(|waiting| &waiting.on) else {
+        return;
+    };
+    let question = crate::drive::wait_key(on).and_then(|key| turn.questions.get(&key));
+    if let Some(id) = question.map(|question| question.id.clone()) {
+        turn.question_words_changed(&id, &crate::drive::wait_words(on));
+    }
 }
 
 /// What the run itself went through, from `was` to `start`.
@@ -1758,6 +1787,9 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
     // The agent in the pane that a start waits beside: the terminal.
     if let (Some(room), Some(told)) = (&stage.room, &mut told.room) {
         told.left.clone_from(&room.left);
+        // The source of its context that was not read, whose words the wait
+        // on the caller has as first read: the source, asked again.
+        told.context.clone_from(&room.context);
     }
     if let (Some(end), Some(told)) = (&stage.end, &mut told.end) {
         if let (Some(closed), Some(told)) = (&end.closed, &mut told.closed) {

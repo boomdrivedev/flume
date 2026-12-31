@@ -131,7 +131,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 
 /// The fake taking own settings by a file, and the host giving every
 /// agent one key.
-fn one_own_key(world: &World) {
+pub(super) fn one_own_key(world: &World) {
     world.agent.take_own();
     world.host.set_every_agent(Settings {
         programs: std::collections::BTreeMap::from([(

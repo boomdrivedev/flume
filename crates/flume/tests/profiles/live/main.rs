@@ -20,7 +20,10 @@
 //! trailer, and lands; and a standing role's session, on a host with no
 //! setting of an inbox and words half typed in its pane, takes one notice
 //! of two messages by its own inbox, asks no approval, reads and confirms
-//! both, and keeps the words typed.
+//! both, and keeps the words typed; and an agent whose one rule a test
+//! member sends back with a note is woken with that note, proposes the next
+//! version, and its place goes on once the member accepts it, over the
+//! pinned boom and a scratch store of its own (send_back.rs).
 //!
 //! Run by hand, outside the gate, required by no branch, in the devenv
 //! shell, so the pinned Claude Code and herdr lead `PATH`:
@@ -49,6 +52,10 @@ mod common;
 #[path = "../tools/walk.rs"]
 mod walk;
 
+#[path = "../tools/boom_store.rs"]
+mod boom_store;
+
+mod send_back;
 mod walkthroughs;
 
 use flume::profiles::store::state_dir::StateDir;
@@ -206,7 +213,7 @@ impl Live {
              accounts = [{}]\n",
             accounts.join(", ")
         );
-        for kind in ["fix", "change"] {
+        for kind in ["fix", "change", send_back::KIND] {
             let mut table = model
                 .as_ref()
                 .map(|model| format!("model = {model:?}\n"))
@@ -388,6 +395,20 @@ impl Live {
         pause: Duration,
         holds: impl Fn(&Value) -> bool,
     ) -> Value {
+        self.came(place, minutes, pause, holds)
+            .unwrap_or_else(|status| panic!("{place} never came to {what}: {status}"))
+    }
+
+    /// Settles the place every `pause` until `holds` holds of its status,
+    /// for up to `minutes`: that status, or the last one read where it never
+    /// held; refused at once as [`Live::until`] is.
+    pub fn came(
+        &self,
+        place: &str,
+        minutes: u64,
+        pause: Duration,
+        holds: impl Fn(&Value) -> bool,
+    ) -> Result<Value, Value> {
         // The live walkthroughs run by hand and by no gate, so each waits
         // for up to its minutes.
         let limit = Duration::from_secs(minutes * 60);
@@ -404,12 +425,11 @@ impl Live {
             );
             failing(place, &status);
             if holds(&status) {
-                return status;
+                return Ok(status);
             }
-            assert!(
-                began.elapsed() < limit,
-                "{place} never came to {what}: {status}"
-            );
+            if began.elapsed() >= limit {
+                return Err(status);
+            }
             std::thread::sleep(pause);
         }
     }

@@ -36,6 +36,7 @@ pub fn wait_word(why: Waits) -> &'static str {
         Waits::KindWaits => "waiting for a retry",
         Waits::Answer => "waiting on an answer",
         Waits::Dialog => "asking",
+        Waits::Context => "context not read",
         Waits::Lost => "lost",
         Waits::NeverBegun => "never begun",
         Waits::Unready => "not ready",
@@ -536,6 +537,7 @@ mod tests {
                 words: None,
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: true,
         });
@@ -561,6 +563,7 @@ mod tests {
                 words: None,
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: true,
         });

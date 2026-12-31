@@ -41,9 +41,9 @@ use crate::machine::asks::runs::{
 };
 use crate::machine::closing::not_ended;
 use crate::message::is_message_key;
-use crate::open_sessions::waits_on_answer;
+use crate::open_sessions::{last_question, waits_on_answer};
 use crate::start::{Start, StartReason};
-use crate::talk_round::sleeps;
+use crate::talk_round::{elaborates, sleeps};
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 use serde::{Deserialize, Serialize};
@@ -230,16 +230,17 @@ impl Engine {
             question: question.clone(),
         };
         let told = crate::acts::given_words(&held, &recorded.key, act, words);
+        let resume = match act {
+            Act::Message => Engine::resume_told,
+            _ => Engine::resume_stage,
+        };
         let resumed = self.telling(&held, &of, &asked(&question, &told), |words| {
-            self.resume_stage(
-                place,
-                index,
-                ResumedBy::Answer,
-                Some(words.to_string()),
-                Resuming::Answered(Box::new(recorded)),
-            )
+            let with = Resuming::Answered(Box::new(recorded));
+            let words = Some(words.to_string());
+            resume(self, place, index, ResumedBy::Answer, words, with)
         });
         match resumed {
+            Ok(()) if act == Act::Message => self.message_status(place),
             Ok(()) => self.acted(act, place),
             Err(reason) => Answer::refused(reason),
         }
@@ -256,6 +257,56 @@ impl Engine {
     /// written in the same write, which is not made where it records
     /// nothing.
     pub(crate) fn resume_stage(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        by: ResumedBy,
+        words: Option<String>,
+        with: Resuming,
+    ) -> Result<(), String> {
+        self.wait_to_resume(place, index, by, words.clone(), with)?;
+        match self.start_stage(place, index, words) {
+            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
+                Ok(())
+            }
+            Start::Refused(part) => Err(format!(
+                "the resumed stage's prompt asks for {}, which has nothing to fill it",
+                part.name()
+            )),
+            Start::Holds(words) => Err(words),
+            Start::NotOpened(reason) => {
+                Err(format!("the terminal did not open the agent: {reason}"))
+            }
+            Start::Unanswered(words) => Err(words),
+            Start::Unrecorded(reason)
+            | Start::Lapsed(reason)
+            | Start::Stopping(reason)
+            | Start::Over(reason) => Err(reason),
+            Start::Unresolved(reason) => Err(reason),
+            Start::NoPlace => Err(self.no_place(place)),
+        }
+    }
+
+    /// [`Engine::resume_stage`] for a message. While flume host keeps watch, it
+    /// ends once the stage waits for room, and flume host starts it as it
+    /// starts each that waits, since a start can stand on the claim store
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    pub(crate) fn resume_told(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        by: ResumedBy,
+        words: Option<String>,
+        with: Resuming,
+    ) -> Result<(), String> {
+        match self.attended() {
+            true => self.resume_stage(place, index, by, words, with),
+            false => self.wait_to_resume(place, index, by, words, with),
+        }
+    }
+
+    /// The first step of [`Engine::resume_stage`]: the stage waits for room.
+    fn wait_to_resume(
         &self,
         place: &PlaceId,
         index: usize,
@@ -292,23 +343,7 @@ impl Engine {
                 "the place {place} moved before its hibernating stage was resumed"
             ));
         }
-        match self.start_stage(place, index, words) {
-            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
-                Ok(())
-            }
-            Start::Refused(part) => Err(format!(
-                "the resumed stage's prompt asks for {}, which has nothing to fill it",
-                part.name()
-            )),
-            Start::Holds(words) => Err(words),
-            Start::NotOpened(reason) => {
-                Err(format!("the terminal did not open the agent: {reason}"))
-            }
-            Start::Unanswered(words) => Err(words),
-            Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
-            Start::Unresolved(reason) => Err(reason),
-            Start::NoPlace => Err(self.no_place(place)),
-        }
+        Ok(())
     }
 
     /// Keeps in the place's own folder that the stage at `index` goes on in the
@@ -407,7 +442,9 @@ impl Engine {
     /// started, its start claiming what is unread as its prompt; the place
     /// resumed, none where nothing was. A stage ended short whose agent
     /// hibernated while it was kept open waits on its answer alone, whose
-    /// resume carries what is unread after it.
+    /// resume carries what is unread after it. The talk of an open elaboration
+    /// is woken so too, its question still open
+    /// (an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime).
     pub(crate) fn resume_by_delivery(&self, address: &str) -> Option<PlaceId> {
         // A message of an amendment resumes nothing: it goes with the resume
         // that comes for another reason
@@ -416,8 +453,19 @@ impl Engine {
             return None;
         }
         let held = self.place_at(address)?;
-        let (id, index) = (held.place.id.clone(), hibernating(&held)?);
-        match self.resume_stage(&id, index, ResumedBy::Delivery, None, Resuming::Hibernating) {
+        let id = held.place.id.clone();
+        let resumed = match hibernating(&held) {
+            Some(index) => {
+                let by = ResumedBy::Delivery;
+                self.resume_stage(&id, index, by, None, Resuming::Hibernating)
+            }
+            None => {
+                let (index, words) = asleep_asking(&held)?;
+                let by = ResumedBy::Delivery;
+                self.resume_stage(&id, index, by, Some(words), Resuming::Any)
+            }
+        };
+        match resumed {
             Ok(()) => Some(id),
             Err(why) => {
                 self.log(&format!(
@@ -674,10 +722,81 @@ impl Engine {
     }
 }
 
+/// How the words that wake an agent on its open question begin.
+const WOKEN_ASKING: &str = "Your session hibernated and was woken here ";
+
+/// Whether `words` are flume's that wake an agent on its open question. No
+/// start after that resume is given them again, since the question can have its
+/// answer by then.
+pub(crate) fn wakes_asking(words: &str) -> bool {
+    words.starts_with(WOKEN_ASKING)
+}
+
+/// How the words of [`woken_told`] end.
+const TOLD_LAST: &str = "Then end your turn, and wait: the answer reaches you here.";
+
+/// How the words of [`woken_asking`] end.
+const ASKING_LAST: &str =
+    "If this session does not hold the work that led to the question, ask it again.";
+
+/// What `words` hold for an agent that does not go on with the session whose
+/// question is open: a retry's own words, where they follow flume's that wake
+/// that session. An answer to that question never reaches the new agent, so it
+/// is not told to wait for one.
+pub(crate) fn without_waking(words: &str) -> Option<&str> {
+    if !wakes_asking(words) {
+        return Some(words);
+    }
+    let ends = [TOLD_LAST, ASKING_LAST]
+        .into_iter()
+        .filter_map(|last| Some(words.find(last)? + last.len()));
+    let rest = words[ends.min()?..].trim_start_matches('\n');
+    (!rest.is_empty()).then_some(rest)
+}
+
+/// Whether the stage at `index` is on its way back to its own session with the
+/// question `key` still open, from its wait for room until its agent has begun.
+/// The question takes no move meanwhile, and takes each again after.
+pub(crate) fn wakes_on(held: &HeldState, index: usize, key: &str) -> bool {
+    let stage = &held.stages[index];
+    let opens = matches!(stage.state, StageState::Starting | StageState::Started);
+    let resumed = |start: &StartHeld| !start.exited() && !start.resumes.is_empty();
+    let under_way = resume_waits(held, index) || opens && stage.start.as_ref().is_some_and(resumed);
+    let open = || held.phase == Phase::Live && is_at(held, index);
+    under_way && open() && still_asked(held, index).is_some_and(|of| of.to_string() == key)
+}
+
+/// The key of the question that the start of the stage at `index` asked and
+/// that takes its answer once its agent runs; none where it has none.
+pub(crate) fn still_asked(held: &HeldState, index: usize) -> Option<EndKey> {
+    let end = last_question(held, index)?;
+    let key = end.of.end_key();
+    let start = held.stages[index].start.as_ref()?;
+    let same = matches!(&key, EndKey::Stage { start: n, answered, .. }
+        if *n == start.n && *answered == start.answered);
+    same.then_some(key)
+}
+
+/// The talk of an open elaboration that `held` is at, where its agent sleeps on
+/// its question, with the words that wake it while the question stays open.
+pub(crate) fn asleep_asking(held: &HeldState) -> Option<(usize, String)> {
+    let index = hibernated_waiting(held).filter(|index| elaborates(held, *index))?;
+    let end = held.stages[index].end.as_ref()?;
+    Some((index, woken_told(end.words.as_deref().unwrap_or_default())))
+}
+
+/// The words that wake an agent for a message, whose `question` nobody answered
+/// yet.
+fn woken_told(question: &str) -> String {
+    format!(
+        "{WOKEN_ASKING}for the messages below. Your question is still open, and nobody has answered it: {question}\n\nA message is no answer to it. Read the messages, and do what they ask where that needs no answer to your question. Where they change what you ask, ask it again, which takes the place of the open question. {TOLD_LAST}"
+    )
+}
+
 /// The words that wake an agent whose `question` nobody answered yet.
 fn woken_asking(question: &str) -> String {
     format!(
-        "Your session hibernated and was woken here so that a person can talk to you. Your question is still open, and nobody has answered it: {question}\n\nDo no work on your stage before it is answered. End your turn now, and wait: what a person types here comes with the ways to take it, and an answer that they give elsewhere reaches you here. If this session does not hold the work that led to the question, ask it again."
+        "{WOKEN_ASKING}so that a person can talk to you. Your question is still open, and nobody has answered it: {question}\n\nDo no work on your stage before it is answered. End your turn now, and wait: what a person types here comes with the ways to take it, and an answer that they give elsewhere reaches you here. {ASKING_LAST}"
     )
 }
 

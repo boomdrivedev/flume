@@ -1271,6 +1271,7 @@ fn readings(terminal: Arc<dyn Terminal>) -> (Vec<bool>, usize) {
         bound: 60,
         by: None,
         ended: None,
+        own: true,
     };
     world
         .store

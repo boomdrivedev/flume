@@ -45,7 +45,30 @@ A tool SHALL be named by one of flume's words, `shell`, `wait`, `skill`, `read`,
 #### Scenario: No word of flume's
 
 - **WHEN** a stage gives `tools = ["Bash"]`
-- **THEN** the declaration does not read, in words naming the field, `Bash` and flume's words
+- **THEN** the declaration does not read, in words naming the field, `Bash`, the closest word `shell` and flume's words
+
+### Requirement: A tool that is not on the list is refused
+
+The agent program's profile SHALL hold the list of the tools that a table can name, made for one release of the program. A name that is not on it SHALL refuse the declaration, naming the field, the name, the closest word where one is close, the list and the release that the list is for. The core SHALL hold no such list (`code-outside-a-profile-names-no-tool`).
+
+#### Scenario: A misspelled tool
+
+- **WHEN** a stage gives `tools = ["serch"]`
+- **THEN** the declaration does not read, in words naming the field, `serch` and the closest word `search`
+
+#### Scenario: A tool that a later release has
+
+- **WHEN** a stage names a tool that the program got after the list was made
+- **THEN** the declaration does not read, in words naming the tool and the release that the list is for
+
+### Requirement: A server's tool is named only where the stage lists the server
+
+A tool of a server SHALL refuse the declaration, naming the tool and the server, unless the stage lists that server. No agents table lists a server, so none is named: an agent has each tool of the servers that it is given.
+
+#### Scenario: A server's tool
+
+- **WHEN** a stage gives `tools = ["mcp__docs__find"]`
+- **THEN** the declaration does not read, in words naming the field, the tool and the server `docs`
 
 ### Requirement: The host and the launch name none of the four
 

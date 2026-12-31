@@ -64,7 +64,12 @@ fn answers(of: Value) -> Result<Answers, String> {
 }
 
 /// The agent of the stage at `index` of the place asks `set`.
-fn asks(world: &World, id: &PlaceId, index: usize, set: &Value) -> Result<Answer, String> {
+pub(super) fn asks(
+    world: &World,
+    id: &PlaceId,
+    index: usize,
+    set: &Value,
+) -> Result<Answer, String> {
     let held = world.held(id).ok_or("no held state")?;
     let start = held.stages[index].start.as_ref().ok_or("no start")?;
     let who = start.identity.to_string();

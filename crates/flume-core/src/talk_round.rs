@@ -768,6 +768,17 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// The versions that the talk of `id` last read waiting for the person.
+    pub(crate) fn versions_waiting(&self, id: &PlaceId) -> Vec<String> {
+        self.talk_read(id).waits
+    }
+
+    /// The key of the message that told the agent of `id` of the notes that it
+    /// still owes an answer to; none where it owes none, or a resume told it.
+    pub(crate) fn owed_message(&self, id: &PlaceId) -> Option<String> {
+        self.talk_read(id).owed?.key
+    }
+
     /// Makes `change` of what [`Engine::talk_read`] gives, one change of a
     /// place at a time, and writes it where it changed something.
     fn change_talk_read<T>(
@@ -905,7 +916,17 @@ impl Engine {
             return send(words);
         }
         let went = self.went(held)?;
-        let origin = self.round_named(held);
+        // The claim store is asked what names the round only where an act is to
+        // be told, so no other words wait for it.
+        let tells = {
+            let read = self.talk_read(id);
+            !read.untold.is_empty() || read.telling.is_some()
+        };
+        let origin = if tells {
+            self.round_named(held)
+        } else {
+            Default::default()
+        };
         let begin = self.change_talk_read(id, |read| {
             match (read.telling.take(), went) {
                 (Some(telling), Some(false)) => {
@@ -920,6 +941,11 @@ impl Engine {
             }
             let acts = std::mem::take(&mut read.untold);
             if acts.is_empty() {
+                return None;
+            }
+            if !tells {
+                // It came since, and the next words tell it.
+                read.untold = acts;
                 return None;
             }
             let begin = untold_words(&origin, &acts);

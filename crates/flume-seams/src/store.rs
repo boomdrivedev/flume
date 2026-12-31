@@ -378,8 +378,8 @@ pub struct NotesLaunch {
     pub refused: Option<String>,
 }
 
-/// The newest settle a caller asked as its watch: when it began by the
-/// host's clock, the bound it stated, the command running it and when it
+/// The newest watch over the host, a caller's settle with a bound or flume
+/// host's own look: when it began by the host's clock, the bound it stated, the command running it and when it
 /// ended. A caller keeps watch while that settle runs, and until twice
 /// its bound after it ended, or after it began where its command died
 /// with no end or none is named. A host that holds none has no watch.
@@ -394,6 +394,10 @@ pub struct Watched {
     /// When the watch's settle ended, none while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Seconds>,
+    /// Whether it is flume host's own, whose end is kept past its run, and no
+    /// caller's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 impl Watched {

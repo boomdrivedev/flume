@@ -68,6 +68,22 @@ pub fn repository_in(given: Option<&Path>, folder: &Folder) -> Result<String, St
 /// the command runs in, by the directory at its top: the one whose
 /// `.config/flume.lock` `flume kinds lock` writes.
 pub fn working_copy(given: Option<&Path>, folder: &Folder) -> Result<String, String> {
+    top_or(
+        given,
+        folder,
+        ", whose lock flume kinds lock writes; --host writes the host's",
+    )
+}
+
+/// The working copy the command runs in, `given` or that of `folder`, by the
+/// directory at its top: the one whose kinds `flume kinds check` reads.
+pub fn top_of(given: Option<&Path>, folder: &Folder) -> Result<String, String> {
+    top_or(given, folder, ", whose kinds flume kinds check reads")
+}
+
+/// The top of the working copy of `given`, or of `folder`; refused where it
+/// is in none, with `why` one is needed.
+fn top_or(given: Option<&Path>, folder: &Folder, why: &str) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path, folder)?,
         None => folder.clone()?,
@@ -76,7 +92,7 @@ pub fn working_copy(given: Option<&Path>, folder: &Folder) -> Result<String, Str
         .top()
         .map_err(|reason| {
             format!(
-                "{} is in no working copy, whose lock flume kinds lock writes; --host writes the host's: {reason}",
+                "{} is in no working copy{why}: {reason}",
                 directory.display()
             )
         })
