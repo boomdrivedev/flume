@@ -4209,6 +4209,42 @@ fn the_fake_drive_store_gives_the_moves_with_no_answer() {
     assert_eq!(store.unanswered(), Err("the disk is gone".to_string()));
 }
 
+/// The fake drive store gives a question's new words among the events that a
+/// place's state is built from, and counts them, as the real store does, and
+/// its new moves in neither.
+#[test]
+fn the_fake_drive_store_gives_a_questions_new_words_of_its_place() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let place = "0af7651916cd43dd8448eb211c80319c";
+    let question = "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91";
+    let at = "2026-11-30T09:30:00Z";
+    let words = flume_events::question_words_changed(place, None, question, "lost: why", at);
+    let event = |name: &str, json: serde_json::Value| {
+        flume_seams::Event::read(name, json).expect("an event of version 1")
+    };
+    let asked = event(
+        "v1.QuestionAsked",
+        serde_json::json!({
+            "id": question, "place": place, "lease": null,
+            "question": "wait/lost/code/1", "stage": "code", "words": "lost",
+            "addressee": null, "asked_at": at, "moves": ["retry", "drop"]
+        }),
+    );
+    let moves = event(
+        "v1.QuestionMovesChanged",
+        serde_json::json!({
+            "place": place, "lease": null, "question": question,
+            "moves": ["retry"], "at": at
+        }),
+    );
+    store.seed(&[launched(place), asked, moves, words.clone()]);
+    assert_eq!(store.events_of(place), Ok(vec![words]));
+    assert_eq!(store.event_count(place), Ok(1));
+    let other = "1bf7651916cd43dd8448eb211c80319d";
+    assert_eq!(store.events_of(other), Ok(vec![]));
+}
+
 /// The fake drive store gives its live controls from its log in commit
 /// order, each with each host's answer, and holds each commit's answers by
 /// the guard of a repeated commit: a repeat commits nothing, and an answer

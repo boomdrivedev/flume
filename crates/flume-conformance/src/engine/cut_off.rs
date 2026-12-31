@@ -10,10 +10,12 @@ use super::command_stages::{
 use super::question_moves::{fix_asking, fix_lost, store_id};
 use super::restart::starting_when_stopped;
 use super::settling::{deliver_fix, fix_begun, write_change};
+use super::starts::one_own_key;
 use super::statecharts::listed_sessions;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Answering, Retry};
+use flume_fakes::Plan;
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -308,6 +310,8 @@ fn a_restart_before_the_agent_began(_: &()) -> Outcome {
 
 fn a_restart_after_the_first_commit(_: &()) -> Outcome {
     let world = World::new();
+    // The place stands while its submission is open.
+    world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_begun(&world, "one")?;
     deliver_fix(&world, &id);
     computer_restarts(&world);
@@ -876,7 +880,11 @@ fn failed_before_the_host(world: &World, fails: Fails, before: Seconds) -> Resul
         Fails::NoPrompt => world.terminal.answer_sends(Some(Sent::Refused {
             reason: "the terminal ends".into(),
         })),
-        Fails::NoFiles => world.agent.own_file_at("/elsewhere/own.json"),
+        Fails::NoFiles => {
+            // Settings of its own are what give the start a file to write.
+            one_own_key(world);
+            world.agent.own_file_at("/elsewhere/own.json");
+        }
     }
     let answer = world.engine.launch(&launch("fix", "one", Some("a brief")));
     world.settle(&id);

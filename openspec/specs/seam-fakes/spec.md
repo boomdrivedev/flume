@@ -628,6 +628,15 @@ The fake drive store SHALL number each event it takes by its place among every e
 - **WHEN** the test `the_fake_drive_store_numbers_each_event_it_takes` commits a place's launch, a `v4.Delivery`, a `v4.Delivery` as another host's copy and a `v4.Confirmation`, the fake as it opens, and reads the delivery events after 0
 - **THEN** it gives the first delivery numbered 2 and the confirmation numbered 4, and not the other host's delivery
 
+### Requirement: The fake drive store gives what a place is built from
+
+The fake drive store SHALL give of a place the same events as the store that LiveStore keeps: those of version 10, flume's answers of its moves and of its live controls, and a question's new words. It SHALL count the same ones (`each-place-is-a-state-machine-built-from-its-events`).
+
+#### Scenario: A question's new words
+
+- **WHEN** the test `the_fake_drive_store_gives_a_questions_new_words_of_its_place` puts a launch and a question of version 1, a `QuestionMovesChanged` and a `QuestionWordsChanged` of one place in the fake
+- **THEN** it gives and counts the last alone of that place, and nothing of another
+
 ### Requirement: The fake claims hold each claim in memory
 
 The fakes SHALL give the claims seam over a list in memory, shared by every engine built over the same fakes, refusing a claim of a delivery and recipient that stands, as flume host's claims do (75).
