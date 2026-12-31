@@ -1325,7 +1325,7 @@ kind. A table holding both refuses the launch, naming the field.
 | Field | Values | Meaning | Left out |
 |---|---|---|---|
 | `title` | a string | the words a person reads for the kind | refused |
-| `version`, `branch`, `lands`, `label` | as a kind's | as a kind's | as a kind's |
+| `version`, `branch`, `starts_unready`, `lands`, `label` | as a kind's | as a kind's | as a kind's |
 | `regions.<region>` | a table | a region: `initial`, the state it starts at, and `states.<state>`, its states | refused |
 | `states.<state>.machine` | `"stage"` | the state is a stage, running flume's stage template; any other template refuses the launch | not a stage |
 | `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs`, `policy`, `skills`, `tools`, `subagents` and `plugins`, what each of its sessions holds, and `context`, the ordered list of what each starts with ([a stage's sessions](/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |

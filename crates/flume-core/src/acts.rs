@@ -3255,9 +3255,11 @@ impl Engine {
             Err(reason) => return Answer::refused(reason),
         };
         let refused = |why| Answer::refused(after_ends(&ended, why));
-        // Its command runs in no unready place either
+        // Its command runs in no unready place either, unless its kind lets
+        // the first stage go on, whose retry sets the place up again
         // (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
-        if held.unready() {
+        let sets_up = RetryTaken::sets_up(&held, index);
+        if sets_up {
             let retry = RetryTaken {
                 made: answering.made.clone(),
                 question: answering.question.clone(),
@@ -3285,7 +3287,7 @@ impl Engine {
             }
         }
         let start = self.start_stage(place, index, None);
-        if held.unready() && self.started_first(place, index, &start) {
+        if sets_up && self.started_first(place, index, &start) {
             return self.acted(Act::Retry, place);
         }
         match start {

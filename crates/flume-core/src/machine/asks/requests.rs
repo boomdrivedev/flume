@@ -529,9 +529,8 @@ impl RetryTaken {
     /// Whether the place is set up again before the stage at `index` runs:
     /// its readiness failed, and its kind starts no stage in an unready
     /// place, or the stage is the first of one that does.
-    fn sets_up(held: &HeldState, index: usize) -> bool {
-        let first = held.chart.is_none() && index == 0;
-        held.unready() || first && held.readiness.failed().is_some()
+    pub fn sets_up(held: &HeldState, index: usize) -> bool {
+        held.unready() || held.first_stage(index) && held.readiness.failed().is_some()
     }
 }
 

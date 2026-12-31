@@ -61,6 +61,15 @@ read (12, 20).
 - **WHEN** the fake place's readiness passes `toolchain`, `proto install`, `moon --version` and `moon setup` for a change's launch
 - **THEN** construct starts, and status names each step passed, in that order (S89, 12)
 
+### Requirement: A statechart kind that starts unready
+
+Where a statechart kind starts unready, each session of the first stage that its place enters SHALL start in a place whose readiness failed, with the failed step and its words in its prompt. A retry of a session of that stage's first entry SHALL ready the place again, and a retry of any other SHALL NOT (`a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on`).
+
+#### Scenario: Two sessions of an unready place
+
+- **WHEN** the engine scenario `statechart: a_kind_that_starts_unready` launches such a kind, whose first stage has two sessions, where the readiness fails, and then retries one once the readiness is mended
+- **THEN** both start with the step and its words in their prompts, and the retry readies the place again
+
 ### Requirement: A place of commands alone is not set up
 
 A place whose kind has no stage of an agent SHALL get no readiness, whichever way it starts or goes on: a launch, an offer taken, a retry, or a making that a restart left. No key of the kind says so beside its stages. A place whose kind has a stage of an agent SHALL be readied, whatever its other stages run (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).

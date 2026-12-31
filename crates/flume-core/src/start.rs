@@ -619,7 +619,7 @@ impl Engine {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
         }
-        if index == 0
+        if held.first_stage(index)
             && held.readiness.failed().is_some()
             && !asks(&stage.prompt, PromptPart::Unready)
         {

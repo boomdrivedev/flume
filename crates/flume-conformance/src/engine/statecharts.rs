@@ -179,6 +179,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: sessions_waiting_on_readiness,
         },
         Scenario {
+            name: "statechart: a_kind_that_starts_unready: a kind that starts unready starts its first stage's sessions in a place whose readiness failed, each prompt with the failed step and its words, and a retry of that stage runs the readiness again",
+            cites: &["12", "49", "175"],
+            run: a_kind_that_starts_unready,
+        },
+        Scenario {
             name: "statechart: a state running a template flume does not bind refuses the launch, nothing made",
             cites: &["4", "175"],
             run: a_template_flume_does_not_bind,
@@ -2384,6 +2389,47 @@ fn an_answer_refused(_: &()) -> Outcome {
         Some(1),
         "the answers given"
     );
+    Ok(())
+}
+
+fn a_kind_that_starts_unready(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .place
+        .set_readiness(REPOSITORY, &[("toolchain", false, "offline")]);
+    let kind = Kind {
+        starts_unready: true,
+        ..listed_sessions(2)
+    };
+    world.kinds.set_kinds(REPOSITORY, vec![kind]);
+    launched(&world.engine.launch(&launch("one", "a", None)))?;
+    let id = World::id("one", "a");
+    let prompt = |index: usize| {
+        let held = world.held(&id)?;
+        Some(held.stages.get(index)?.start.as_ref()?.prompt.text.clone())
+    };
+    let failed = "The place's readiness failed at toolchain: offline";
+    for index in 0..2 {
+        let prompt = prompt(index).ok_or("a session did not start")?;
+        ensure!(
+            prompt.contains(failed),
+            "session {index}'s prompt: {prompt}"
+        );
+    }
+    ensure_eq!(world.place.log.count("ready"), 1, "readiness runs");
+    world
+        .place
+        .set_readiness(REPOSITORY, &[("toolchain", true, "installed")]);
+    let held = world.held(&id).ok_or("no place")?;
+    let start = held.stages[0].start.as_ref().ok_or("no start")?;
+    world.terminal.kill(&start.identity);
+    world.settle(&id);
+    let first = Retry::Stage("main.work#1/1".into());
+    let answer = world.engine.retry(&id, first, None, false);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+    ensure_eq!(world.place.log.count("ready"), 2, "readiness runs");
+    let prompt = prompt(0).ok_or("the retried session did not start")?;
+    ensure!(!prompt.contains(failed), "the retry's prompt: {prompt}");
     Ok(())
 }
 
