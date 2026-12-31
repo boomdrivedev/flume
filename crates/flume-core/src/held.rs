@@ -593,10 +593,20 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
             end: Box::new(stage.end.as_ref().map(owed).unwrap_or_default()),
         });
     }
+    let asks = &mut next.asks;
     next.submission.earlier.retain(|earlier| {
         let Some(verdict) = &earlier.verdict else {
             return true;
         };
+        asks.extend(
+            earlier
+                .sent
+                .clone()
+                .map(|sent| flume_seams::CallerAsk::EarlierSent {
+                    submit: earlier.submit,
+                    sent,
+                }),
+        );
         read.push(EndOf::Submission {
             submit: earlier.submit,
             verdict: verdict.clone(),
@@ -873,6 +883,7 @@ mod tests {
             id: "5".into(),
             replaced: false,
             verdict: Some(Verdict::Withdrawn),
+            sent: None,
         };
         let open = EarlierSubmission {
             submit: 2,

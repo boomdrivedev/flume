@@ -978,7 +978,7 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
         Some("submit train/spring named at 0".to_string()),
         "the base place's submit"
     );
-    let landed = match world
+    let (landed, sent) = match world
         .queue
         .submissions(REPOSITORY, "train/spring")
         .as_slice()
@@ -986,8 +986,9 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
         [Submission {
             target,
             state: SubmissionState::Landed { commit },
+            head: Some(sent),
             ..
-        }] if target == "main" => commit.clone(),
+        }] if target == "main" => (commit.clone(), sent.clone()),
         other => return Err(format!("the base place's submissions: {other:?}")),
     };
     ensure_eq!(
@@ -995,7 +996,7 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
         vec![world.told_of(
             &notice(
                 "spring",
-                &format!("submission landed {landed}"),
+                &format!("submission landed {landed}, sent at {sent}"),
                 "submission/1/landed"
             ),
             "ops"
@@ -1129,12 +1130,12 @@ fn landed_with_no_inbox(_: &()) -> Outcome {
         ],
         "the ends in the log"
     );
-    let landed = world
+    let (landed, sent) = world
         .queue
         .submissions(REPOSITORY, "train/spring")
         .into_iter()
         .find_map(|submission| match submission.state {
-            SubmissionState::Landed { commit } => Some(commit),
+            SubmissionState::Landed { commit } => Some((commit, submission.head?)),
             _ => None,
         })
         .ok_or("the submission did not land")?;
@@ -1143,7 +1144,7 @@ fn landed_with_no_inbox(_: &()) -> Outcome {
         vec![world.told_of(
             &notice(
                 "spring",
-                &format!("submission landed {landed}"),
+                &format!("submission landed {landed}, sent at {sent}"),
                 "submission/1/landed"
             ),
             "ops"

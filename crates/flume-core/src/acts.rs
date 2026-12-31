@@ -2717,6 +2717,7 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
             submission.due = held.place.kind.lands;
             submission.cut_off = false;
             submission.waiting = None;
+            submission.past_refusal |= submission.landing_refused;
             submission.landing_refused = false;
         }
         return;
@@ -2737,6 +2738,7 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
     submission.cut_off = false;
     submission.unanswered = None;
     submission.waiting = None;
+    submission.past_refusal |= submission.landing_refused;
     submission.landing_refused = false;
 }
 

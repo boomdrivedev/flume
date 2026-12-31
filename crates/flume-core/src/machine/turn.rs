@@ -7,7 +7,7 @@
 //! A turn makes no call and reads no clock: its time, its cause and its new
 //! ids come with its message.
 
-use super::files::{Declaration, Passed, ResumeFile, StartFile};
+use super::files::{Declaration, Passed, ResumeFile, Sent, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{enumed, spelled, Look, PlaceState, Reads, Work};
 use super::words::{check_name, clean, holds_secret, name, Known};
@@ -895,6 +895,21 @@ impl<'a> Turn<'a> {
                 outcome: result,
                 external_message: words,
                 result_file: None,
+            }
+        );
+    }
+
+    /// The end of the open submit `act`, which the merge queue took, `sent`
+    /// the commit that the submission holds.
+    pub fn submit_taken(&mut self, act: &str, sent: Option<&Revision>) {
+        let file = sent.map(|sent| self.json(&Sent { sent: sent.clone() }));
+        drive!(
+            self,
+            ExternalCallFinished {
+                call_id: act.to_string(),
+                outcome: v10::CallOutcome::Done,
+                external_message: None,
+                result_file: file,
             }
         );
     }
@@ -2087,6 +2102,7 @@ impl<'a> Turn<'a> {
             | CallerAsk::NoRecord(_)
             | CallerAsk::BranchKept(_)
             | CallerAsk::SentBack { .. }
+            | CallerAsk::EarlierSent { .. }
             | CallerAsk::Entries(_) => {}
             CallerAsk::MoveAnswered { id, answer } => self.move_answered(id, answer),
             CallerAsk::ControlAnswered { id, answer } => self.write(answer.event(id)),
