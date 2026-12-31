@@ -749,6 +749,7 @@ mod tests {
                 words: None,
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: false,
         }

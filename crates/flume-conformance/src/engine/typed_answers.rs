@@ -299,6 +299,7 @@ fn a_question_back(_: &()) -> Outcome {
             made: None,
             answers: None,
             asks_back: false,
+            question: None,
         },
     ))?;
     let answer = answer_to(&world, &id, &key(0))?.ok_or("no answer")?;
@@ -450,6 +451,7 @@ fn the_first_counts(_: &()) -> Outcome {
         made: None,
         answers: None,
         asks_back: false,
+        question: None,
     };
     let page = |world: &World| {
         world
@@ -546,6 +548,7 @@ fn answers(world: &World, id: &PlaceId, by: &str, words: &str) -> Answer {
         made: None,
         answers: None,
         asks_back: false,
+        question: None,
     };
     world.engine().message_answering(id, words, &answering)
 }

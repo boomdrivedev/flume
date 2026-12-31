@@ -7469,6 +7469,7 @@ mod tests {
             words: Some("stalled: retry, drop".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         });
         let lines = place_lines(&place);
         for line in [
@@ -7687,6 +7688,7 @@ mod tests {
                 words: Some("Which file holds the log?".into()),
                 open_until,
                 closed,
+                cut_off_by: None,
             }),
             ..a_place()
         }
@@ -7944,6 +7946,7 @@ mod tests {
                     words: Some("Which design does the brief mean?".into()),
                     open_until: Some(3700),
                     closed: None,
+                    cut_off_by: None,
                 },
                 stop_short: Some(StopShortWaited {
                     words: Some("Which design does the brief mean?".into()),
@@ -8026,6 +8029,7 @@ mod tests {
                     words: Some("The plan misreads the queue.".into()),
                     open_until: None,
                     closed: None,
+                    cut_off_by: None,
                 },
                 stop_short: Some(StopShortWaited {
                     words: Some("The plan misreads the queue.".into()),
@@ -10410,6 +10414,7 @@ mod tests {
             words: Some("its kind has code wait for its caller".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         };
         assert_eq!(
             waiting_line(&held, false),
@@ -10440,6 +10445,7 @@ mod tests {
             ),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         };
         assert_eq!(
             waiting_line(&dialog, false),

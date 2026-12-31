@@ -710,6 +710,7 @@ pub(crate) fn held() -> HeldState {
                 words: Some("its kind has review wait for its caller".into()),
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: true,
         }),
@@ -1223,6 +1224,7 @@ fn a_held_state_with_a_command_stage() {
             words: Some("main.move#1/1 exited with 2".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -1365,6 +1367,7 @@ fn a_moves_words() {
         words: Some("which?".into()),
         open_until: None,
         closed: None,
+        cut_off_by: None,
     };
     assert_eq!(
         on(Act::Retry, Some("construct")).move_words(),
@@ -3510,6 +3513,7 @@ fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldSt
             words: Some("Which file?".into()),
             open_until: None,
             closed: Some(closed),
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -6293,6 +6297,7 @@ fn a_held_submission_and_its_outcome() {
             words: Some("the forge refused the submission's landing: push declined".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -8417,6 +8422,21 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
 /// Each exit, each answer of a watch, and each observation, a living one
 /// working with its start's word, its receipt and its asking read, reads
 /// back unchanged (one-observation-says-whether-a-starts-agent-lives).
+#[test]
+fn what_cut_a_stage_off_is_read_from_its_words() {
+    for (of, word) in [
+        (CutOff::ComputerStopped, "computer_stopped"),
+        (CutOff::UserSignedOut, "user_signed_out"),
+    ] {
+        assert_eq!(serde_json::to_value(of).unwrap(), serde_json::json!(word));
+        for begun in [true, false] {
+            assert_eq!(CutOff::of_words(of.words(begun)), Some(of));
+        }
+    }
+    let said = format!("{} Go on.", CutOff::ComputerStopped.words(true));
+    assert_eq!(CutOff::of_words(&said), None, "an agent's own words");
+}
+
 #[test]
 fn an_observation_round_trips() {
     let exits = [

@@ -859,6 +859,7 @@ fn the_run_starts(_: &()) -> Outcome {
             made: None,
             answers: None,
             asks_back: false,
+            question: None,
         },
     ) {
         Answer::Messaged { key, .. } => key,
@@ -2885,6 +2886,7 @@ fn retry_in_the_pane(world: &World, id: &PlaceId) -> Outcome {
                 made: None,
                 answers: None,
                 asks_back: false,
+                question: None,
             },
         )
         .refusal()

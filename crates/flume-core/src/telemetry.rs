@@ -916,6 +916,7 @@ pub(crate) mod tests {
                 words: Some(format!("{PHRASE} at /home/someone/r")),
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: false,
         });

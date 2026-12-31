@@ -1159,6 +1159,7 @@ fn answering(key: Option<EndKey>, by: &str) -> Answering {
         made: None,
         answers: None,
         asks_back: false,
+        question: None,
     }
 }
 
@@ -2048,6 +2049,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
             made: None,
             answers: None,
             asks_back: false,
+            question: None,
         },
     ))?;
     ensure_eq!(

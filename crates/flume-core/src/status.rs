@@ -1325,6 +1325,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
             words,
             open_until: None,
             closed: None,
+            cut_off_by: None,
         })
     };
     let submission = &held.submission;
@@ -1537,6 +1538,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             words: Some(words.clone()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         });
     }
     let session = (0..held.stages.len())
@@ -1565,6 +1567,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             }),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         });
     }
     if !chart.over {
@@ -1592,6 +1595,7 @@ pub(crate) fn waits_for_done(since: Option<Seconds>) -> WaitingOn {
         words: None,
         open_until: None,
         closed: None,
+        cut_off_by: None,
     }
 }
 
@@ -1612,9 +1616,18 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
             words,
             open_until: None,
             closed: None,
+            cut_off_by: None,
         })
     };
     let retry = |why, words| on(Act::Retry, why, stage.since, words);
+    // Its end closed with flume's own words where the computer's stop or its
+    // user's sign-out made it, so a later stop changes nothing of it.
+    let lost = |why| {
+        let words = stage.end.as_ref().and_then(|end| end.words.as_deref());
+        let cut_off_by = words.and_then(CutOff::of_words);
+        let words = words.filter(|_| cut_off_by.is_some()).map(str::to_string);
+        retry(why, words).map(|on| WaitingOn { cut_off_by, ..on })
+    };
     match stage.state {
         StageState::Starting | StageState::Started => {
             let dialog = stage.start.as_ref()?.dialog.as_ref()?;
@@ -1650,8 +1663,8 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
                 .failed()
                 .map(|step| format!("{}: {}", step.step, step.words)),
         ),
-        StageState::Lost => retry(Waits::Lost, None),
-        StageState::NeverBegun => retry(Waits::NeverBegun, None),
+        StageState::Lost => lost(Waits::Lost),
+        StageState::NeverBegun => lost(Waits::NeverBegun),
         StageState::Refused => retry(
             Waits::Refused,
             stage
@@ -1696,6 +1709,7 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
             words,
             open_until: None,
             closed: None,
+            cut_off_by: None,
         })
     };
     if on_branch > 0 {

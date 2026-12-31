@@ -380,6 +380,7 @@ pub(crate) fn owed(held: &HeldState) -> Option<WaitingOn> {
         words: Some(words),
         open_until: None,
         closed: None,
+        cut_off_by: None,
     })
 }
 

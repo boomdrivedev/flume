@@ -386,6 +386,30 @@ start and type nothing. An answer with no key SHALL be taken as before
 - **WHEN** a caller retries a stage that ended short with words and no key
 - **THEN** it is taken as before, and the end records the answer with no key named
 
+### Requirement: A retry names the question of a wait
+
+A retry naming by `--answers` the key or the id of a wait's question, a lost stage's among them, SHALL be taken only while that question takes a retry, and SHALL start what the question waits on. It needs no words. Otherwise it SHALL be refused before anything is ended or started, saying that the question was answered, that the place holds no such question, or that the question is another stage's (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: One question named twice
+
+- **WHEN** the engine scenario `cut off: a second retry that names an answered question is refused as answered, by its key and by its id, and starts nothing` names a lost code stage's question in two retries
+- **THEN** the first starts code's run 2, and the second is refused, saying that the question was answered, with one agent started
+
+#### Scenario: Two restarts in ten minutes
+
+- **WHEN** the engine scenario `cut off: two restarts of the computer in ten minutes ask two questions, and a retry of each starts one agent` reboots the fake host, retries by the question, and reboots it again ten minutes later
+- **THEN** the second loss is a new question, a retry naming the first starts nothing, and one naming the second starts code again
+
+#### Scenario: A question misnamed
+
+- **WHEN** the engine scenario `cut off: a retry that names no question of the place, or another stage than its question's, is refused and starts nothing` names a key that the place never asked, and names code's question for the submission
+- **THEN** each is refused, saying why, and no agent starts
+
+#### Scenario: On the command line
+
+- **WHEN** the test `a_retry_names_a_lost_stages_question_once` runs `flume retry <place> --answers <key>` twice with the key of a lost stage's question
+- **THEN** the first starts code again, and the second is refused, saying that the question was answered
+
 ### Requirement: An answer is claimed before it is typed
 
 An answer handed to the agent kept open, and one naming its key that a

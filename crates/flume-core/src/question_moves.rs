@@ -575,6 +575,7 @@ impl Engine {
                             })
                         }),
                         asks_back: false,
+                        question: None,
                     },
                 ),
                 Asked::Decision { region } => {

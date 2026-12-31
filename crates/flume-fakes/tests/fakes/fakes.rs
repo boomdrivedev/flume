@@ -52,6 +52,18 @@ fn the_fake_host_reboots() {
 }
 
 #[test]
+fn the_fake_hosts_user_signs_in_again() {
+    // seam-fakes: the fake host's user signs out and in, giving no sign-in
+    // before.
+    let host = FakeHost::default();
+    assert_eq!(host.signed_in_at(), None);
+    let before = host.now();
+    host.sign_in_again();
+    assert_eq!(host.signed_in_at(), Some(before + 1));
+    assert_eq!(host.booted_at(), None, "a sign-in is no boot");
+}
+
+#[test]
 fn what_another_process_does_runs_once_at_the_next_sleep() {
     // seam-fakes: another process acting while a command sleeps.
     let host = Arc::new(FakeHost::default());

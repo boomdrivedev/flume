@@ -26,6 +26,54 @@ For a place whose next move is its caller's, a base place's submission, a stage 
 - **WHEN** the unit test `a_stage_that_its_kind_has_wait_is_a_question_to_the_caller` delivers the stage before one that its kind has wait
 - **THEN** the later stage starts nothing, status gives the place waiting on a retry of it for `kind_waits` since that delivery, the place stalls after five minutes, and the retry starts the stage
 
+### Requirement: A wait says what cut its agent off
+
+Where a stage was lost, or never began, because the computer stopped or its user signed out, status SHALL give what the place waits on `cut_off_by`, `computer_stopped` or `user_signed_out`, and its question SHALL say so in words. Both SHALL stay as the stage closed, whatever stops later. For every other reason, a restart of flume host alone among them, and for any other move, flume SHALL say nothing of it, and flume SHALL start no agent (`a-lost-stage-waits-for-its-caller`).
+
+#### Scenario: A restart in the middle of an agent's work
+
+- **WHEN** the engine scenario `cut off: a restart of the computer in the middle of an agent's work is said in status and in the question, and flume starts nothing` reboots the fake host while code's agent works, no agent living after it
+- **THEN** status gives the place waiting on a retry of code, cut off by `computer_stopped`, its question says "The computer restarted while the agent was at work.", and no agent is opened
+
+#### Scenario: A restart before the agent began
+
+- **WHEN** the engine scenario `cut off: a restart of the computer before an agent began is said of its never-begun stage` reboots the fake host while code's start is starting
+- **THEN** the place waits on a retry of code, never begun, cut off by `computer_stopped`
+
+#### Scenario: A restart after the deliverable, or between two stages
+
+- **WHEN** the engine scenarios `cut off: a stage whose agent had made its deliverable before the computer's restart closes delivered, and nothing is said of the restart` and `cut off: a restart of the computer between two stages starts the next one, and asks nothing` reboot the fake host once a stage's deliverable exists
+- **THEN** the stage closes delivered, a next stage starts by itself, and the store holds no question of a wait
+
+#### Scenario: A restart while a stage asks a person
+
+- **WHEN** the engine scenario `cut off: a stage that asks a person keeps its question over a restart of the computer, which it says nothing of` reboots the fake host while the place waits on an answer
+- **THEN** the place waits on the same answer since the same time in the same words, with no `cut_off_by`
+
+#### Scenario: A restart of flume host alone
+
+- **WHEN** the engine scenario `cut off: a restart of flume host alone cuts nothing off` starts flume host again while code's agent lives, and later finds the agent gone with no stop of the computer since its start
+- **THEN** the place waits on nobody while the agent lives, and then on a retry with no `cut_off_by`
+
+#### Scenario: An agent that died before the stop
+
+- **WHEN** the engine scenario `cut off: an agent that died an hour before the computer's restart was not cut off by it` reboots the fake host an hour after code was lost
+- **THEN** the place keeps its question, which says only that code was lost
+
+### Requirement: A sign-out cuts off only what it is seen to end
+
+flume SHALL say that a sign-out cut a start off only where the host gives when its user signed in, the start began before that time, its agent does not live, its exit was not recorded before that time, and this process never heard the agent live. A stop of the computer that also fits SHALL be said in its place.
+
+#### Scenario: A sign-out
+
+- **WHEN** the engine scenario `cut off: a sign-out is said as one, and still is after the computer's next restart` signs the fake host's user out and in while code's agent works, and later reboots it
+- **THEN** the place waits on a retry of code, cut off by `user_signed_out`, its question says "You signed out while the agent was at work.", and it is the same question after the reboot
+
+#### Scenario: An agent that outlived the sign-out
+
+- **WHEN** the engine scenario `cut off: an agent that outlived its user's sign-out and died later is lost for no reason that flume says` kills code's agent ten minutes after flume heard it live past the sign-in
+- **THEN** the place waits on a retry of code with no `cut_off_by`
+
 ### Requirement: A place whose answer is being taken waits on no caller
 
 While a take on the answer to the stop-short a place waits on holds,

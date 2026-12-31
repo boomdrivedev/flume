@@ -143,8 +143,10 @@ impl Engine {
             // An agent the terminal brought back in a conversation's pane is
             // left there, sent nothing: a person may be at it.
             let left = stands && talks(&held, index);
+            let cut_off = self.cut_off(id, &start);
             let end = StageEnd {
                 left_in_pane: left,
+                words: cut_off.map(|of| of.words(true).to_string()),
                 ..self.read_out(&held, &start, false)
             };
             self.end_start(id, &identity, StartEnds::Lost, Some(end));

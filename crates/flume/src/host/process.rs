@@ -454,6 +454,61 @@ mod macos {
             .filter(|seconds| *seconds > 0)
     }
 
+    /// When this process's user last signed in at the console, from the
+    /// system's record of its sign-ins; none while they are not signed in
+    /// there.
+    pub fn signed_in() -> Option<u64> {
+        /// The record is read through one place of the whole process.
+        static READS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        fn given(field: &[libc::c_char]) -> Vec<u8> {
+            let bytes = field.iter().map(|byte| byte.to_ne_bytes()[0]);
+            bytes.take_while(|byte| *byte != 0).collect()
+        }
+        let user = user()?;
+        let _reads = READS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut last = None;
+        // SAFETY: the lock has this thread alone read the record, and each
+        // entry is read before the next is asked for.
+        unsafe {
+            libc::setutxent();
+            while let Some(entry) = libc::getutxent().as_ref() {
+                if entry.ut_type == libc::USER_PROCESS
+                    && given(&entry.ut_line) == b"console"
+                    && given(&entry.ut_user) == user
+                {
+                    last = last.max(u64::try_from(entry.ut_tv.tv_sec).ok());
+                }
+            }
+            libc::endutxent();
+        }
+        last.filter(|seconds| *seconds > 0)
+    }
+
+    /// The name of this process's user.
+    fn user() -> Option<Vec<u8>> {
+        // SAFETY: passwd is plain data, for which all zeroes is a value.
+        let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut buffer: Vec<libc::c_char> = vec![0; 16 * 1024];
+        let mut found = std::ptr::null_mut();
+        // SAFETY: the buffer is as long as the call is told, and outlives the
+        // read of the name, which points into it.
+        unsafe {
+            let read = libc::getpwuid_r(
+                libc::getuid(),
+                &raw mut entry,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &raw mut found,
+            );
+            if read != 0 || found.is_null() || entry.pw_name.is_null() {
+                return None;
+            }
+            Some(std::ffi::CStr::from_ptr(entry.pw_name).to_bytes().to_vec())
+        }
+    }
+
     /// The process `pid`'s arguments, from `KERN_PROCARGS2`.
     pub fn args(pid: libc::pid_t) -> Option<Vec<String>> {
         procargs(pid).map(|(args, _)| args)
@@ -617,6 +672,45 @@ pub fn booted() -> Option<u64> {
 /// read: none.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn booted() -> Option<u64> {
+    None
+}
+
+/// When this process's user last signed in, in seconds since the epoch, from
+/// the console's entry in the system's record of sign-ins; none where it holds
+/// none.
+#[cfg(target_os = "macos")]
+pub fn signed_in() -> Option<u64> {
+    macos::signed_in()
+}
+
+/// When this process's user last signed in, in seconds since the epoch: the
+/// start of their manager under systemd, `systemd --user`, which the first
+/// sign-in starts and the last sign-out ends. A user whose services linger
+/// keeps it, and their agents, over a sign-out. None where it does not run.
+#[cfg(target_os = "linux")]
+pub fn signed_in() -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid reads the process's own user and changes nothing.
+    let user = unsafe { libc::getuid() };
+    let manages = |process: &Listed| {
+        let program = process.args.first().map(Path::new);
+        program.and_then(Path::file_name) == Some("systemd".as_ref())
+            && process.args.iter().any(|arg| arg == "--user")
+    };
+    let owned = |process: &Listed| {
+        let folder = Path::new("/proc").join(process.pid.to_string());
+        std::fs::metadata(folder).is_ok_and(|of| of.uid() == user)
+    };
+    let managers = listed()?
+        .into_iter()
+        .filter(|process| manages(process) && owned(process));
+    managers.map(|process| process.started).min()
+}
+
+/// When this process's user last signed in, on a system whose sign-ins flume
+/// does not read: none.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn signed_in() -> Option<u64> {
     None
 }
 

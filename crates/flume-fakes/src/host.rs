@@ -148,6 +148,8 @@ struct HostState {
     slept: Seconds,
     /// When the host last booted, none until a test reboots it.
     booted_at: Option<Seconds>,
+    /// When its user last signed in, none until a test signs them in again.
+    signed_in_at: Option<Seconds>,
     secrets: u64,
     files: BTreeMap<String, Seconds>,
     command: u64,
@@ -323,6 +325,7 @@ impl Default for FakeHost {
                 now: 1_000_000,
                 moves: MOVES.get(),
                 booted_at: None,
+                signed_in_at: None,
                 secrets: 0,
                 files: BTreeMap::new(),
                 command: 1,
@@ -441,6 +444,15 @@ impl FakeHost {
         let mut state = lock(&self.state);
         state.now += 1;
         state.booted_at = Some(state.now);
+    }
+
+    /// The host's user signs out and in again: its clock moves on a second and
+    /// that time is their sign-in. The fake terminal's agents stand as the
+    /// test leaves them, as after a reboot.
+    pub fn sign_in_again(&self) {
+        let mut state = lock(&self.state);
+        state.now += 1;
+        state.signed_in_at = Some(state.now);
     }
 
     /// The host restarts: every command of flume's that ran is gone, and
@@ -907,6 +919,10 @@ impl Host for FakeHost {
 
     fn booted_at(&self) -> Option<Seconds> {
         lock(&self.state).booted_at
+    }
+
+    fn signed_in_at(&self) -> Option<Seconds> {
+        lock(&self.state).signed_in_at
     }
 
     fn sleep(&self, seconds: Seconds) {

@@ -959,6 +959,7 @@ mod tests {
                     words: Some("The plan misreads the queue.".into()),
                     open_until: None,
                     closed: None,
+                    cut_off_by: None,
                 },
                 stop_short: Some(StopShortWaited {
                     words: Some("The plan misreads the queue.".into()),

@@ -16,7 +16,7 @@ use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
 use crate::machine::words::of_host;
 use crate::open_sessions::replaced_by_an_ask;
-use crate::question_moves::{answer_move, claim, record_move, take_move, MemberMove};
+use crate::question_moves::{answer_move, claim, record_move, take_move, taking, MemberMove};
 use crate::start::Starts;
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -508,6 +508,9 @@ impl Decides for CallerAsked {
 #[derive(Clone, Debug)]
 pub(crate) struct RetryTaken {
     pub made: Option<MemberMove>,
+    /// The key of the wait's question that the caller named, which takes the
+    /// retry in the same write; none where it named none.
+    pub question: Option<String>,
     /// The index of the stage retried; none for the submission.
     pub stage: Option<usize>,
     pub words: Option<String>,
@@ -534,10 +537,16 @@ impl RetryTaken {
 
 impl Decides for RetryTaken {
     /// Whether the setup of the place begins in the same turn, for the
-    /// asker to run.
-    type Told = bool;
+    /// asker to run; or why the question that the retry named takes none now.
+    type Told = Result<bool, String>;
 
-    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Self::Told> {
+        if let Some(question) = &self.question {
+            // Another retry can have taken it since this one read it.
+            if let Err(why) = taking(held, question, "retry") {
+                return Step::Keep(Err(format!("{why}: it was answered")));
+            }
+        }
         let sets_up = self.stage.is_some_and(|index| Self::sets_up(held, index));
         take_move(held, self.made.as_ref());
         held.asks.push(CallerAsk::Retry {
@@ -569,7 +578,7 @@ impl Decides for RetryTaken {
         if sets_up {
             held.asks.push(CallerAsk::Begins(PlaceAct::Setup));
         }
-        Step::Write(sets_up)
+        Step::Write(Ok(sets_up))
     }
 }
 

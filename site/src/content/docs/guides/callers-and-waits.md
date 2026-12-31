@@ -919,6 +919,36 @@ An answer with no `--answers` is taken as before, so two answerers
 naming no key can both act. Name the key wherever more than one
 recipient, role or answerer may see the question.
 
+## A stage cut off
+
+A restart of the computer ends the agents at work, and so does a
+sign-out. The stage of such an agent is lost, or never begun, through no
+fault of its work, and its place's question says so:
+
+```text
+The computer restarted while the agent was at work.
+You signed out while the agent was at work.
+```
+
+A program reads the same in `flume status --json`: `waiting_on` holds
+`cut_off_by`, `computer_stopped` or `user_signed_out`. It is left out for
+every other reason. An agent that had died before the stop wasn't cut off
+by it, and a restart of flume host alone cuts nothing off. flume reads a
+sign-out from when you last signed in: on macOS at the console, and on
+Linux from your manager under systemd. Where the system gives no such
+time, flume says nothing of a sign-out.
+
+flume starts no agent for the stage by itself. A retry that names the
+question, by its key or its id, starts it once:
+
+```sh
+flume retry fix--one --answers wait/lost/code/1793288141
+```
+
+A second retry that names the same question is refused, saying that it
+was answered, and starts nothing. So a program that was cut off itself
+can ask again. Another restart asks a new question.
+
 ## A message to an agent
 
 `flume message <place> <words>` leaves your words for a place's agent,

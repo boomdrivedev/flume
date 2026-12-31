@@ -842,6 +842,15 @@ The fake host SHALL give no boot time until a test reboots it, and a reboot SHAL
 - **WHEN** the test `the_fake_host_reboots` asks a new fake host its boot time, reboots it, and asks again
 - **THEN** it gives none, then the time a second after the clock stood before the reboot, which the clock now reads
 
+### Requirement: The fake host's user signs in again
+
+The fake host SHALL give no sign-in time until a test signs its user in again, which SHALL move its clock on a second and give that time as the sign-in, and SHALL be no boot; the fake terminal's agents SHALL stand as the test leaves them.
+
+#### Scenario: A sign-in
+
+- **WHEN** the test `the_fake_hosts_user_signs_in_again` asks a new fake host when its user signed in, signs them in again, and asks again
+- **THEN** it gives none, then the time a second after the clock stood before, and still no boot time
+
 ### Requirement: The fake terminal scripts that it holds no agent
 
 The fake terminal SHALL hold its agents until a test scripts that it holds none, and then SHALL say so, read every agent's state unknown and refuse every close, while each watch still hears its agent's exit (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).

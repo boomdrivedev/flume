@@ -823,6 +823,44 @@ pub struct WaitingOn {
     /// let go, once a settle recorded it. None for any other move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<SessionClosed>,
+    /// For a retry of a stage whose agent was lost, or never began, because
+    /// the computer stopped or its user signed out, which of the two. None
+    /// for every other reason and any other move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_off_by: Option<CutOff>,
+}
+
+/// What cut a stage's agent off, which is no fault of its work: the computer
+/// stopped, or its user signed out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutOff {
+    ComputerStopped,
+    UserSignedOut,
+}
+
+impl CutOff {
+    /// The words that the end of a stage so cut off closes with, and that its
+    /// question says to a person: of an agent that had `begun`, or of one that
+    /// had not.
+    pub fn words(self, begun: bool) -> &'static str {
+        match (self, begun) {
+            (CutOff::ComputerStopped, true) => {
+                "The computer restarted while the agent was at work."
+            }
+            (CutOff::ComputerStopped, false) => "The computer restarted before the agent began.",
+            (CutOff::UserSignedOut, true) => "You signed out while the agent was at work.",
+            (CutOff::UserSignedOut, false) => "You signed out before the agent began.",
+        }
+    }
+
+    /// What `words`, those that an end closed with, say cut the agent off;
+    /// none for any other words.
+    pub fn of_words(words: &str) -> Option<CutOff> {
+        [CutOff::ComputerStopped, CutOff::UserSignedOut]
+            .into_iter()
+            .find(|of| [true, false].iter().any(|begun| of.words(*begun) == words))
+    }
 }
 
 impl WaitingOn {
@@ -2889,7 +2927,9 @@ pub struct LiveProcess {
 pub struct StageEnd {
     pub head: Option<Revision>,
     pub report: Option<String>,
-    /// A stop-short's words, whole.
+    /// A stop-short's words, whole; or, for a lost or never-begun end, those
+    /// of [`CutOff::words`] where the computer's stop or its user's sign-out
+    /// made it.
     pub words: Option<String>,
     /// For a stop-short that asked its question as a set, the set, which
     /// `words` say as one text

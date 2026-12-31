@@ -497,6 +497,7 @@ fn place_status() -> PlaceStatus {
                 ended_at: Some(3720),
                 left_in_pane: true,
             }),
+            cut_off_by: None,
         }),
         stalled: true,
         answer_take: Some(AnswerTake {
@@ -1536,6 +1537,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         words: Some("Which design does the brief mean?".into()),
                         open_until: Some(3700),
                         closed: None,
+                        cut_off_by: None,
                     },
                     stop_short: Some(StopShortWaited {
                         words: Some("Which design does the brief mean?".into()),

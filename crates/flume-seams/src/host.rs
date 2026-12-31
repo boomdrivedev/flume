@@ -1143,6 +1143,15 @@ pub trait Host: Send + Sync {
         None
     }
 
+    /// When the user of this process last signed in on the host, by its
+    /// clock, while they are. A sign-out ends the agents of its user, so a
+    /// start begun before it whose agent does not live was cut off by the
+    /// sign-out before it. None by default, and on a host that gives no such
+    /// time: flume then says nothing of a sign-out.
+    fn signed_in_at(&self) -> Option<Seconds> {
+        None
+    }
+
     /// A secret no other start has
     /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
     fn secret(&self) -> Secret;

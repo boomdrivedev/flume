@@ -94,6 +94,8 @@ struct Untold {
 struct Kept {
     watch: Box<dyn Watch>,
     lost_at: Option<u64>,
+    /// Whether it heard its agent live, in this process.
+    lived: bool,
     /// Whether its wake handed the end on.
     told: Arc<AtomicBool>,
 }
@@ -452,6 +454,36 @@ impl Engine {
         }
     }
 
+    /// What cut off the agent of `start`, a start of the place `id` that is
+    /// closed now as lost or never begun: the computer's stop, where the start
+    /// began before its last boot; or its user's sign-out, where it began
+    /// before their present sign-in and its agent does not live. None for any
+    /// other end: for an exit that was recorded before the boot or the
+    /// sign-in, for an agent that this process heard live, since that one
+    /// outlived the sign-out, and where flume host alone started again
+    /// (a-lost-stage-waits-for-its-caller).
+    pub(crate) fn cut_off(&self, id: &PlaceId, start: &StartHeld) -> Option<CutOff> {
+        let exited_at = start
+            .observed
+            .as_ref()
+            .filter(|_| start.exited())
+            .map(|observed| observed.at);
+        let over = |stop: Seconds| {
+            start.started_at < stop && exited_at.is_none_or(|exited_at| exited_at >= stop)
+        };
+        if self.host.booted_at().is_some_and(over) {
+            return Some(CutOff::ComputerStopped);
+        }
+        if !self.host.signed_in_at().is_some_and(over) || !self.life(id, start).exited() {
+            return None;
+        }
+        let key = (start.identity.clone(), start.secret.0.clone());
+        let lived = lock(&self.watches.held)
+            .get(&key)
+            .is_some_and(|kept| kept.lived);
+        (!lived).then_some(CutOff::UserSignedOut)
+    }
+
     /// Whether a command of flume's opens `start`'s agent now: the one that
     /// its opening names lives, or, where a read of the place's events names
     /// their act in its place, this process began that act and it has no end.
@@ -479,10 +511,13 @@ impl Engine {
     fn heard(&self, id: &PlaceId, start: &StartHeld) -> Heard {
         let settle = self.watches.settles.load(Ordering::SeqCst);
         let key = (start.identity.clone(), start.secret.0.clone());
+        let mut lived = false;
         {
             let mut held = lock(&self.watches.held);
             if let Some(kept) = held.get_mut(&key) {
                 let heard = kept.watch.heard();
+                kept.lived |= matches!(heard, Heard::Nothing);
+                lived = kept.lived;
                 match (&heard, kept.lost_at) {
                     (Heard::Lost { .. }, Some(at)) if at < settle => {
                         held.remove(&key);
@@ -519,6 +554,7 @@ impl Engine {
                 Kept {
                     watch,
                     lost_at,
+                    lived: lived || matches!(heard, Heard::Nothing),
                     told: told.clone(),
                 },
             );

@@ -23,6 +23,7 @@ pub mod clones;
 pub mod cloud_order;
 pub mod command_stages;
 pub mod conflict_commands;
+pub mod cut_off;
 pub mod decisions;
 pub mod default_branch;
 pub mod deliveries;
@@ -115,6 +116,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(place_line::scenarios());
     every.extend(tidying::scenarios());
     every.extend(restart::scenarios());
+    every.extend(cut_off::scenarios());
     every.extend(stops::scenarios());
     every.extend(observations::scenarios());
     every.extend(late_opens::scenarios());

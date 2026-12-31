@@ -284,7 +284,11 @@ enum Command {
         /// status give it: taken only while the place waits on that
         /// stop-short and only once, with words and naming its stage, and
         /// otherwise refused, before any agent is ended, naming the answer
-        /// it took or the move the place waits on now.
+        /// it took or the move the place waits on now. Or the question that
+        /// the retry answers, by its key or its id in flume's store, a lost
+        /// stage's among them, which needs no words: taken only while that
+        /// question takes a retry, so a second retry that names it starts
+        /// nothing.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
         /// Ask back on the question that the stage's agent stopped short
@@ -1983,9 +1987,16 @@ fn act(
                 (None, true) => Retry::Submission,
                 (None, false) => Retry::Current,
             };
-            let key = key_of(answers)?;
+            let question = answers.as_deref().filter(|named| names_a_question(named));
+            let key = match question {
+                Some(_) => None,
+                None => key_of(answers)?,
+            };
             let core = build()?;
-            let answering = answering(&core, env, key);
+            let answering = Answering {
+                question: question.map(str::to_string),
+                ..answering(&core, env, key)
+            };
             core.retry_answering(&place, target, words.clone(), *force, &answering)
         }
         Command::Tidy { place } => {
@@ -2222,6 +2233,7 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
         made: None,
         answers: None,
         asks_back: false,
+        question: None,
     }
 }
 
@@ -2237,6 +2249,12 @@ fn picked_of(json: &str) -> Result<flume_seams::Answers, String> {
 /// the forms a key takes before the core is asked anything.
 fn key_of(answers: &Option<String>) -> Result<Option<EndKey>, String> {
     answers.as_deref().map(str::parse::<EndKey>).transpose()
+}
+
+/// Whether `named`, which a retry's `--answers` gives, is a question's own
+/// name and no end's key: the key of a wait's question, or a question's id.
+fn names_a_question(named: &str) -> bool {
+    named.starts_with("wait/") || uuid::Uuid::parse_str(named).is_ok()
 }
 
 /// A forced act on the place `forced` names.

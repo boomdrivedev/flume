@@ -113,6 +113,11 @@ pub struct Answering {
     /// Whether the words answer nothing and ask back, `answers` then what
     /// the person had picked till then.
     pub asks_back: bool,
+    /// The question that a retry names, by its key or its id in flume's
+    /// store, where its key is no end's: that of a wait, a lost stage's among
+    /// them. The retry is taken only while that question takes one, so a
+    /// second one that names it starts nothing.
+    pub question: Option<String>,
 }
 
 impl Answering {
@@ -729,6 +734,23 @@ impl Engine {
         if let Some(reason) = self.unread_start(&held) {
             return Answer::refused(reason);
         }
+        // The question that the retry names is read before anything is ended
+        // or started (each-wait-of-a-place-on-its-caller-is-one-question).
+        let (target, answering) = match &answering.question {
+            Some(question) => match self.retry_named(&held, question, &target) {
+                Ok((of, named)) => (
+                    of,
+                    Answering {
+                        key: named.key,
+                        question: named.question,
+                        ..answering.clone()
+                    },
+                ),
+                Err(why) => return Answer::refused(why),
+            },
+            None => (target, answering.clone()),
+        };
+        let answering = &answering;
         // A base place has no stage, and its submission waits on the
         // places on its branch, which land there first
         // (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
@@ -1060,6 +1082,7 @@ impl Engine {
             place,
             RetryTaken {
                 made: answering.made.clone(),
+                question: answering.question.clone(),
                 stage: index,
                 words,
                 by: answering.by.clone(),
@@ -1070,8 +1093,8 @@ impl Engine {
         );
         drop(room);
         let sets_up = match taken {
-            Ok(taken) => taken == Some(true),
-            Err(why) => return refused(why),
+            Ok(Some(Err(why))) | Err(why) => return refused(why),
+            Ok(taken) => taken == Some(Ok(true)),
         };
         // An act is told once its start is made, since one that is refused
         // reaches no agent, and the next retry can come with words of its own.
@@ -1109,6 +1132,77 @@ impl Engine {
             Ok(()) => self.retried(place, asleep),
             Err(reason) => refused(reason),
         }
+    }
+
+    /// What a retry of `held` that names the question `named`, by its key or
+    /// its id, starts, and what it answers: a wait's own stage or submission,
+    /// with that question's key; or a stop-short's stage, with that end's key.
+    /// Or why it is refused: the store holds no such question of the place, the
+    /// question was answered or takes no retry, or it is of another stage than
+    /// `target` names
+    /// (each-wait-of-a-place-on-its-caller-is-one-question).
+    fn retry_named(
+        &self,
+        held: &HeldState,
+        named: &str,
+        target: &Retry,
+    ) -> Result<(Retry, Answering), String> {
+        let place = &held.place.id;
+        let asked = held_questions(held)
+            .into_iter()
+            .find(|asked| asked.facts.key == named || asked.facts.id == named);
+        let Some(asked) = asked else {
+            let id = crate::drive::store_id(held.trace.as_ref());
+            let stored = id.map(|id| self.drive_of(&held.place).place(&id));
+            let known = stored.transpose()?.flatten().is_some_and(|stored| {
+                let mut questions = stored.questions.iter();
+                questions.any(|asked| asked.key == named || asked.id == named)
+            });
+            let now = match waiting_on(held, self.on_branch_count(held)) {
+                Some(waiting) => format!("it waits on {} now", waiting.move_words()),
+                None => "it waits on no move of its caller's now".to_string(),
+            };
+            return Err(match known {
+                true => format!(
+                    "the question {named} of the place {place} was answered and takes no more moves: a question is answered once, and {now}"
+                ),
+                false => format!("the place {place} holds no question {named}: {now}"),
+            });
+        };
+        let (of, answering) = match asked.asked {
+            Asked::StopShort { stage, key } => {
+                let answering = Answering {
+                    key: Some(key),
+                    ..Answering::default()
+                };
+                (Retry::Stage(stage), answering)
+            }
+            Asked::Wait => {
+                let key = asked.facts.key;
+                crate::question_moves::taking(held, &key, "retry")?;
+                let answering = Answering {
+                    question: Some(key),
+                    ..Answering::default()
+                };
+                let of = asked.facts.stage.map_or(Retry::Submission, Retry::Stage);
+                (of, answering)
+            }
+            Asked::Decision { region } => {
+                return Err(format!(
+                    "the question {named} of the place {place} is the decision at {region}, which takes no retry: answer it by flume answer"
+                ))
+            }
+        };
+        if !matches!(target, Retry::Current) && *target != of {
+            let of = match of {
+                Retry::Stage(stage) => format!("{stage}'s"),
+                _ => "the submission's".to_string(),
+            };
+            return Err(format!(
+                "the question {named} of the place {place} is {of}, and the retry names another"
+            ));
+        }
+        Ok((of, answering))
     }
 
     /// The answer to a retry taken, which `left` the session of a sleeping
@@ -2339,6 +2433,7 @@ impl Engine {
             cause,
             RetryTaken {
                 made: answering.made.clone(),
+                question: answering.question.clone(),
                 stage: None,
                 words: None,
                 by: answering.by.clone(),
@@ -2347,7 +2442,7 @@ impl Engine {
                 wait: None,
             },
         );
-        if let Err(why) = taken {
+        if let Ok(Some(Err(why))) | Err(why) = taken {
             return Submitted::NotMade(why);
         }
         self.submit_asked(place, held.submission.submits)
@@ -3095,6 +3190,7 @@ impl Engine {
         if held.unready() {
             let retry = RetryTaken {
                 made: answering.made.clone(),
+                question: answering.question.clone(),
                 stage: Some(index),
                 words: None,
                 by: answering.by.clone(),
@@ -3102,7 +3198,7 @@ impl Engine {
                 answer: None,
                 wait: None,
             };
-            if let Err(why) = self.ask_or_why(place, retry) {
+            if let Ok(Some(Err(why))) | Err(why) = self.ask_or_why(place, retry) {
                 return refused(why);
             }
             match self.set_up_again(place, &held, index) {

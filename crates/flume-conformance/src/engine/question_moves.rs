@@ -560,6 +560,7 @@ fn answered(_: &()) -> Outcome {
             made: None,
             answers: None,
             asks_back: false,
+            question: None,
         },
     );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");

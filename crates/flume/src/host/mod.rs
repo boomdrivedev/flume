@@ -330,6 +330,12 @@ impl Host for RealHost {
         *BOOTED.get_or_init(self::process::booted)
     }
 
+    /// Read anew at each ask, since a flume host that a terminal's session
+    /// runs can outlive its user's sign-out.
+    fn signed_in_at(&self) -> Option<Seconds> {
+        self::process::signed_in()
+    }
+
     /// Read by the system's own call, which opens no file, so a host that
     /// may open no more still gives one.
     fn secret(&self) -> Secret {
@@ -640,6 +646,19 @@ mod tests {
         assert!(booted < started, "booted at {booted}, started at {started}");
         assert!(booted < host.now(), "booted at {booted}");
         assert_eq!(host.booted_at(), Some(booted), "kept");
+    }
+
+    /// The seam-contracts spec's scenario "The real host's sign-in": where the
+    /// system gives one, a time after its boot and not past now.
+    #[test]
+    fn the_real_host_signs_in_after_its_boot() {
+        let state = std::env::temp_dir().join("flume-sign-in-test");
+        let host = super::RealHost::new(&state, super::HostConfig::default(), None);
+        let booted = host.booted_at().expect("the host's boot reads");
+        if let Some(signed_in) = host.signed_in_at() {
+            assert!(signed_in >= booted, "in at {signed_in}, booted at {booted}");
+            assert!(signed_in <= host.now(), "in at {signed_in}");
+        }
     }
 
     /// The agent-processes spec's scenario "The runtime folder kept".
