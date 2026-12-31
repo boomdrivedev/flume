@@ -110,6 +110,53 @@ tasks:
     inputs: ['/openspec/**/*', '/devenv.nix', '/devenv.yaml', '/devenv.lock']
     tags: [check-openspec]
     options: {runFromWorkspaceRoot: true}
+  # Each commit that flume takes of another repository of the family is on that
+  # repository's main (each-pin-on-main-is-on-its-dependency-channel). It asks
+  # GitHub, and has no layer's tag, which a bolt requires too: main alone asks for
+  # it, by its name. A commit that main held stays held, so a pass replays.
+  pins:
+    command: 'headwater check'
+    inputs:
+      - '/.config/headwater.toml'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/crates/*/Cargo.toml'
+      - '/devenv.yaml'
+      - '/devenv.lock'
+      - '/devenv.nix'
+      - '/flake.nix'
+      - '/flake.lock'
+      - '/nix/packages/git-crates.nix'
+      - '/site/package.json'
+      - '/site/bun.lock'
+      - '/.github/workflows/**/*'
+    options: {runFromWorkspaceRoot: true}
+  # What pins needs of the tree: a branch for each repository of the family that a
+  # lock records, and each lock and manifest among pins' inputs.
+  pins-declared:
+    command: 'sh check-pins.sh'
+    inputs:
+      - '/check-pins.sh'
+      - '/moon.yml'
+      - '/.config/headwater.toml'
+      - '/**/Cargo.toml'
+      - '/**/Cargo.lock'
+      - '/**/devenv.yaml'
+      - '/**/devenv.lock'
+      - '/**/flake.nix'
+      - '/**/flake.lock'
+      - '/**/package.json'
+      - '/**/bun.lock'
+      - '/.github/workflows/**/*'
+      - '/nix/packages/git-crates.nix'
+      - '/devenv.nix'
+      - '!/**/.devenv/**/*'
+      - '!/target/**/*'
+      - '!/result/**/*'
+      - '!/.structure/**/*'
+      - '!/site/node_modules/**/*'
+    tags: [check-fast, check-static, devenv]
+    options: {runFromWorkspaceRoot: true}
   # Each commit since the last v* tag, under cliff.toml's require_conventional.
   # cliff.toml is its input. The history it reads too is none, so it never replays.
   commits:

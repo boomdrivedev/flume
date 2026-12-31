@@ -70,6 +70,9 @@ required = [
   # Off since 30 December 2026, until GitHub's jobs run the newer Sluice.
   # Then they come back here, all together.
   # "site:release",
+  # Off until this gate can reach GitHub, which `headwater check` asks whether
+  # main held each commit: the executor above gives a check localhost alone.
+  # "root:pins",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]

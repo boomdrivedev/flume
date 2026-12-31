@@ -55,7 +55,7 @@ among them. The devenv shell SHALL refuse to evaluate where
 
 ### Requirement: Three layers and the gate
 
-Each check SHALL carry one layer, `check-fast`, `check-openspec`,
+Each check but `root:pins` SHALL carry one layer, `check-fast`, `check-openspec`,
 `check-tools` or `check-live`, and each that reads only what a change declares, with no
 key and no network, `check-static` beside it.
 `.config/sluice.toml` SHALL require `#check-static` and
@@ -252,6 +252,43 @@ a Markdown file for its words or its form, a record's number among them
 
 - **WHEN** `root:openspec` runs over an open change whose requirement has no scenario
 - **THEN** it fails naming the change and the requirement
+
+### Requirement: Main holds no commit that a producer's main lacks
+
+`root:pins` SHALL run `headwater check` over `.config/headwater.toml`,
+which names the branch `main` for each repository of the family that a
+lock of Cargo, devenv or the flake records. The task SHALL carry no
+layer. `main` alone SHALL require it, by its name, and `main`'s list
+SHALL hold it as a comment until the gate can reach GitHub
+(`each-pin-on-main-is-on-its-dependency-channel`).
+
+#### Scenario: A commit of another repository's bolt
+
+- **WHEN** `root:pins` runs over a tree whose `Cargo.lock` names a commit of weir that weir's `main` lacks
+- **THEN** it fails naming the crate, the commit and the branch
+
+#### Scenario: A bolt takes such a commit
+
+- **WHEN** a bolt's gate tests a candidate that takes a commit of weir's bolt
+- **THEN** it runs no `root:pins`
+
+### Requirement: The pins' check reads every lock and names every producer
+
+`root:pins-declared`, tagged `check-static` beside `check-fast`, SHALL
+fail naming each repository of `boomdrivedev` that `Cargo.lock`,
+`devenv.lock` or `flake.lock` records and `.config/headwater.toml` does
+not name. It SHALL fail naming each tracked lock, manifest or workflow
+that is no input of `root:pins`. It SHALL ask nothing outside the tree.
+
+#### Scenario: A repository with no branch
+
+- **WHEN** `root:pins-declared` runs over a tree whose `.config/headwater.toml` does not name weir
+- **THEN** it fails naming weir and `Cargo.lock`
+
+#### Scenario: A lock that is no input
+
+- **WHEN** `root:pins-declared` runs over a tree whose `root:pins` leaves out `Cargo.lock`
+- **THEN** it fails naming `Cargo.lock`
 
 ### Requirement: check-openspec checks the specs and the open changes
 
