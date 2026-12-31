@@ -1879,7 +1879,7 @@ An ask SHALL wait for one read of the status 20 seconds at most, whatever holds 
 
 ### Requirement: No wait on another tool about one place holds another place
 
-`flume host` SHALL ask the claim store for what a start is given before it takes the lock of the host's room. A stage that waits for room SHALL keep its turn for 2 seconds of that ask, and the others SHALL start meanwhile where it takes longer. `flume host` SHALL ask the merge queue again for the worktrees that it refused beside its looks, one such run at a time (`a-call-that-can-wait-never-holds-a-queue`).
+`flume host` SHALL ask the claim store for what a start is given before it takes the lock of the host's room. A stage that waits for room SHALL keep its turn for 2 seconds of that ask, or of its context's, and the others SHALL start meanwhile where it takes longer. `flume host` SHALL ask the merge queue again for the worktrees that it refused beside its looks, one such run at a time (`a-call-that-can-wait-never-holds-a-queue`).
 
 #### Scenario: A silent claim store holds no other place
 

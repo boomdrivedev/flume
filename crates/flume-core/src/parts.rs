@@ -709,6 +709,18 @@ impl Engine {
         }
         let mut status = host.map(|host| host.status.clone()).unwrap_or_default();
         status.older(now.saturating_sub(host.map_or(now, |host| host.read_at)));
+        // A stage's reason and its entry's are one, as its start asks now.
+        for queued in &mut status.queue {
+            let held = every.held.iter().find(|held| held.place.id == queued.place);
+            let index = held.and_then(|held| {
+                let mut stages = held.stages.iter();
+                stages.position(|stage| stage.name == queued.stage)
+            });
+            let asking = index.map(|index| (queued.place.clone(), index));
+            if let Some((wants, _)) = asking.and_then(|of| self.unread_contexts.asking(&of)) {
+                queued.wants = wants;
+            }
+        }
         status.unread_places = every
             .unread
             .into_iter()

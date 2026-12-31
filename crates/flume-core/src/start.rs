@@ -696,13 +696,14 @@ impl Engine {
                 Ok(claim) => break claim,
                 Err(Unclaimed::Not(start)) => return start,
                 Err(Unclaimed::Context(wanted)) => {
-                    _reads = self.unread_contexts.begin(&of);
+                    _reads = self.begins_context(&of, &wanted);
                     context = Some(self.context_of(&of, &wanted));
                 }
                 Err(Unclaimed::Claims) => {
                     let Some(read) = self.store.read(id) else {
                         return Start::NoPlace;
                     };
+                    let _asks = self.begins_claims(&read.state, index);
                     claims = Some(self.start_claims(&read.state, index));
                 }
             }

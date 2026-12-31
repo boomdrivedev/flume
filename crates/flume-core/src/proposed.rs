@@ -17,6 +17,7 @@
 //! the id. Its correlation id is then the elaboration that it runs, else its
 //! own id.
 
+use crate::context::ReadingContext;
 use crate::subject::refused_elaboration;
 use crate::Engine;
 use flume_seams::*;
@@ -142,6 +143,19 @@ impl Engine {
     /// claim store.
     pub(crate) fn asks_for_claims(&self, held: &HeldState) -> bool {
         held.place.claims_origin.is_some() && held.place.binding.claims.is_some()
+    }
+
+    /// Begins the read of what the claim store gives the start of the stage at
+    /// `index` of `held`, by which status says what the start waits on; none
+    /// where a read for it runs.
+    pub(crate) fn begins_claims(
+        &self,
+        held: &HeldState,
+        index: usize,
+    ) -> Option<ReadingContext<'_>> {
+        let of = (held.place.id.clone(), index);
+        let store = held.place.binding.claims.clone().unwrap_or_default();
+        self.unread_contexts.begin(&of, store, self.host.now())
     }
 
     /// What a start of the stage at `index` of `held` is given of the claim

@@ -1116,9 +1116,9 @@ impl Queue {
     }
 }
 
-/// How long a stage that waits for room keeps its turn while the claim store is
+/// How long a stage that waits for room keeps its turn while another tool is
 /// asked for its start. The others start meanwhile where it takes longer.
-const CLAIMS_FIRST: std::time::Duration = std::time::Duration::from_secs(2);
+const READ_FIRST: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What the claim of a stage that waits for room wants read before it.
 enum Wanted {
@@ -1133,24 +1133,40 @@ struct WaitingRead {
     claims: BTreeMap<StageOf, StartClaims>,
 }
 
-/// What the claim store gave the start of a stage, or the panic of its read.
-type ClaimsRead = (StageOf, std::thread::Result<StartClaims>);
+/// What was read for the start of a stage.
+enum FirstRead {
+    Context(Result<StartContext, ContextUnread>),
+    Claims(StartClaims),
+}
+
+/// What was read for the start of a stage, or the panic of its read.
+type ReadFor = (StageOf, std::thread::Result<FirstRead>);
 
 impl WaitingRead {
-    /// Takes the claims `read`, whose stage can then be claimed, and gives how
-    /// many were read: none where the time for it passed. A panic in the read is
-    /// the caller's, as one that a stop of flume host halts it with.
+    /// Takes what was `read`, whose stage can then be claimed, and gives how
+    /// many reads ended: none where the time for it passed. A stage whose
+    /// context was not read keeps its wait, and this run reads it no second
+    /// time. A panic in the read is the caller's, as one that a stop of flume
+    /// host halts it with.
     fn take(
         &mut self,
-        read: Result<ClaimsRead, std::sync::mpsc::RecvTimeoutError>,
+        read: Result<ReadFor, std::sync::mpsc::RecvTimeoutError>,
         tried: &mut BTreeSet<StageOf>,
     ) -> usize {
-        let Ok((of, claims)) = read else {
+        let Ok((of, read)) = read else {
             return 0;
         };
-        let claims = claims.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        tried.remove(&of);
-        self.claims.insert(of, claims);
+        match read.unwrap_or_else(|panic| std::panic::resume_unwind(panic)) {
+            FirstRead::Context(Err(_)) => {}
+            FirstRead::Context(read) => {
+                tried.remove(&of);
+                self.contexts.insert(of, read);
+            }
+            FirstRead::Claims(claims) => {
+                tried.remove(&of);
+                self.claims.insert(of, claims);
+            }
+        }
         1
     }
 }
@@ -1494,9 +1510,9 @@ impl Engine {
     /// made only where its turn still stands. A stage with a source that
     /// could not be asked is passed over for a minute, and the source is
     /// asked again after it once the room that the stage needs is free. What
-    /// the claim store gives a start is asked under no lock too. The stage
-    /// keeps its turn for [`CLAIMS_FIRST`], and the others start meanwhile
-    /// where the store takes longer.
+    /// the claim store gives a start is asked under no lock too. A stage keeps
+    /// its turn for [`READ_FIRST`] of each such ask, and the others start
+    /// meanwhile where it takes longer.
     /// Whether any stage waits comes from memory, once every place was read
     /// into it, so no place is read where none does.
     pub fn start_waiting(&self) {
@@ -1527,44 +1543,43 @@ impl Engine {
                     Some(next) => next,
                     None if asked == 0 => return,
                     // A stage can come to wait, or room can come free, while
-                    // the claim store is asked.
+                    // another tool is asked.
                     None => {
-                        asked -= first.take(read.recv_timeout(CLAIMS_FIRST), &mut tried);
+                        asked -= first.take(read.recv_timeout(READ_FIRST), &mut tried);
                         continue;
                     }
                 };
-                match claim {
+                let wanted = match claim {
                     Ok(claim) => {
                         self.open(&of.0, claim);
+                        continue;
                     }
-                    Err(Wanted::Context(wanted)) => {
-                        // Another settle may read it now.
-                        let Some(_reads) = self.unread_contexts.begin(&of) else {
-                            continue;
-                        };
-                        let read = self.context_of(&of, &wanted);
-                        // A stage whose context was not read keeps its wait, and
-                        // this run reads it no second time.
-                        if read.is_ok() {
-                            tried.remove(&of);
-                            first.contexts.insert(of, read);
-                        }
-                    }
-                    Err(Wanted::Claims) => {
-                        let Some(held) = self.store.read(&of.0).map(|read| read.state) else {
-                            continue;
-                        };
-                        let reads = reads.clone();
-                        scope.spawn(move || {
-                            let index = of.1;
-                            let claims = || self.start_claims(&held, index);
-                            let claims = std::panic::AssertUnwindSafe(claims);
-                            let _ = reads.send((of, std::panic::catch_unwind(claims)));
-                        });
-                        asked += 1;
-                        asked -= first.take(read.recv_timeout(CLAIMS_FIRST), &mut tried);
-                    }
-                }
+                    Err(wanted) => wanted,
+                };
+                let Some(held) = self.store.read(&of.0).map(|read| read.state) else {
+                    continue;
+                };
+                let reading = match &wanted {
+                    Wanted::Context(wanted) => self.begins_context(&of, wanted),
+                    Wanted::Claims => self.begins_claims(&held, of.1),
+                };
+                // Another settle may read it now.
+                let Some(reading) = reading else {
+                    continue;
+                };
+                let reads = reads.clone();
+                scope.spawn(move || {
+                    let ask = || match &wanted {
+                        Wanted::Context(wanted) => FirstRead::Context(self.context_of(&of, wanted)),
+                        Wanted::Claims => FirstRead::Claims(self.start_claims(&held, of.1)),
+                    };
+                    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(ask));
+                    // The stage is passed over while its read stands.
+                    drop(reading);
+                    let _ = reads.send((of, read));
+                });
+                asked += 1;
+                asked -= first.take(read.recv_timeout(READ_FIRST), &mut tried);
             }
         });
     }

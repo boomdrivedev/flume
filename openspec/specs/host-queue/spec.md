@@ -185,6 +185,20 @@ The person's form SHALL give, under each stream, each start that holds its room 
 - **WHEN** the unit test `a_streams_starts_are_given_under_their_labels` gives the person's form of a stream `build` with six starts, two under `operation`, four under none, and its pool's accounts `work-1` and `work-2`
 - **THEN** the two are named under `label operation`, the four under `no label: 4 agents running`, each with its account and its observation, and each account's line names its starts
 
+### Requirement: A stage whose start asks another tool says so meanwhile
+
+While flume host asks a source of a stage's context, or the claim store, for what the stage's start is given, status SHALL give that as what the stage waits on, ahead of every other reason, naming the source, when it was asked, and that it has not answered yet. This SHALL hold whether or not the stage waits for room, and its entry in the queue SHALL give the same (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: While a command runs
+
+- **WHEN** the engine scenario "stage context: a slow command holds up no other start" holds the command of a first stage's start and reads its place's status
+- **THEN** the stage waits on the source `boom`, which has not answered yet, since the ask
+
+#### Scenario: While the claim store is silent
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_to_a_talk_and_no_other_start` holds the resume of a talk at the fake claim store and reads the queue in status
+- **THEN** the talk's entry says that the store has not answered yet
+
 ### Requirement: A stage that waits on a source of its context says so
 
 A stage waiting for room whose context has a source that could not be asked SHALL give that as its reason, naming the source, with why and with the command's words. The reason SHALL come after a process that runs the stage's conversation, and ahead of every other reason that holds a waiting stage. Such a stage SHALL count as ahead of no other (`each-wait-names-whom-or-what-it-waits-on`).

@@ -586,7 +586,16 @@ impl Engine {
             }
         }
         for (index, stage) in status.stages.iter_mut().enumerate() {
-            stage.waits = stage_wait(held, index, queued);
+            // What its start asks another tool for now says more than what held
+            // it before.
+            let asking = self.unread_contexts.asking(&(place.id.clone(), index));
+            stage.waits = match asking {
+                Some((wants, at)) => Some(StageWait::Host {
+                    wants,
+                    since: Some(at),
+                }),
+                None => stage_wait(held, index, queued),
+            };
         }
         let count = on_branch.as_ref().map(Vec::len);
         let waiting = waiting_now(held, count);

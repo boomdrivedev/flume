@@ -7646,6 +7646,22 @@ mod tests {
             };
             let waits = until(|| gate.0.waiting() == 1).await;
             assert!(waits, "the resume asks the claim store nothing");
+            // Status says what the resume waits on.
+            let status = {
+                let (world, talk) = (world.clone(), talk.clone());
+                core(&tasks, move || match world.engine().status(None) {
+                    flume_core::Answer::Status { host, .. } => {
+                        let mut queue = host.queue.into_iter();
+                        queue.find(|queued| queued.place == talk)
+                    }
+                    _ => None,
+                })
+            };
+            let status = tokio::time::timeout(WITHIN, status).await;
+            let words = status.expect("the status waits for the claim store");
+            let queued = words.expect("a core").expect("the talk waits");
+            let words = queued.wants.words();
+            assert!(words.contains("has not answered yet"), "{words}");
             let other = {
                 let world = world.clone();
                 core(&tasks, move || {

@@ -11,10 +11,10 @@
 //! (code-outside-a-profile-names-no-tool).
 
 use crate::settings::{with_drive, Resolved};
-use crate::{lock, Engine};
+use crate::{lock, Engine, RoomWanted};
 use flume_seams::{
-    Answered, ContextEntry, ContextGives, ContextRead, ContextSource, Given, HeldState, Layer,
-    Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
+    rfc3339_of, Answered, ContextEntry, ContextGives, ContextRead, ContextSource, Given, HeldState,
+    Layer, Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -341,7 +341,7 @@ pub struct ContextsUnread(Mutex<Remembered>);
 #[derive(Debug, Default)]
 struct Remembered {
     waits: BTreeMap<StageOf, ContextWait>,
-    reads: BTreeSet<StageOf>,
+    reads: BTreeMap<StageOf, Asking>,
     /// When flume host's clock last rang.
     rung: Option<Seconds>,
 }
@@ -369,7 +369,15 @@ impl ContextWait {
     }
 }
 
-/// A read of a stage's context that runs, over once this is dropped.
+/// What the start of a stage asks another tool for now, since `at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Asking {
+    /// The sources of its context, or the claim store, by their names.
+    source: String,
+    at: Seconds,
+}
+
+/// A read of what a stage's start is given that runs, over once this is dropped.
 pub(crate) struct ReadingContext<'a> {
     memory: &'a ContextsUnread,
     of: StageOf,
@@ -382,21 +390,41 @@ impl Drop for ReadingContext<'_> {
 }
 
 impl ContextsUnread {
-    /// Begins a read of the context of the stage `of`; none where one runs, so
-    /// a command that hangs holds one worker of flume host.
-    pub(crate) fn begin(&self, of: &StageOf) -> Option<ReadingContext<'_>> {
-        lock(&self.0)
-            .reads
-            .insert(of.clone())
-            .then(|| ReadingContext {
-                memory: self,
-                of: of.clone(),
-            })
+    /// Begins at `at` a read of what `source` gives the start of the stage
+    /// `of`; none where one runs, so a command that hangs holds one worker of
+    /// flume host.
+    pub(crate) fn begin(
+        &self,
+        of: &StageOf,
+        source: String,
+        at: Seconds,
+    ) -> Option<ReadingContext<'_>> {
+        let reads = &mut lock(&self.0).reads;
+        if reads.contains_key(of) {
+            return None;
+        }
+        reads.insert(of.clone(), Asking { source, at });
+        Some(ReadingContext {
+            memory: self,
+            of: of.clone(),
+        })
     }
 
-    /// Whether the context of the stage `of` is read now.
+    /// Whether what the start of the stage `of` is given is read now.
     pub(crate) fn reads(&self, of: &StageOf) -> bool {
-        lock(&self.0).reads.contains(of)
+        lock(&self.0).reads.contains_key(of)
+    }
+
+    /// What holds the start of the stage `of` while another tool is asked for
+    /// it, none where none is
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    pub(crate) fn asking(&self, of: &StageOf) -> Option<(RoomWanted, Seconds)> {
+        let Asking { source, at } = lock(&self.0).reads.get(of)?.clone();
+        let why = format!(
+            "it was asked at {} and has not answered yet",
+            rfc3339_of(at)
+        );
+        Some((RoomWanted::Context { source, why }, at))
     }
 
     /// The wait of the stage `of` on a source, none where each answered.
@@ -418,7 +446,7 @@ impl ContextsUnread {
     /// wait stays.
     pub(crate) fn keep_only(&self, waiting: &BTreeSet<StageOf>) {
         let Remembered { waits, reads, .. } = &mut *lock(&self.0);
-        waits.retain(|of, _| waiting.contains(of) || reads.contains(of));
+        waits.retain(|of, _| waiting.contains(of) || reads.contains_key(of));
     }
 
     /// How long after `now` the soonest source may be asked again; none for a
@@ -622,6 +650,34 @@ impl Engine {
             read.given.insert(format!("{SETTING}{}", at + 1), given);
         }
         Ok(read)
+    }
+
+    /// Begins the read of the context `wanted` of the stage `of`, as
+    /// [`ContextsUnread::begin`] does, named by the sources that it asks.
+    pub(crate) fn begins_context(
+        &self,
+        of: &StageOf,
+        wanted: &ContextWanted,
+    ) -> Option<ReadingContext<'_>> {
+        let source = match &wanted.sources {
+            Err(_) => SOURCES.to_string(),
+            Ok(sources) => {
+                let mut asked: Vec<&str> = vec![];
+                for entry in entries(&wanted.stage) {
+                    let stands = stands(entry, &wanted.place, sources);
+                    let command = matches!(
+                        stands,
+                        Stands::Source(_, source)
+                            if matches!(source.gives, ContextGives::Command { .. })
+                    );
+                    if command && !asked.contains(&entry.of()) {
+                        asked.push(entry.of());
+                    }
+                }
+                asked.join(", ")
+            }
+        };
+        self.unread_contexts.begin(of, source, self.host.now())
     }
 
     /// What the command `run` prints for `entry` in `wanted`'s place, or why

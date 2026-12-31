@@ -6,12 +6,13 @@
 //! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 
 use crate::common::*;
-use flume::profiles::claims::boom::Boom;
+use flume::profiles::claims::boom::{Boom, Process};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Where the fixtures are.
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/profiles/fixtures/boom");
@@ -652,6 +653,24 @@ fn the_boom_profile_reads_no_round_of_a_boom_that_cannot_be_asked() {
     );
     fs::write(&code, "0").expect("the help's exit");
     assert!(stand_in.gives_the_variable(), "it is asked again");
+}
+
+/// The claims-profile spec's "A boom that stays silent".
+#[test]
+fn the_boom_profile_ends_a_boom_that_stays_silent() {
+    let stand_in = StandIn::new("boom 0.53.0");
+    let program = stand_in.folder.join("bin/boom");
+    fs::write(&program, "#!/bin/sh\nsleep 600\n").expect("a silent boom");
+    let bound = std::time::Duration::from_secs(1);
+    let seam = stand_in.seam.clone().with_runs(Arc::new(Process { bound }));
+    let asked = std::time::Instant::now();
+    let read = seam.sends("d1", 0);
+    assert!(asked.elapsed() < std::time::Duration::from_secs(60));
+    let said = "boom did not answer within 1 s, and flume ended it";
+    assert!(
+        matches!(&read, SendsRead::CouldNotRead { reason } if reason.contains(said)),
+        "{read:?}"
+    );
 }
 
 /// The claims-profile spec's "A note on a version of a correlation id".
