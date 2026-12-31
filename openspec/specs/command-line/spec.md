@@ -794,6 +794,11 @@ and answer the take, or the refusal, as every act answers (61, 212).
 - **WHEN** the end-to-end test `the_launcher_becomes_the_command_once_its_start_matches` launches a kind whose command stage's program writes its own environment and its process id and exits 3, on a scratch host whose flume host the kit serves and whose terminal is the printed command, and runs the printed line as a person would
 - **THEN** the program runs as the launcher's own process, sees no `FLUME_AGENT` and no `FLUME_SECRET`, and exits 3, and the word says the start matched
 
+#### Scenario: A program that is not there
+
+- **WHEN** the end-to-end test `a_command_whose_program_is_missing_ends_with_its_name_and_where_it_was_looked_for` runs the printed line of a command whose program the host lacks
+- **THEN** the launcher exits 127, its word's `missing` names the program and where it looked, and its output and status say the same
+
 #### Scenario: A start that differs
 
 - **WHEN** the same test runs the printed line again for a second place, with a variable of the start's record changed in its environment

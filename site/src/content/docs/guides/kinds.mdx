@@ -1051,6 +1051,9 @@ transitions = [{ when = { final = "passed" }, to = "passed" }]
 final = true
 ```
 
+A command whose program is not there ends with exit 127, and its end
+names the program and where it was looked for.
+
 Its `params` give the command template what it runs:
 
 | Parameter | Meaning | Left out |

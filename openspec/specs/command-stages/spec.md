@@ -152,6 +152,15 @@ A run SHALL be read stopped with no exit recorded only where no exit stands at a
 - **WHEN** update@1's move is judged stopped with no exit recorded, its exit 0 is then told, and the place settles again
 - **THEN** the move stays failed with its one end, and status gives exit 0, its words saying it was told only once the run was judged
 
+### Requirement: A program that is missing is named with where it was looked for
+
+Where a command's program is not found, its run SHALL end with exit 127 and words that name the program and where it was looked for: the folders of the start's `PATH`, or the program's own path where its command gives one. A kind that takes the exit SHALL have the same words. They SHALL say nothing of a setup (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`).
+
+#### Scenario: A program that is missing
+
+- **WHEN** the engine scenario `command stages: a_program_that_is_missing` has a launcher that did not find its program, for a kind that takes the exit and one that does not
+- **THEN** each end names the program and the folders of the `PATH`
+
 ### Requirement: A failed run is an end that status gives
 
 A failed run SHALL be an end, `failed`, recorded once and delivered to the place's recipients as any end is. Its words SHALL name the session, how its command exited and its output's path, and never what the output holds. Status SHALL give the run's state, its exit and its output's path (`status-reads-each-fact-where-it-lives-and-changes-nothing`).

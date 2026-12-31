@@ -2439,8 +2439,12 @@ fn launch_command(command: &[String]) -> Outcome {
             .env_remove(flume_core::RECORD_VARIABLE);
     }
     let error = run.exec();
+    let why = match &word.missing {
+        Some(missing) => format!("{missing}, so nothing was run"),
+        None => format!("{program} could not be run: {error}"),
+    };
     Outcome {
-        text: format!("refused: {program} could not be run: {error}"),
+        text: format!("refused: {why}"),
         usage: false,
         code: 127,
     }

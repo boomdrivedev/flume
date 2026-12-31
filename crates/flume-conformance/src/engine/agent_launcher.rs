@@ -77,6 +77,7 @@ pub(crate) fn through_the_launcher(
         differed: vec![],
         program: false,
         pid: Some(PID),
+        missing: None,
     };
     let path = format!("{}/{LAUNCHED}", run_folder(&world.store.folder(&id), &who));
     world.store.put_file(
