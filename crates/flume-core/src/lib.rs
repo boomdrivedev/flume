@@ -92,6 +92,7 @@ mod tidy;
 mod turned;
 mod typed;
 mod uncarried;
+mod under_way;
 mod unread;
 mod unsettled;
 mod wait;
@@ -141,6 +142,7 @@ pub use start_record::{
 };
 pub use turned::TAKE_GONE;
 pub use typed::question_notes;
+pub use under_way::UnderWay;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
 pub use wakes::{ClaimsAt, QueueChanges};
 pub use worktree_claims::WorktreeClaims;

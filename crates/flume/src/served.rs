@@ -1748,10 +1748,11 @@ impl Reads for CoreReads {
         &self,
         kept: StatusParts,
         asked: PartsAsked,
+        under: flume_core::UnderWay,
     ) -> Result<StatusParts, String> {
         let build = self.build.clone();
         crate::resident::core(&self.tasks, move || {
-            build().map(|core| core.read_parts(&kept, &asked))
+            build().map(|core| core.read_parts_by(&kept, &asked, &under))
         })
         .await?
     }
@@ -2547,6 +2548,7 @@ pub(crate) mod tests {
             &self,
             kept: StatusParts,
             asked: PartsAsked,
+            _: flume_core::UnderWay,
         ) -> Result<StatusParts, String> {
             self.reads.lock().unwrap().push(asked);
             let gate = self.gate.lock().unwrap().clone();

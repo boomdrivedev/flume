@@ -1,4 +1,4 @@
-use crate::{lock, Log};
+use crate::{lock, Gate, Log};
 use flume_seams::{
     ClaimStore, IntentRead, IntentWords, NotesSent, RoundAct, RoundEnd, RoundNote, RoundRead,
     Seconds, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
@@ -60,6 +60,7 @@ pub struct FakeClaimStore {
     plugin: std::sync::OnceLock<String>,
     state: Mutex<ClaimsState>,
     after_sends: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    ask_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -88,6 +89,22 @@ impl Default for FakeClaimStore {
 }
 
 impl FakeClaimStore {
+    /// Each ask from now on waits at a gate until the test opens it, as those
+    /// of a store whose host takes the connection and stays silent; it answers
+    /// the gate.
+    pub fn hold_asks(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.ask_gate) = Some(gate.clone());
+        gate
+    }
+
+    fn held_up(&self) {
+        let gate = lock(&self.ask_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+    }
+
     /// `files` change with each entry of the store of `drive`. The test
     /// writes them. It names none for any other drive.
     pub fn keeps_in(&self, drive: &str, files: &[PathBuf]) {
@@ -106,6 +123,7 @@ impl FakeClaimStore {
             state: Mutex::default(),
             after_sends: Mutex::default(),
             log: Log::default(),
+            ask_gate: Mutex::default(),
         }
     }
 
@@ -369,6 +387,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn serves(&self, repository: &str, drive: &str) -> Result<(), String> {
+        self.held_up();
         self.log.push(format!("serves {repository} {drive}"));
         match lock(&self.state).refused.get(repository) {
             Some(reason) => Err(reason.clone()),
@@ -377,6 +396,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn variables(&self, id: &str) -> BTreeMap<String, String> {
+        self.held_up();
         match lock(&self.state).older {
             true => BTreeMap::new(),
             false => BTreeMap::from([(CLAIMS_VARIABLE.to_string(), id.to_string())]),
@@ -384,6 +404,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn origin(&self, repository: &str, _drive: &str, id: &str) -> Result<Option<String>, String> {
+        self.held_up();
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
@@ -394,6 +415,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead {
+        self.held_up();
         let mut state = lock(&self.state);
         let origin = correlation
             .filter(|id| {
@@ -421,6 +443,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn round_on(&self, version: &str, drive: &str) -> RoundRead {
+        self.held_up();
         self.log.push(format!("round_on {version} {drive}"));
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
@@ -453,6 +476,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String> {
+        self.held_up();
         self.log.push(format!("proposed_in {version} {drive}"));
         let state = lock(&self.state);
         match &state.unreadable {
@@ -462,6 +486,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal {
+        self.held_up();
         self.log
             .push(format!("withdraw {version} {drive} {reason}"));
         let mut state = lock(&self.state);
@@ -500,6 +525,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn noted(&self, version: &str, drive: &str) -> Result<bool, String> {
+        self.held_up();
         self.log.push(format!("noted {version} {drive}"));
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
@@ -512,6 +538,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {
+        self.held_up();
         self.log.push(format!("sends {drive} {after}"));
         let state = lock(&self.state);
         if let Some(reason) = state.unsendable.get(drive) {
@@ -545,6 +572,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn intent(&self, name: &str, drive: &str) -> IntentRead {
+        self.held_up();
         self.log.push(format!("intent {name} {drive}"));
         let state = lock(&self.state);
         match &state.unreadable {
@@ -560,6 +588,7 @@ impl ClaimStore for FakeClaimStore {
     }
 
     fn kinds(&self) -> Vec<String> {
+        self.held_up();
         self.log.push("kinds");
         lock(&self.state)
             .kinds

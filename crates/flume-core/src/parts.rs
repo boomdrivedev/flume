@@ -25,6 +25,11 @@
 //! ([`PlacePart::rests`]): a read of every place takes it from the parts that
 //! it is given, while the place's held state is the same, and reads the
 //! place's agents again. Its status says when it was read.
+//!
+//! No place's read stands before another's: flume host passes over one that
+//! waits on a tool that does not answer ([`UnderWay`]). Its part then gives its
+//! held state as it stands and the facts that were read of it last, and says
+//! so ([`PlacePart::late`]).
 
 use crate::answer::Ages;
 use crate::base::{base_place, on_branch_in};
@@ -34,12 +39,12 @@ use crate::joined::{EveryPlace, FoundState, PlaceFound, SharedState};
 use crate::observe::Seen;
 use crate::pending::work_is_over;
 use crate::repository::RepositoryPart;
-use crate::status::{merge_queue_by, AgentFacts, CopiesReading, Elsewhere, OwnFacts};
+use crate::status::{AgentFacts, CopiesReading, Elsewhere, OwnFacts};
+use crate::under_way::{FactsFrom, UnderWay};
 use crate::{side_by_side, Answer, Engine, HostStatus, PlaceStatus, UnreadPlace};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Instant;
 
 /// One place as a read found it.
 pub struct PlacePart {
@@ -50,10 +55,67 @@ pub struct PlacePart {
     own: Option<Arc<OwnFacts>>,
     /// Its agents, where a read took them alone.
     agents: Option<AgentFacts>,
+    /// The facts read of it last and when, where the read took its agents
+    /// alone.
+    last: Option<(Arc<OwnFacts>, Seconds)>,
     read_at: Seconds,
 }
 
 impl PlacePart {
+    /// Whether a tool that holds facts of the place has not answered, so the
+    /// part gives those that were read last.
+    pub fn late(&self) -> bool {
+        self.own.as_ref().is_some_and(|own| own.late.is_some())
+    }
+
+    /// The part as it stands, saying that nothing of the place was read since:
+    /// a tool did not answer the read of every part.
+    pub fn as_read_last(&self) -> PlacePart {
+        let mut own = self.own.clone().or_else(|| {
+            let (last, _) = self.last.as_ref()?;
+            Some(last.clone())
+        });
+        if let Some(own) = own.as_mut().filter(|own| own.late.is_none()) {
+            let since = match &self.own {
+                Some(_) => Some(self.read_at),
+                None => self.last.as_ref().map(|(_, at)| *at),
+            };
+            Arc::make_mut(own).as_of(since, false);
+        }
+        PlacePart {
+            own,
+            agents: self.agents.clone(),
+            found: self.found.clone(),
+            last: self.last.clone(),
+            read_at: self.read_at,
+        }
+    }
+
+    /// The part, whose terminal was not read for it, with where `shown` gives
+    /// that its clues show.
+    pub fn shown_as(&self, shown: &PlacePart) -> PlacePart {
+        let mut own = self.own.clone();
+        if let (Some(own), Some(shown)) = (&mut own, &shown.own) {
+            let clues = &mut Arc::make_mut(own).status.clues;
+            if let (Some(clues), Some(shown)) = (clues, &shown.status.clues) {
+                clues.shown_at.clone_from(&shown.shown_at);
+            }
+        }
+        PlacePart {
+            own,
+            agents: self.agents.clone(),
+            found: self.found.clone(),
+            last: None,
+            read_at: self.read_at,
+        }
+    }
+
+    /// The facts read of the place last, and when.
+    fn facts_read(&self) -> Option<(&Arc<OwnFacts>, Seconds)> {
+        let own = self.own.as_ref().map(|own| (own, self.read_at));
+        own.or_else(|| self.last.as_ref().map(|(own, at)| (own, *at)))
+    }
+
     /// The place's path, or none where its own records do not read.
     pub fn place(&self) -> Option<&PlaceId> {
         self.found.place.as_ref()
@@ -88,7 +150,7 @@ impl PlacePart {
     /// stands until something names the place
     /// (flume-host-answers-status-from-the-status-it-keeps).
     pub fn rests(&self) -> bool {
-        self.own.is_some() && self.finished()
+        self.own.is_some() && !self.late() && self.finished()
     }
 
     /// Whether the part serves the place `found` as it stands now: it rests,
@@ -291,7 +353,13 @@ impl Engine {
             host: true,
         };
         let facts = place.map_or(Facts::Every, Facts::Of);
-        let parts = self.read_found(StatusParts::default(), found, &facts, &asked);
+        let parts = self.read_found(
+            StatusParts::default(),
+            found,
+            &facts,
+            &asked,
+            &UnderWay::whole(),
+        );
         let form = Form {
             place: place.cloned(),
             line: false,
@@ -307,6 +375,18 @@ impl Engine {
     /// caller that wants one read again leaves it out of `kept`. All that it asks of the merge
     /// queue and the host's fetcher is answered by one moment.
     pub fn read_parts(&self, kept: &StatusParts, asked: &PartsAsked) -> StatusParts {
+        self.read_parts_by(kept, asked, &UnderWay::whole())
+    }
+
+    /// [`Engine::read_parts`], which passes over the places that `under` names
+    /// and tells it of each other as it asks for its facts
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    pub fn read_parts_by(
+        &self,
+        kept: &StatusParts,
+        asked: &PartsAsked,
+        under: &UnderWay,
+    ) -> StatusParts {
         let mut kept = kept.clone();
         let found = match &asked.places {
             PlacesAsked::Every => {
@@ -327,6 +407,7 @@ impl Engine {
                     found: found.clone(),
                     own: part.own.clone(),
                     agents: found.held().map(|held| self.agent_facts(held)),
+                    last: None,
                     read_at: part.read_at,
                 });
                 let rest = rest.into_iter();
@@ -348,7 +429,7 @@ impl Engine {
             (None, FinishedAsked::Of(only)) => Facts::Unfinished(Some(only)),
             (None, FinishedAsked::None) => Facts::Unfinished(None),
         };
-        self.read_found(kept, found, &facts, asked)
+        self.read_found(kept, found, &facts, asked, under)
     }
 
     /// `parts` with the places `found`, whose facts `facts` says to read, and
@@ -359,8 +440,8 @@ impl Engine {
         found: Vec<PlaceFound>,
         facts: &Facts<'_>,
         asked: &PartsAsked,
+        under: &UnderWay,
     ) -> StatusParts {
-        let until = merge_queue_by();
         // One read observes each start's life once, whatever reads it: its
         // places' agents, the counts of room and the bases' counts
         // (one-observation-says-whether-a-starts-agent-lives).
@@ -379,7 +460,7 @@ impl Engine {
             .iter()
             .map(|half| (half.repository.as_str(), &half.committed.binding))
             .collect();
-        let (mut fresh, copies) = self.read_places(found, facts, &bindings, until);
+        let (mut fresh, copies) = self.read_places(found, facts, &bindings, under);
         let now = self.host.now();
         for (half, copies) in halves.into_iter().zip(copies) {
             let repository = half.repository.clone();
@@ -402,7 +483,7 @@ impl Engine {
                 Facts::Unfinished(id) => Facts::Unfinished(*id),
                 Facts::Every | Facts::Of(_) => Facts::Every,
             };
-            let (moved, _) = self.read_places(moved, &facts, &[], until);
+            let (moved, _) = self.read_places(moved, &facts, &[], under);
             fresh.extend(moved);
         }
         let host = self.read_shown_and_host(&parts, &mut fresh, &seen, asked.host);
@@ -422,7 +503,7 @@ impl Engine {
         mut found: Vec<PlaceFound>,
         facts: &Facts<'_>,
         bindings: &[(&str, &BindingHeld)],
-        until: Instant,
+        under: &UnderWay,
     ) -> (Vec<PlacePart>, Vec<CopiesReading>) {
         found.sort_by(|one, other| one.place.cmp(&other.place));
         let held: Vec<_> = found.iter().map(PlaceFound::held).collect();
@@ -436,35 +517,66 @@ impl Engine {
                     .collect()
             }
         };
+        // One passed over is asked for nothing, so its facts are kept.
+        let read: Vec<bool> = (found.iter().zip(read))
+            .map(|(of, read)| read || (of.held().is_some() && under.passes(&of.id)))
+            .collect();
         let agents_alone = matches!(facts, Facts::Shown(_) | Facts::Unfinished(_));
         let others: Vec<_> = (held.iter().zip(&read))
             .map(|(held, read)| held.filter(|_| agents_alone && !read))
             .collect();
         let agents = side_by_side(&others, |held| held.map(|held| self.agent_facts(held)));
         let read_at = self.host.now();
-        let held: Vec<&HeldState> = (found.iter().zip(&read))
-            .filter(|(_, read)| **read)
-            .filter_map(|(of, _)| of.held().map(|held| &**held))
+        let whole: Vec<&PlaceFound> = (found.iter().zip(&read))
+            .filter_map(|(of, read)| (*read && of.held().is_some()).then_some(of))
+            .collect();
+        let held: Vec<&HeldState> = whole
+            .iter()
+            .filter_map(|of| of.held().map(|held| &**held))
             .collect();
         // One pass over them, so each one's history is read once.
         let _pass = self.history.pass(held.iter().map(|held| &held.place));
-        let mut reads = self.repository_reads(&held, bindings, until);
-        let asks: Vec<_> = held
-            .iter()
+        let mut reads = self.repository_reads(&held, bindings, under.until());
+        let asks: Vec<_> = (whole.iter().zip(&held))
             .enumerate()
-            .map(|(at, held)| (*held, reads.places.remove(&at).unwrap_or_default()))
+            .map(|(at, (of, held))| (*of, *held, reads.places.remove(&at).unwrap_or_default()))
             .collect();
-        let mut own = side_by_side(&asks, |(held, read)| {
-            self.own_facts(held, read.clone(), until)
+        let asked = asks.iter().filter(|(of, ..)| !under.passes(&of.id));
+        under.to_ask(asked.map(|(of, held, _)| (of.id.clone(), asks_its_claims(held))));
+        let mut own = side_by_side(&asks, |(of, held, read)| {
+            let facts = |from| Arc::new(self.own_facts(held, read.clone(), under.until(), from));
+            if under.passes(&of.id) {
+                let last = under.last(&of.id).and_then(|part| part.facts_read());
+                return Some(facts(FactsFrom::Last(last.map(|(own, at)| (&**own, at)))));
+            }
+            if !under.begins(&of.id) {
+                return None;
+            }
+            let own = facts(FactsFrom::Tools);
+            under.ends(&of.id, || PlacePart {
+                own: Some(own.clone()),
+                agents: None,
+                found: (*of).clone(),
+                last: None,
+                read_at,
+            });
+            Some(own)
         })
         .into_iter();
-        drop(asks);
+        drop((asks, held, whole));
         let found = found.into_iter().zip(read).zip(agents);
-        let parts = found.map(|((found, read), agents)| PlacePart {
-            own: read.then(|| own.next()).flatten().map(Arc::new),
-            agents,
-            found,
-            read_at,
+        let parts = found.map(|((found, read), agents)| {
+            let last = || {
+                let (own, at) = under.last(&found.id)?.facts_read()?;
+                Some((own.clone(), at))
+            };
+            PlacePart {
+                last: if read { None } else { last() },
+                own: read.then(|| own.next()).flatten().flatten(),
+                agents,
+                found,
+                read_at,
+            }
         });
         (parts.collect(), reads.named)
     }
@@ -552,6 +664,10 @@ impl Engine {
     pub fn put_together(&self, parts: &StatusParts, form: &Form) -> Answer {
         let now = self.host.now();
         let every = parts.every();
+        let unread = |part: &PlacePart| {
+            let held = part.held().filter(|_| part.own.is_none())?;
+            Some((held.place.id.to_string(), NOT_YET_READ.to_string()))
+        };
         let asked: Vec<&Arc<PlacePart>> = match &form.place {
             None => parts.in_order(),
             Some(id) => {
@@ -563,6 +679,9 @@ impl Engine {
                     .collect();
                 if asked.is_empty() {
                     return Answer::refused(parts.no_place(id));
+                }
+                if let Some((place, why)) = asked.iter().find_map(|part| unread(part)) {
+                    return Answer::refused(format!("the place {place} cannot be read: {why}"));
                 }
                 asked
             }
@@ -593,6 +712,7 @@ impl Engine {
         status.unread_places = every
             .unread
             .into_iter()
+            .chain(asked.iter().filter_map(|part| unread(part)))
             .map(|(place, reason)| UnreadPlace { place, reason })
             .collect();
         let repositories = form.repositories.iter();
@@ -610,6 +730,16 @@ impl Engine {
             repositories,
         }
     }
+}
+
+/// Why a status gives no facts of a place that flume holds.
+const NOT_YET_READ: &str = "a tool that flume host asks about it has not answered yet";
+
+/// Whether a read of the facts of `held` asks the claim store: its current
+/// stage, which delivers claims, has started.
+fn asks_its_claims(held: &HeldState) -> bool {
+    let started = held.current.filter(|at| held.stages[*at].start.is_some());
+    started.is_some_and(|at| held.declared(at).proposes())
 }
 
 /// Which of the places `held`, each none where it does not read, the path

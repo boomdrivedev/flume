@@ -1017,6 +1017,15 @@ Where the merge queue does not answer within a status answer's bound, status SHA
 - **WHEN** the unit test `a_part_last_read_is_printed_with_its_age` prints a place whose `last_read` is 60 seconds old
 - **THEN** the lines say that the merge queue's part is as last read 60 seconds ago, with the words saying why
 
+### Requirement: Status says since when a place's facts were not read anew
+
+Where another tool has not answered about a place, status SHALL give what flume holds of the place as it stands, and its head, its change and whether its stage delivered as flume host read them last. `cannot_read` SHALL say so with the time of that read, or that they are not known yet, and the place's line SHALL end `as read at` that time or `not read yet` (`a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`).
+
+#### Scenario: A silent claim store
+
+- **WHEN** the unit test `a_status_answers_while_the_claim_store_stays_silent` asks the status of a place whose claim store answers nothing, after a change of the place's priority
+- **THEN** the place has the new priority, and its `cannot_read` says that a tool has not answered
+
 ### Requirement: Status says when a finished place was read
 
 Status SHALL give a place whose work is over, with no agent, question or submission of it open, `read_at`: when its git was read, in seconds since 1970. A person SHALL read it as `as read at` with the time of day in the computer's zone, and the day where that is not today. Every other place SHALL have no `read_at` (`flume-host-answers-status-from-the-status-it-keeps`).
