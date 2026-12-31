@@ -619,13 +619,16 @@ fn end_core(stage: &StageHeld) -> Option<EndCore<'_>> {
     })
 }
 
-/// Whether flume found only after the stage ended what cut its agent off:
+/// Whether flume found only after the stage ended what cut its work off:
 /// the run ended once, and its question alone has new words, in place of none
 /// or of how its terminal failed.
 fn found_cut_off(was: &StageHeld, stage: &StageHeld) -> bool {
     let words = |of: &StageHeld| of.end.as_ref().and_then(|end| end.words.clone());
     let says = |of: &StageHeld| words(of).is_some_and(|words| CutOff::of_words(&words).is_some());
-    let ended = matches!(stage.state, StageState::Lost | StageState::NeverBegun);
+    let ended = matches!(
+        stage.state,
+        StageState::Lost | StageState::NeverBegun | StageState::Failed
+    );
     ended && was.end.is_some() && !says(was) && says(stage)
 }
 

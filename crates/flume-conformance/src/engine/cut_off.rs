@@ -4,6 +4,9 @@
 //! (a-lost-stage-waits-for-its-caller,
 //! each-wait-of-a-place-on-its-caller-is-one-question).
 
+use super::command_stages::{
+    command_stage, exits, launcher_says, update_launch, update_of, MOVE, PARAMS, UPDATE_UNTAKEN,
+};
 use super::question_moves::{fix_asking, fix_lost, store_id};
 use super::restart::starting_when_stopped;
 use super::settling::{deliver_fix, fix_begun, write_change};
@@ -114,6 +117,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "cut off: a place that did not read as flume host started is judged at the look that reads it, by the stop before that start",
             cites: &["45", "77", "130"],
             run: a_place_that_reads_late,
+        },
+        Scenario {
+            name: "cut off: a command that the computer's stop or a sign-out cut off, in the middle of its run, before it began or just before flume host ended, says so in status and in the question, and one that failed by itself does not",
+            cites: &["45", "77", "130", "223"],
+            run: a_command_cut_off,
         },
         Scenario {
             name: "cut off: a start that the ending terminal refused, did not answer, never brought up or gave no prompt in the last moments is said to be cut off by the stop, and one whose files were not written, or an hour before, is not",
@@ -737,6 +745,111 @@ fn a_place_that_reads_late(_: &()) -> Outcome {
     waits_on(&world, &id, Waits::Lost, by, RESTARTED)?;
     ensure_eq!(reworded(&world), 1, "the changes of its words");
     ensure_eq!(opened(&world), 1, "the agents opened with no retry");
+    Ok(())
+}
+
+/// What a command's run came to before flume host's next start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    /// Its launcher said that it matched, and it ran till the stop.
+    Runs,
+    /// Its launcher had said nothing yet.
+    NotBegun,
+    /// It told this exit 30 seconds before flume host ended.
+    Told(i32),
+    /// It ended then with no exit told.
+    Killed,
+    /// Its terminal refused it then.
+    Refused,
+    /// It began otherwise than recorded then.
+    Otherwise,
+    /// It told this exit, and flume host ended before it read it.
+    Unread(i32),
+}
+
+fn a_command_cut_off(_: &()) -> Outcome {
+    const RAN: &str = "command failed: The computer restarted while the command ran.";
+    const NOT_BEGUN: &str = "command failed: The computer restarted before the command began.";
+    const OUT: &str = "command failed: You signed out while the command ran.";
+    let stopped = Some(CutOff::ComputerStopped);
+    for (run, signs_out, by, words) in [
+        (Run::Runs, false, stopped, RAN),
+        (Run::Runs, true, Some(CutOff::UserSignedOut), OUT),
+        (Run::NotBegun, false, stopped, NOT_BEGUN),
+        (Run::Told(143), false, stopped, RAN),
+        (Run::Told(2), false, None, "exited with 2"),
+        (Run::Killed, false, stopped, RAN),
+        (Run::Refused, false, stopped, NOT_BEGUN),
+        (Run::Otherwise, false, None, "began otherwise"),
+        (Run::Unread(143), false, stopped, RAN),
+        (Run::Unread(2), false, None, "exited with 2"),
+    ] {
+        command_cut_off(run, signs_out, by, words).map_err(|why| format!("{run:?}: {why}"))?;
+    }
+    Ok(())
+}
+
+fn command_cut_off(run: Run, signs_out: bool, by: Option<CutOff>, words: &str) -> Outcome {
+    let world = World::new();
+    let moves = command_stage(
+        CommandProgram::Repository(MOVE.into()),
+        &["--level", "{{params}}"],
+        None,
+    );
+    let kind = update_of(UPDATE_UNTAKEN, moves);
+    world.kinds.set_kinds(REPOSITORY, vec![kind]);
+    let id = World::id("update", "a");
+    host_looks(&world)?;
+    if run == Run::Refused {
+        world.terminal.refuse_opens("the terminal ends");
+    }
+    world.engine.launch(&update_launch("a", Some(PARAMS)));
+    if !matches!(run, Run::NotBegun | Run::Refused) {
+        launcher_says(&world, "a", 1, 1, run != Run::Otherwise);
+        world.settle(&id);
+    }
+    let ran = World::identity("update", "a", "main.move#1/1", 1);
+    match run {
+        Run::Told(code) => exits(&world, "a", 1, 1, code),
+        Run::Killed => world.terminal.kill(&ran),
+        _ => {}
+    }
+    if !matches!(run, Run::Runs | Run::NotBegun) {
+        world.settle(&id);
+    }
+    if let Run::Unread(code) = run {
+        exits(&world, "a", 1, 1, code);
+    }
+    world.host.advance(30);
+    world.engine().end_own_watch();
+    match signs_out {
+        true => user_signs_out(&world),
+        false => computer_restarts(&world),
+    }
+    let on = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+    ensure_eq!(
+        (on.act, on.stage.as_deref(), on.why, on.cut_off_by),
+        (Act::Retry, Some("main.move#1/1"), Waits::Failed, by),
+        "what status gives the place waiting on"
+    );
+    let asked = waits(&world, &id)?.pop().ok_or("the store asks nothing")?;
+    let says = asked.words.clone().unwrap_or_default();
+    ensure!(
+        says == words || (by.is_none() && says.contains(words)),
+        "the question's words: {says}"
+    );
+    world.restarts_as_it_stood(&id)?;
+    // flume runs nothing by itself, and a retry of the question runs it once.
+    let runs = || world.terminal.log.count("run");
+    let before = runs();
+    world.settle(&id);
+    ensure_eq!(runs(), before, "the runs with no retry");
+    world.terminal.allow_opens();
+    let answer = retry_of(&world, &id, Retry::Current, &asked.key);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+    let again = retry_of(&world, &id, Retry::Current, &asked.key);
+    ensure!(again.refusal().is_some(), "a second retry: {again:?}");
+    ensure_eq!(runs(), before + 1, "the runs after the two retries");
     Ok(())
 }
 

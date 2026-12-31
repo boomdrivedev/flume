@@ -334,7 +334,7 @@ impl Engine {
     pub(crate) fn never_begun(&self, id: &PlaceId, held: &HeldState, start: &StartHeld) {
         let mut end = self.read_out(held, start, true);
         let cut_off = self.cut_off(id, start);
-        end.words = cut_off.map(|of| of.words(false).to_string());
+        end.words = cut_off.map(|of| of.words(StageWork::Agent, false).to_string());
         end.unsettled = held
             .unsettled
             .iter()

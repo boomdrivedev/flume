@@ -8429,11 +8429,14 @@ fn what_cut_a_stage_off_is_read_from_its_words() {
         (CutOff::UserSignedOut, "user_signed_out"),
     ] {
         assert_eq!(serde_json::to_value(of).unwrap(), serde_json::json!(word));
-        for begun in [true, false] {
-            assert_eq!(CutOff::of_words(of.words(begun)), Some(of));
+        for work in [StageWork::Agent, StageWork::Command] {
+            for begun in [true, false] {
+                assert_eq!(CutOff::of_words(of.words(work, begun)), Some(of));
+            }
         }
     }
-    let said = format!("{} Go on.", CutOff::ComputerStopped.words(true));
+    let at_work = CutOff::ComputerStopped.words(StageWork::Agent, true);
+    let said = format!("{at_work} Go on.");
     assert_eq!(CutOff::of_words(&said), None, "an agent's own words");
 }
 

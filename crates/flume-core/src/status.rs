@@ -1622,9 +1622,9 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
     let retry = |why, words| on(Act::Retry, why, stage.since, words);
     // Its end closed with flume's own words where the computer's stop or its
     // user's sign-out made it, so a later stop changes nothing of it.
+    let words = stage.end.as_ref().and_then(|end| end.words.as_deref());
+    let cut_off_by = words.and_then(CutOff::of_words);
     let lost = |why| {
-        let words = stage.end.as_ref().and_then(|end| end.words.as_deref());
-        let cut_off_by = words.and_then(CutOff::of_words);
         let words = words.filter(|_| cut_off_by.is_some()).map(str::to_string);
         retry(why, words).map(|on| WaitingOn { cut_off_by, ..on })
     };
@@ -1678,10 +1678,10 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
         // time, with the failure's words. So does an exit that its kind takes,
         // until the tick after its end takes it
         // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
-        StageState::Failed | StageState::Exited => retry(
-            Waits::Failed,
-            stage.end.as_ref().and_then(|end| end.words.clone()),
-        ),
+        StageState::Failed | StageState::Exited => {
+            let failed = retry(Waits::Failed, words.map(str::to_string));
+            failed.map(|on| WaitingOn { cut_off_by, ..on })
+        }
         // A hibernating stage waits on no move of its caller's, and is
         // never stalled: a resume, a message or its answer wakes it.
         StageState::Hibernating => None,

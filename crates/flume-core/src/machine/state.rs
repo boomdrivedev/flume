@@ -1532,7 +1532,7 @@ impl PlaceState {
     }
 
     /// The question `id` waits on `words` now. Where they say what cut the
-    /// agent of its stage off, the stage's end closes with them, as it does
+    /// work of its stage off, the stage's end closes with them, as it does
     /// where flume read so as the stage ended.
     fn question_words(&mut self, id: &str, words: &str) {
         let Some((key, _)) = self.questions.iter().find(|(_, of)| of.id == *id) else {
@@ -1541,6 +1541,7 @@ impl PlaceState {
         for (why, state) in [
             (Waits::Lost, StageState::Lost),
             (Waits::NeverBegun, StageState::NeverBegun),
+            (Waits::Failed, StageState::Failed),
         ] {
             let own = words
                 .strip_prefix(crate::line::wait_word(why))

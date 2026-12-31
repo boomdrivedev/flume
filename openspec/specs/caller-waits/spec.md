@@ -121,6 +121,15 @@ flume host SHALL keep in memory the stop that its start found, and SHALL judge b
 - **WHEN** the engine scenario `cut off: a place that did not read as flume host started is judged at the look that reads it, by the stop before that start` has the place's store refuse its reads until ten minutes after flume host's start
 - **THEN** the look that reads it has its question say the restart
 
+### Requirement: A command that a stop cut off says so
+
+Where the computer's stop, or its user's sign-out, ended a command stage's run, or came before it began, its failure's words, its question and `cut_off_by` SHALL say so as an agent's do, and flume SHALL run nothing by itself. A run judged in the last run's last moments SHALL be judged once more where it told no exit, or a signal's that a stop sends. One that flume never ran, or that told another exit, SHALL keep its words.
+
+#### Scenario: Commands cut off, and others
+
+- **WHEN** the engine scenario `cut off: a command that the computer's stop or a sign-out cut off, in the middle of its run, before it began or just before flume host ended, says so in status and in the question, and one that failed by itself does not` stops the fake host at each point of a run
+- **THEN** each run that the stop ended says "The computer restarted while the command ran.", its twin of a sign-out or "The computer restarted before the command began.", one that exited 2 or began otherwise says that, and a retry that names the question runs the command once
+
 ### Requirement: A stop explains a terminal that fails a start
 
 A stop ends the terminals too. A start that never began in the last run's last moments SHALL be judged once more where its terminal refused the open or the prompt, gave no answer, or never brought the agent up, and the stop's words SHALL take the place of the terminal's in its question. One that flume failed itself, its files not written, SHALL stay as it is.

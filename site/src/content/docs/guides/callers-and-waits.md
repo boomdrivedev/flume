@@ -930,6 +930,10 @@ The computer restarted while the agent was at work.
 You signed out while the agent was at work.
 ```
 
+A command stage's run that was cut off has failed, and says the same of its
+command: `The computer restarted while the command ran.` A kind that takes
+a command's failure on takes this one too.
+
 A program reads the same in `flume status --json`: `waiting_on` holds
 `cut_off_by`, `computer_stopped` or `user_signed_out`. It is left out for
 every other reason. An agent that had died well before the stop wasn't

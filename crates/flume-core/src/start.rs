@@ -15,9 +15,9 @@ use crate::batch::Carries;
 use crate::context::{asks_a_command, ContextUnread, ContextWanted, StartContext};
 use crate::joined::LeftOpen;
 use crate::machine::asks::runs::{
-    open_refused, AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered,
-    OpeningEnded, PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening,
-    StageClaimed, StartEnded, StartEnds,
+    open_refused, script_unwritten, AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened,
+    OpenUnanswered, OpeningEnded, PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened,
+    RunOpening, StageClaimed, StartEnded, StartEnds,
 };
 use crate::open_sessions::told;
 use crate::prompt::{
@@ -1994,11 +1994,7 @@ impl Engine {
             ..AgentCommand::default()
         };
         if let Err(failure) = self.write_files(id, &folder, &command) {
-            self.run_failed(
-                id,
-                &identity,
-                &format!("{identity}'s script was not written: {failure}"),
-            );
+            self.run_failed(id, &identity, &script_unwritten(&identity, &failure));
             return Start::NotOpened(failure);
         }
         let at = match opens_in {

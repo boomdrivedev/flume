@@ -603,8 +603,8 @@ pub(crate) fn send_refused(identity: &Identity, reason: &str) -> String {
 
 impl CutOffFound {
     /// Whether the place waits on its caller for the stage at `index`, and
-    /// nothing but the stop explains how that stage ended: it is lost or never
-    /// begun, no end of its own words, no act of somebody's
+    /// nothing but the stop explains how that stage ended: its command's run
+    /// failed as one that a stop ends does, or it is lost or never begun, no end of its own words, no act of somebody's
     /// and no close of flume's ended its agent, and in the last moments of that
     /// run its agent's exit was recorded, which does not say why it came, or
     /// its terminal failed to open it or to give it its prompt.
@@ -615,14 +615,17 @@ impl CutOffFound {
         };
         let waits = held.waiting.as_ref().map(|waiting| &waiting.on);
         let waited_on = waits.is_some_and(|on| on.stage.as_ref() == Some(&stage.name));
-        if !waited_on
-            || !matches!(stage.state, StageState::Lost | StageState::NeverBegun)
-            || start.stop_asked
-            || end.unsettled.is_some()
-        {
+        if !waited_on || start.stop_asked || end.unsettled.is_some() {
             return false;
         }
-        if terminal_failed(held, stage) {
+        let judged = match stage.state {
+            StageState::Lost | StageState::NeverBegun => terminal_failed(held, stage),
+            // A command tells its exit itself, so its end holds what its
+            // watch would have given.
+            StageState::Failed if run_stopped(stage) => true,
+            _ => return false,
+        };
+        if judged {
             return stage.since.is_some_and(|at| self.in_the_last_moments(at));
         }
         let by_itself =
@@ -641,14 +644,51 @@ impl CutOffFound {
     }
 }
 
-/// Whether a stop can have made the exit `of`: its program was ended by a
-/// signal that a stop sends, SIGHUP, SIGKILL or SIGTERM, whose code is 128 and
-/// the signal's number, or nothing gives its code. A program that exits with
-/// any other code ended by itself.
+/// Whether a stop can give a program the exit `code`: that of a signal that a
+/// stop sends, SIGHUP, SIGKILL or SIGTERM, 128 and the signal's number. A
+/// program that exits with any other code ended by itself.
+pub(crate) fn stop_gives(code: i32) -> bool {
+    matches!(code, 129 | 137 | 143)
+}
+
+/// How a failure begins of a run whose session `session` began otherwise than
+/// its start recorded.
+pub(crate) fn began_otherwise(session: &str) -> String {
+    format!("`{session}` began otherwise than its start recorded")
+}
+
+/// Why a command was not run, where its script was not written for `failure`.
+pub(crate) fn script_unwritten(identity: &Identity, failure: &str) -> String {
+    format!("{identity}'s script was not written: {failure}")
+}
+
+/// Whether the run of the command stage `stage`, which failed, ended as one
+/// that a stop ends does: with no exit told, its terminal's failure to run it
+/// among them, or with a signal's. One that flume did not run, since its script
+/// was not written or it began otherwise than recorded, did not.
+fn run_stopped(stage: &StageHeld) -> bool {
+    let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+        return false;
+    };
+    let Some(ran) = &end.ran else {
+        return false;
+    };
+    let others = [
+        began_otherwise(&stage.name),
+        script_unwritten(&start.identity, ""),
+    ];
+    let words = end.words.as_deref().unwrap_or_default();
+    ran.exit.is_none_or(stop_gives)
+        && CutOff::of_words(words).is_none()
+        && !others.iter().any(|other| words.starts_with(other))
+}
+
+/// Whether a stop can have made the exit `of`: a signal that a stop sends ended
+/// its program, or nothing gives its code.
 fn stop_can_end(of: &Observation) -> bool {
     match of {
         Observation::Exited { exit } => match exit {
-            Exit::Code { code } => matches!(code, 129 | 137 | 143),
+            Exit::Code { code } => stop_gives(*code),
             Exit::Ended | Exit::Gone => true,
             _ => false,
         },
@@ -689,9 +729,18 @@ impl Decides for CutOffFound {
             return Step::Keep(());
         }
         let stage = &mut held.stages[index];
-        let begun = stage.state == StageState::Lost;
+        let (work, begun) = match stage.state {
+            StageState::Failed => {
+                let start = stage.start.as_ref();
+                (
+                    StageWork::Command,
+                    start.is_some_and(|start| start.begun_at.is_some()),
+                )
+            }
+            state => (StageWork::Agent, state == StageState::Lost),
+        };
         if let Some(end) = &mut stage.end {
-            end.words = Some(self.by.words(begun).to_string());
+            end.words = Some(self.by.words(work, begun).to_string());
         }
         Step::Write(())
     }

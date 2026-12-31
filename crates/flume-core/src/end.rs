@@ -146,7 +146,7 @@ impl Engine {
             let cut_off = self.cut_off(id, &start);
             let end = StageEnd {
                 left_in_pane: left,
-                words: cut_off.map(|of| of.words(true).to_string()),
+                words: cut_off.map(|of| of.words(StageWork::Agent, true).to_string()),
                 ..self.read_out(&held, &start, false)
             };
             self.end_start(id, &identity, StartEnds::Lost, Some(end));

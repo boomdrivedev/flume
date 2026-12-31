@@ -115,6 +115,15 @@ A run SHALL fail where its recorded exit is not 0, it exited 0 with nothing comm
 - **WHEN** update@1's move runs through a terminal that reads its run's state as unknown, and no exit is recorded
 - **THEN** the move's session stays begun, and nothing fails it
 
+### Requirement: A run that a stop cut off fails with the stop's words
+
+A run that the computer's stop or its user's sign-out ended with no exit told, or with the exit of a signal that a stop sends, SHALL fail with words that say so in place of how it exited. Its end SHALL keep its output's path. An exit that the kind takes SHALL be taken as any other.
+
+#### Scenario: A command cut off by a restart
+
+- **WHEN** the engine scenario `cut off: a command that the computer's stop or a sign-out cut off, in the middle of its run, before it began or just before flume host ended, says so in status and in the question, and one that failed by itself does not` reboots the fake host while update@1's move runs
+- **THEN** the move's session is failed, its words saying "The computer restarted while the command ran."
+
 ### Requirement: A run's exit is read again once its program is gone
 
 A run SHALL be read stopped with no exit recorded only where no exit stands at a read made after the settle heard its program gone, with what the run left taken in first (`a-commands-run-script-keeps-its-output-and-tells-its-exit`).

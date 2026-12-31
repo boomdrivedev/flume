@@ -889,6 +889,11 @@ impl FakeTerminal {
         lock(&self.state).open_refusal = Some(reason.into());
     }
 
+    /// Opens and runs are taken again, as before a [`FakeTerminal::refuse_opens`].
+    pub fn allow_opens(&self) {
+        lock(&self.state).open_refusal = None;
+    }
+
     /// The next open or run answers unanswered with `why`, making nothing
     /// yet: its identity reads unknown and its watches' sender is out of
     /// reach, in those words, until a test says what it left, by
