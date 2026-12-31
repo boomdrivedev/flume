@@ -188,3 +188,72 @@ fn an_amendments_words_keep_a_path_as_it_was_written() {
         assert!(!log.contains(part), "flume's log holds the words: {log}");
     }
 }
+
+/// The kind of the states `states` of one region `main`, `path` giving
+/// parameters where one is named, a command's where `command` is one.
+fn of_states(states: &str, given: &[(&str, bool)]) -> flume_seams::Kind {
+    use flume_seams::*;
+    let stage = |command: bool| ChartStage {
+        policy: Policy::Auto,
+        command: command.then(|| StageCommand {
+            program: CommandProgram::Named("deliver".into()),
+            arguments: vec![],
+        }),
+        standing: None,
+        context: None,
+        agents: ChartAgents::Entries(vec![]),
+        join: Join::All,
+        deliverables: vec![],
+        prompt: None,
+        on_fail: None,
+        send_back_limit: None,
+    };
+    let given = given.iter();
+    Kind {
+        name: "deliver".into(),
+        version: 1,
+        branch_prefix: "deliver".into(),
+        starts_unready: false,
+        lands: false,
+        lands_as: None,
+        agents: KindSettings::default(),
+        stages: vec![],
+        label: None,
+        fix: None,
+        fix_limit: None,
+        statechart: Some(KindStatechart {
+            title: "A delivery".into(),
+            text: format!("[kinds.deliver.regions.main]\ninitial = \"put\"\n{states}"),
+            stages: given
+                .map(|(path, command)| (path.to_string(), stage(*command)))
+                .collect(),
+        }),
+    }
+}
+
+/// launching's "A stage that gives no parameters".
+#[test]
+fn a_kind_runs_no_agent_where_no_state_of_its_own_is_an_agents_stage() {
+    use super::runs_no_agent;
+    let state =
+        |name: &str, holds: &str| format!("[kinds.deliver.regions.main.states.{name}]\n{holds}\n");
+    let put = state("put", "machine = \"command\"");
+    let asked = state("put", "decision = { kind = \"ship\", answers = [\"yes\"] }");
+    let command = [("main.put", true)];
+    assert!(runs_no_agent(&of_states(&put, &command)), "a command alone");
+    assert!(runs_no_agent(&of_states(&asked, &[])), "a decision alone");
+    assert!(
+        runs_no_agent(&of_states(&asked, &[("main.put", false)])),
+        "a decision that gives parameters, which runs no template"
+    );
+    let mend = put.clone() + &state("mend", "machine = \"stage\"");
+    assert!(
+        !runs_no_agent(&of_states(&mend, &command)),
+        "a stage that gives no parameters"
+    );
+    let within = put + &state("mend.regions.in.states.work", "machine = \"stage\"");
+    assert!(
+        !runs_no_agent(&of_states(&within, &command)),
+        "such a stage in a state's own region"
+    );
+}

@@ -130,6 +130,13 @@ fn a_retry_sets_nothing_up(_: &()) -> Outcome {
     let chart = set_up.statechart.as_mut().ok_or("no statechart")?;
     let mend = chart_stage(listed(1), Deliverable::Commits, "Mend it.");
     chart.stages.insert("main.mend".into(), mend);
+    chart.text.push_str(
+        r#"
+[kinds.deliver.regions.main.states.mend]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "done" }]
+"#,
+    );
     let world = world_of(vec![set_up]);
     let id = delivering(&world, "one")?;
     ensure_eq!(

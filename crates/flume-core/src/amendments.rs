@@ -201,12 +201,34 @@ fn past_its_form(amendment: &Amendment) -> Option<String> {
 }
 
 /// Whether no stage of `kind` runs an agent: it is a base place's, or a
-/// statechart kind with no stage but those that run a command
+/// statechart kind of which each state that runs a template runs the
+/// command's, one whose states are decisions alone among them. The states
+/// are read from the kind's own text, since one that gives no parameters
+/// stands in no list of its stages
 /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 pub(crate) fn runs_no_agent(kind: &Kind) -> bool {
-    let commands =
-        |chart: &KindStatechart| chart.stages.values().all(|stage| stage.command.is_some());
+    let commands = |chart: &KindStatechart| {
+        // A text that does not parse is no kind's that a launch took.
+        let Ok(text) = chart.text.parse::<toml::Table>() else {
+            return false;
+        };
+        let kinds = text.get("kinds").and_then(toml::Value::as_table);
+        kinds.is_some_and(|kinds| !kinds.values().any(runs_an_agent))
+    };
     base_place(kind) || kind.statechart.as_ref().is_some_and(commands)
+}
+
+/// Whether a state of the regions of `of`, a kind's table or a state's, runs a
+/// template other than the command's, through its states' own regions.
+fn runs_an_agent(of: &toml::Value) -> bool {
+    let regions = of.get("regions").and_then(toml::Value::as_table);
+    regions.into_iter().flatten().any(|(_, region)| {
+        let states = region.get("states").and_then(toml::Value::as_table);
+        states.into_iter().flatten().any(|(_, state)| {
+            let machine = state.get("machine").and_then(toml::Value::as_str);
+            machine.is_some_and(|machine| machine != crate::atoms::COMMAND) || runs_an_agent(state)
+        })
+    })
 }
 
 /// Why the place `held` keeps no amendment: it runs no agent of a unit.

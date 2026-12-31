@@ -79,6 +79,11 @@ A place whose kind has no stage of an agent SHALL get no readiness, whichever wa
 - **WHEN** the engine scenarios `commands alone:` launch, offer, retry and go on with a place of a kind whose stages all run commands, in a repository whose readiness fails, and launch a kind of one agent's stage and one of a command and an agent
 - **THEN** each command runs with no readiness run, and the two other places are readied
 
+#### Scenario: A stage that gives no parameters
+
+- **WHEN** the core's test `a_kind_runs_no_agent_where_no_state_of_its_own_is_an_agents_stage` reads a kind of a command alone, of a decision alone, and of a command beside a stage that gives no `params`, in the same region and in a state's own
+- **THEN** the first two run no agent, and the last two do
+
 ### Requirement: A launch is refused whole
 
 A launch SHALL be refused, naming why, and SHALL leave no worktree, branch or place that it made, when its place, branch or location already stands, but for a branch that it takes up, when its kind reads a change whose name its base or a live place already holds, or when its base's revision cannot be read. No refusal SHALL remove or rename a branch that the launch did not make, and no launch SHALL be refused for want of room (3, 9, 70).
