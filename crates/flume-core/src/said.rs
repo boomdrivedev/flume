@@ -5,9 +5,16 @@
 //! earlier place or on another one
 //! (an-elaboration-stays-open-until-it-is-closed,
 //! an-open-elaboration-stays-with-its-computer).
+//!
+//! A new agent of a talk in the same place, whose session does not go on,
+//! gets what was said so far in its prompt.
 
+use crate::deliveries::is_owed;
+use crate::drive::stop_short_question;
+use crate::message::{is_message_key, sent};
 use crate::notes::proposed_words;
 use crate::proposed::round_of;
+use crate::talk_round::elaborates;
 use crate::Engine;
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -26,7 +33,99 @@ pub(crate) fn launched_with(brief: &str) -> Option<&str> {
     Some(cut.map_or(brief, |at| &brief[..at]))
 }
 
+/// What the words of a talk so far begin with, in the prompt of a new agent.
+const SO_FAR: &str = "Your talk began before you, in a session that does not go on here. This is what was said in it, in order. Do not ask again what has its answer:";
+
+/// The `words` of `question`, then its answer, what was asked back, or that it
+/// has none.
+fn asked_words(words: &str, question: &QuestionFacts) -> String {
+    let by = |by: &Option<String>| by.clone().unwrap_or_else(|| "the caller".into());
+    let answer = match (&question.answer, &question.asked_back) {
+        (Some(answer), _) => format!("{} answered: {}", by(&answer.by), answer.words),
+        (None, Some(back)) => {
+            format!(
+                "{} asked back, and did not answer: {}",
+                by(&back.by),
+                back.words
+            )
+        }
+        (None, None) => "It has no answer.".to_string(),
+    };
+    format!("It was asked: {words}\n{answer}")
+}
+
 impl Engine {
+    /// What was said so far in the talk at `index` of `held`, for a new agent
+    /// that does not go on with its session: each question of its agents with
+    /// its answer, and each message that they confirmed, in order, then the
+    /// versions that wait for the person. `given` is what the agent is given
+    /// besides, and nothing of it comes twice. None for a stage that is no talk
+    /// of an open elaboration, or that did not start before. It is read from
+    /// the place's own state and the deliveries alone, so no start waits on a
+    /// store of claims (an-elaboration-stays-open-until-it-is-closed).
+    pub(crate) fn said_so_far(
+        &self,
+        held: &HeldState,
+        index: usize,
+        given: &str,
+    ) -> Option<String> {
+        let stage = &held.stages[index];
+        if stage.start.is_none() || !elaborates(held, index) {
+            return None;
+        }
+        let mut said: Vec<(String, String)> = vec![];
+        for end in &held.ends {
+            let own = matches!(&end.of, EndOf::Stage { stage: of, end, .. }
+                if *of == stage.name && !end.is_flumes_own());
+            let asked = stop_short_question(&held.place.id.to_string(), end).filter(|_| own);
+            let Some(question) = asked.map(|asked| asked.facts) else {
+                continue;
+            };
+            let Some(words) = &question.words else {
+                continue;
+            };
+            let answer = question.answer.as_ref().map(|answer| &answer.words);
+            let back = question.asked_back.as_ref().map(|back| &back.words);
+            let comes = given.contains(words.as_str())
+                && answer.or(back).is_none_or(|of| given.contains(of.as_str()));
+            if !comes {
+                said.push((question.asked_at.clone(), asked_words(words, &question)));
+            }
+        }
+        if let Some(address) = Self::address_of(held) {
+            // An earlier place of the same name had the same address.
+            let from = held.trace.as_ref().map_or(0, |trace| trace.from);
+            let owing = self.owing();
+            let confirmed = owing.in_order().filter(|delivery| {
+                is_message_key(&delivery.key)
+                    && crate::amendments::of_message(&delivery.key).is_none()
+                    && delivery.recorded_at >= from
+                    && delivery.readers.contains(&address)
+                    && !is_owed(delivery, &address)
+            });
+            for delivery in confirmed {
+                let (from, words) = sent(&delivery.message);
+                if !given.contains(&words) {
+                    let from = from.unwrap_or_else(|| "The caller".into());
+                    said.push((
+                        rfc3339_of(delivery.recorded_at),
+                        format!("{from} wrote: {words}"),
+                    ));
+                }
+            }
+        }
+        said.sort_by(|one, other| one.0.cmp(&other.0));
+        let mut said: Vec<String> = said.into_iter().map(|(_, words)| words).collect();
+        let waits = self.versions_waiting(&held.place.id);
+        if !waits.is_empty() {
+            said.push(format!(
+                "Proposed, and waiting for the person's answer: {}.",
+                waits.join(", ")
+            ));
+        }
+        (!said.is_empty()).then(|| format!("{SO_FAR}\n\n{}", said.join("\n\n")))
+    }
+
     /// What was said under `origin` before now, as the drive `drive`'s store
     /// holds it; none where no place of it was launched. Or why the store
     /// cannot be read.
@@ -77,19 +176,7 @@ impl Engine {
             let Some(words) = &question.words else {
                 continue;
             };
-            let by = |by: &Option<String>| by.clone().unwrap_or_else(|| "the caller".into());
-            let answer = match (&question.answer, &question.asked_back) {
-                (Some(answer), _) => format!("{} answered: {}", by(&answer.by), answer.words),
-                (None, Some(back)) => {
-                    format!(
-                        "{} asked back, and did not answer: {}",
-                        by(&back.by),
-                        back.words
-                    )
-                }
-                (None, None) => "It has no answer.".to_string(),
-            };
-            said.push(format!("It was asked: {words}\n{answer}"));
+            said.push(asked_words(words, question));
         }
         Ok((!said.is_empty()).then(|| format!("{BEFORE}{origin}:\n\n{}", said.join("\n\n"))))
     }

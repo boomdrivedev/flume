@@ -238,7 +238,7 @@ fn gathering(world: &World) -> Result<PlaceId, String> {
 }
 
 /// [`gathering`], its talk `conclude` begun.
-fn concluding(world: &World) -> Result<PlaceId, String> {
+pub(super) fn concluding(world: &World) -> Result<PlaceId, String> {
     let id = gathering(world)?;
     world.commit("study/cache", &["gather.md"]);
     world.settle(&id);
@@ -265,7 +265,7 @@ fn reads(world: &World, id: &PlaceId, stage: &str, state: StageState) -> Outcome
 }
 
 /// The id that launched the place.
-fn launch_of(world: &World, id: &PlaceId) -> Result<String, String> {
+pub(super) fn launch_of(world: &World, id: &PlaceId) -> Result<String, String> {
     let held = world.held(id).ok_or("no held state")?;
     held.place
         .launch_id
@@ -888,12 +888,12 @@ fn status_of_an_elaboration(_: &()) -> Outcome {
     Ok(())
 }
 
-const GO_ON: &str = "019b6a10-0010-7c44-a155-6e7f8091a2b3";
+pub(super) const GO_ON: &str = "019b6a10-0010-7c44-a155-6e7f8091a2b3";
 const AGAIN: &str = "019b6a14-9400-7d55-b266-7f8091a2b3c4";
 
 /// The message `id` of ada to the launch `launch`, as the cloud writes it, whose
 /// signature a test's ledger judges.
-fn sent(id: &str, launch: &str) -> Result<Event, String> {
+pub(super) fn sent(id: &str, launch: &str) -> Result<Event, String> {
     Event::read(
         "v10.MemberMessageSent",
         json!({ "message_id": id, "launch_id": launch,
@@ -909,7 +909,10 @@ fn sent(id: &str, launch: &str) -> Result<Event, String> {
 
 /// flume host doing the members' messages as its lead does, each signature
 /// found as `found`, none refused.
-fn does_messages(world: &World, found: &Signature) -> Result<MemberMessagesDone, String> {
+pub(super) fn does_messages(
+    world: &World,
+    found: &Signature,
+) -> Result<MemberMessagesDone, String> {
     let open = world.engine().member_messages_open(LOCAL_DRIVE)?;
     let found = open.into_iter().map(|sent| (sent.id, found.clone()));
     let done = world

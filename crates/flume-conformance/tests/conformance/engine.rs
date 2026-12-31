@@ -201,6 +201,14 @@ fn a_person_asks_back() {
     pass_all("asking back", &engine::asking_back::scenarios(), || ());
 }
 
+/// A talk that waits for its person as long as they need, run alone as a stage
+/// that proposes is
+/// (an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime).
+#[test]
+fn a_talk_waits_for_its_person() {
+    pass_all("waiting talks", &engine::waiting_talks::scenarios(), || ());
+}
+
 /// flume host doing each live control its stores ask, run alone as a stage
 /// that proposes is
 /// (flume-host-does-each-live-control-and-each-host-answers-it).
@@ -587,6 +595,7 @@ fn a_moving_clock_leaves_each_change_said_by_its_events() {
     every.extend(engine::proposing_stages::scenarios());
     every.extend(engine::elaborations::scenarios());
     every.extend(engine::asking_back::scenarios());
+    every.extend(engine::waiting_talks::scenarios());
     every.extend(engine::live_controls::scenarios());
     every.extend(engine::merge_requests::scenarios());
     every.extend(engine::agent_processes::scenarios());

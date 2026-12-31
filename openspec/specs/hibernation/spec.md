@@ -241,7 +241,7 @@ session, as any tidy does (52, 64, 114, 207, 212; core.18).
 
 ### Requirement: A delivery resumes a role whose place hibernates
 
-What is unread, but an amendment, at the address of a place whose current stage hibernates, a role's or its agent's own, SHALL resume it by `delivery`: its start SHALL claim it under the resume's identity, its prompt those deliveries, then the way to stop short, or flume's bare resume's words where none is unread then; recorded handed by `session-start` once received and let go where never begun (146, 213, 214). A stage that waits on its answer SHALL be resumed by that answer alone.
+What is unread, but an amendment, at the address of a place whose current stage hibernates, a role's or its agent's own, SHALL resume it by `delivery`: its start SHALL claim it under the resume's identity, its prompt those deliveries, then the way to stop short, or flume's bare resume's words where none is unread then; recorded handed by `session-start` once received and let go where never begun (146, 213, 214).
 
 #### Scenario: Two messages and an end while asleep
 
@@ -258,15 +258,19 @@ What is unread, but an amendment, at the address of a place whose current stage 
 - **WHEN** a delivery the resume was put waiting for is collected by the address's `flume inbox` before the resume's start fills its prompt, and nothing else is pending
 - **THEN** the resume's prompt is flume's words for a bare resume, then the way to stop short
 
-#### Scenario: A hibernated agent waiting on its answer
-
-- **WHEN** `east/ops`'s talk ended short needing an answer and was hibernated at the end of its keep-open time, and a message comes for `east/ops`
-- **THEN** nothing is resumed, and the message waits until an answer resumes the talk, whose prompt holds the question, the answer and then the message with its confirm (42, 214)
-
 #### Scenario: An amendment's message left unread
 
 - **WHEN** the engine scenario `amendments: an unread message of one resumes nothing` has a caller hibernate a stage by force whose agent has an amendment's message unread, and settles
 - **THEN** nothing is resumed, and the prompt of the next resume ends with the amendment
+
+### Requirement: An answer alone resumes a stage that waits on it
+
+A stage whose agent hibernated on its question SHALL be resumed by the answer alone, and SHALL get what is unread at its address after that answer. The talk of an open elaboration SHALL also wake at a message, its question still open, as proposing-stages says (42, 214).
+
+#### Scenario: A hibernated agent waiting on its answer
+
+- **WHEN** `east/ops`'s talk ended short needing an answer and was hibernated at the end of its keep-open time, and a message comes for `east/ops`
+- **THEN** nothing is resumed, and the message waits until an answer resumes the talk, whose prompt holds the question, the answer and then the message with its confirm (42, 214)
 
 ### Requirement: A role's place holding a batch is not hibernated on its idling
 

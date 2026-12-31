@@ -1307,12 +1307,22 @@ impl Engine {
                     let given = then_words(carried.clone(), told);
                     Ok((way(then_batch(carried)), Some(given)))
                 }
-                None => self
-                    .fill(
+                None => {
+                    let own = fresh_words(&held.stages[index], fresh.as_deref());
+                    // What was said so far goes in the prompt alone. The
+                    // record keeps the start's own words, so a later fresh
+                    // start says it once, as it stands then.
+                    let given = [own.as_deref(), batch].map(Option::unwrap_or_default);
+                    let given = given.join("\n\n");
+                    let own = match self.said_so_far(held, index, &given) {
+                        Some(said) => Some(then_words(said, own.as_deref())),
+                        None => own,
+                    };
+                    self.fill(
                         held,
                         index,
                         &identity,
-                        fresh_words(&held.stages[index], fresh.as_deref()).as_deref(),
+                        own.as_deref(),
                         Some(agent),
                         group.as_ref().map(Option::as_ref),
                         &listed,
@@ -1320,7 +1330,8 @@ impl Engine {
                         batch,
                         claims.and_then(|claims| claims.by.as_ref().ok()),
                     )
-                    .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone())),
+                    .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone()))
+                }
             };
             let waits = match admit {
                 Admit::Queue(queue) => queue.must_wait(

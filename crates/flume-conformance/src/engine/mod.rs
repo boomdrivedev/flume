@@ -95,6 +95,7 @@ pub mod terminal_readings;
 pub mod tidying;
 pub mod titles;
 pub mod typed_answers;
+pub mod waiting_talks;
 pub mod world;
 
 use crate::Scenario;

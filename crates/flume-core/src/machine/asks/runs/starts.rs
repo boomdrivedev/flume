@@ -398,7 +398,8 @@ impl Decides for StageClaimed {
                     words: self
                         .words
                         .clone()
-                        .filter(|_| self.resumed_by != ResumedBy::Caller),
+                        .filter(|_| self.resumed_by != ResumedBy::Caller)
+                        .filter(|words| !crate::hibernate::wakes_asking(words)),
                     conversation: opening.conversation.clone().unwrap_or(Conversation {
                         from: from.n,
                         cause: CarryCause::Hibernated,

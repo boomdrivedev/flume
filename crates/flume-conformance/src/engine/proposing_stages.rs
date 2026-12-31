@@ -4778,7 +4778,7 @@ fn a_talk_cut_off_again_goes_on(_: &()) -> Outcome {
 }
 
 /// The question that draft asks before its account is spent.
-const WHICH_STORE: &str = "Which store holds the log?";
+pub(super) const WHICH_STORE: &str = "Which store holds the log?";
 
 /// The paper place `cache` of an elaboration, on the first of two accounts,
 /// whose draft asked [`WHICH_STORE`] and was let go as that account was spent

@@ -177,7 +177,7 @@ impl Engine {
             _ => "",
         };
         let says = format!(
-            "{SESSION_GONE}, since {why}. No new agent was started.{waits} {next} A new agent gets the notes and the words that wait, and nothing else that was said."
+            "{SESSION_GONE}, since {why}. No new agent was started.{waits} {next} A new agent gets each question with its answer, the messages, the notes and the words that wait, and nothing else that was said."
         );
         let origin = held.place.claims_origin.clone();
         let end = StageEnd {

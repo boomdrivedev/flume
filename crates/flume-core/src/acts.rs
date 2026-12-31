@@ -14,7 +14,7 @@ use crate::drafts::{BY_A_MEMBER, BY_ITS_CALLER};
 use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::ends::tidied_in;
 use crate::hibernate::{
-    hibernated_waiting, hibernating, hibernation_claimed, resume_waits, ResumeKept,
+    asleep_asking, hibernated_waiting, hibernating, hibernation_claimed, resume_waits, ResumeKept,
 };
 use crate::joined::SharedState;
 use crate::launch::and_list;
@@ -2156,8 +2156,14 @@ impl Engine {
         if self.unread_contexts.ask_again(place) {
             self.wake_the_hosts_queues();
         }
-        if let Some(index) = hibernating(held) {
-            let resumed = self.resume_told(place, index, ResumedBy::Message, None, Resuming::Any);
+        // A talk of an open elaboration that sleeps on its question wakes too,
+        // and the question stays open
+        // (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+        let asleep = hibernating(held).map(|index| (index, None));
+        let asleep =
+            asleep.or_else(|| asleep_asking(held).map(|(index, words)| (index, Some(words))));
+        if let Some((index, words)) = asleep {
+            let resumed = self.resume_told(place, index, ResumedBy::Message, words, Resuming::Any);
             if let Err(why) = resumed {
                 self.log(&format!(
                     "the place {place} was not resumed by the message {key}: {why}"

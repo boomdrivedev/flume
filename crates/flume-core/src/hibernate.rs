@@ -43,7 +43,7 @@ use crate::machine::closing::not_ended;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
 use crate::start::{Start, StartReason};
-use crate::talk_round::sleeps;
+use crate::talk_round::{elaborates, sleeps};
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 use serde::{Deserialize, Serialize};
@@ -442,7 +442,9 @@ impl Engine {
     /// started, its start claiming what is unread as its prompt; the place
     /// resumed, none where nothing was. A stage ended short whose agent
     /// hibernated while it was kept open waits on its answer alone, whose
-    /// resume carries what is unread after it.
+    /// resume carries what is unread after it. The talk of an open elaboration
+    /// is woken so too, its question still open
+    /// (an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime).
     pub(crate) fn resume_by_delivery(&self, address: &str) -> Option<PlaceId> {
         // A message of an amendment resumes nothing: it goes with the resume
         // that comes for another reason
@@ -451,8 +453,19 @@ impl Engine {
             return None;
         }
         let held = self.place_at(address)?;
-        let (id, index) = (held.place.id.clone(), hibernating(&held)?);
-        match self.resume_stage(&id, index, ResumedBy::Delivery, None, Resuming::Hibernating) {
+        let id = held.place.id.clone();
+        let resumed = match hibernating(&held) {
+            Some(index) => {
+                let by = ResumedBy::Delivery;
+                self.resume_stage(&id, index, by, None, Resuming::Hibernating)
+            }
+            None => {
+                let (index, words) = asleep_asking(&held)?;
+                let by = ResumedBy::Delivery;
+                self.resume_stage(&id, index, by, Some(words), Resuming::Any)
+            }
+        };
+        match resumed {
             Ok(()) => Some(id),
             Err(why) => {
                 self.log(&format!(
@@ -709,10 +722,36 @@ impl Engine {
     }
 }
 
+/// How the words that wake an agent on its open question begin.
+const WOKEN_ASKING: &str = "Your session hibernated and was woken here ";
+
+/// Whether `words` are flume's that wake an agent on its open question. No
+/// start after that resume is given them again, since the question can have its
+/// answer by then.
+pub(crate) fn wakes_asking(words: &str) -> bool {
+    words.starts_with(WOKEN_ASKING)
+}
+
+/// The talk of an open elaboration that `held` is at, where its agent sleeps on
+/// its question, with the words that wake it while the question stays open.
+pub(crate) fn asleep_asking(held: &HeldState) -> Option<(usize, String)> {
+    let index = hibernated_waiting(held).filter(|index| elaborates(held, *index))?;
+    let end = held.stages[index].end.as_ref()?;
+    Some((index, woken_told(end.words.as_deref().unwrap_or_default())))
+}
+
+/// The words that wake an agent for a message, whose `question` nobody answered
+/// yet.
+fn woken_told(question: &str) -> String {
+    format!(
+        "{WOKEN_ASKING}for the messages below. Your question is still open, and nobody has answered it: {question}\n\nA message is no answer to it. Read the messages, and do what they ask where that needs no answer to your question. Where they change what you ask, ask it again, which takes the place of the open question. Then end your turn, and wait: the answer reaches you here."
+    )
+}
+
 /// The words that wake an agent whose `question` nobody answered yet.
 fn woken_asking(question: &str) -> String {
     format!(
-        "Your session hibernated and was woken here so that a person can talk to you. Your question is still open, and nobody has answered it: {question}\n\nDo no work on your stage before it is answered. End your turn now, and wait: what a person types here comes with the ways to take it, and an answer that they give elsewhere reaches you here. If this session does not hold the work that led to the question, ask it again."
+        "{WOKEN_ASKING}so that a person can talk to you. Your question is still open, and nobody has answered it: {question}\n\nDo no work on your stage before it is answered. End your turn now, and wait: what a person types here comes with the ways to take it, and an answer that they give elsewhere reaches you here. If this session does not hold the work that led to the question, ask it again."
     )
 }
 

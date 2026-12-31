@@ -629,6 +629,43 @@ flume SHALL hibernate the talk of an open elaboration, also one that delivers cl
 - **WHEN** draft, which delivers claims, and in another run conclude, which delivers nothing, each the talk of `elb-1` whose kind does not hibernate it, goes quiet with nothing proposed, and an hour passes
 - **THEN** it stands idle with no notice, then sleeps with its agent ended, and wakes in its session at a message
 
+### Requirement: A question of a talk waits as long as its person needs
+
+A question that the agent of an open elaboration's talk put to a person SHALL never end the talk short by a clock. Past its kept-open time its agent SHALL sleep, holding no room, and status SHALL give since when the talk waits and on whose answer. The answer SHALL go on in the same session, also after a restart of the computer (`an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime`).
+
+#### Scenario: Three questions for a night
+
+- **WHEN** the scenario `waiting talks: three questions out for a night` has the talk of `elb-1` ask a set of three, and 31 minutes and then 9 hours pass
+- **THEN** its question is open at each, its agent sleeps at the second and holds no room, and the answer goes on in the same session after flume host starts again
+
+#### Scenario: The computer starts again
+
+- **WHEN** the scenario `waiting talks: a computer that starts again within the hour` ends the agent that is kept open for its answer, and the answer comes 9 hours later
+- **THEN** it goes on in the same session
+
+#### Scenario: An agent that hangs with no question out
+
+- **WHEN** the scenario `waiting talks: an agent that hangs beside it` has gather, which delivers commits in `elb-1`, quiet for 31 minutes with nothing made and nothing asked
+- **THEN** gather ends short in flume's words
+
+### Requirement: A message wakes a talk that sleeps on its question
+
+A message unread at the address of an open elaboration's talk that sleeps on its question, but an amendment's, SHALL wake it in its session. Its prompt SHALL say that the question is still open, and then give the message. The question SHALL keep its key and take its answer as before, and the message SHALL answer nothing (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: A member's message
+
+- **WHEN** the scenario `waiting talks: a member's message to a talk that sleeps on its question` sends one while conclude sleeps, and in another run while its agent is kept open
+- **THEN** conclude's session wakes once with it, in the second run once its agent slept, the question stays open, and the answer goes on in that session
+
+### Requirement: A new agent of a talk gets what was said so far
+
+Where a new agent starts in an open elaboration's talk that started before, its prompt SHALL give what was said in it, in order: each question with its answer, each message that was confirmed, and the versions that wait. It SHALL give nothing twice that its other words hold. The start's record SHALL keep its own words alone (`an-elaboration-stays-open-until-it-is-closed`).
+
+#### Scenario: The session is gone as the answer comes
+
+- **WHEN** the scenario `waiting talks: a session that is gone` has a talk with a message, an answered question and a version that waits take the answer to its second question, its transcript gone
+- **THEN** a new agent's prompt gives each of them once, in order, and then that answer
+
 ### Requirement: A send back is owed an answer
 
 The agent that was given a send back SHALL owe it one answer: a new version, a question, or its own withdrawal of a version sent back. A message answered meanwhile SHALL NOT count. In a place of no open elaboration, a stage of claims whose agent ends its turn with none SHALL end short with one notice, its words beginning "The agent stopped without an answer to your notes.". After an accept or a drop nothing is owed (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).

@@ -768,6 +768,11 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// The versions that the talk of `id` last read waiting for the person.
+    pub(crate) fn versions_waiting(&self, id: &PlaceId) -> Vec<String> {
+        self.talk_read(id).waits
+    }
+
     /// Makes `change` of what [`Engine::talk_read`] gives, one change of a
     /// place at a time, and writes it where it changed something.
     fn change_talk_read<T>(
