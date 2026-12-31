@@ -1655,6 +1655,15 @@ impl Engine {
         None
     }
 
+    /// The name that the terminal of `display` knows `session` by, where it
+    /// is another than the session's own; none where the resolver carries no
+    /// such terminal.
+    fn known_as(&self, session: &SessionHeld, display: &StreamDisplay) -> Option<String> {
+        let name = session.name.as_deref()?;
+        let terminal = self.resolver.terminal(&display.multiplexer.profile)?;
+        Some(terminal.session_name(name)).filter(|known| known != name)
+    }
+
     /// The host's part of status: the agents running, the bound, the room
     /// and the queue in the order it would start, each stage waiting with
     /// the one reason that holds it, and the same for each stream. What the
@@ -1718,6 +1727,7 @@ impl Engine {
             .map(|(name, stream, display, title)| StreamStatus {
                 name: name.clone(),
                 session: stream.own_session(name),
+                known_as: self.known_as(&stream.own_session(name), &display),
                 sessions: stream.named_sessions(name, &configuration),
                 faults: stream.faults(name, &queue.streams),
                 refused: self.stream_refused(name, stream.fault.as_ref(), &display),

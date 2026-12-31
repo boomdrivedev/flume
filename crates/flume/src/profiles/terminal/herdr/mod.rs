@@ -9,8 +9,9 @@
 //! label or id on flume's server or as `herdr:<pane>@<socket>`; otherwise,
 //! in the herdr session the core names, or flume's own where it names the
 //! terminal's own, the session's server found by `herdr session list` and
-//! started headless where none runs, a name the pinned herdr refuses
-//! refusing the open in herdr's words, the place's tab `<kind>--<name>` in
+//! started headless where none runs, a name that herdr does not take given
+//! as one made from it, and a session that herdr refuses to start refusing
+//! the open in herdr's words, the place's tab `<kind>--<name>` in
 //! that session's workspace of the place's repository and base, labelled
 //! `<repository> <base>`, each made when first needed and recorded by id
 //! and server
@@ -429,6 +430,60 @@ pub const SESSION: &str = "flume";
 /// from, `$XDG_CONFIG_HOME/herdr/sessions/<name>`, `~/.config` where it is
 /// unset; a test's profile sets it to a scratch home.
 pub const SESSION_HOME: &str = "XDG_CONFIG_HOME";
+
+/// The longest name of a session, in bytes, that the pinned herdr, 0.9.5,
+/// takes.
+const SESSION_NAME_LIMIT: usize = 64;
+
+/// The most characters of a session's name that a name made from it keeps.
+const NAME_KEPT: usize = 16;
+
+/// The socket with the longest path of those that herdr keeps in a session's
+/// folder. Its path has to fit in a socket's address.
+const LONGEST_SOCKET: &str = "herdr-client.sock";
+
+/// What the pinned herdr says may stand in a session's name.
+fn may_stand(letter: char) -> bool {
+    letter.is_ascii_alphanumeric() || matches!(letter, '.' | '_' | '-')
+}
+
+/// Whether the pinned herdr takes `name` as a session's, wherever its
+/// folder lies.
+fn takes(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name.len() <= SESSION_NAME_LIMIT
+        && name.chars().all(may_stand)
+}
+
+/// Why no session of herdr's can have the name `name`, with what may stand
+/// in one; none for a name that herdr takes.
+pub fn session_refused(name: &str) -> Option<String> {
+    (!takes(name)).then(|| {
+        format!(
+            "herdr takes no session of this name: ASCII letters, numbers, ., _ and - may stand \
+             in it, {SESSION_NAME_LIMIT} at most, and it is not empty, . or .."
+        )
+    })
+}
+
+/// A name that herdr takes, made from `name`: the first of its letters that
+/// may stand there, with `-` for each run of others, as many as `room`
+/// leaves for them, and the digest of the whole. It is the same each time
+/// for one name, and the digest tells apart two names whose letters are
+/// alike.
+fn made_name(name: &str, room: usize) -> String {
+    let whole = digest(name);
+    let words: Vec<&str> = name
+        .split(|letter| !may_stand(letter))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let most = NAME_KEPT.min(room.saturating_sub(whole.len() + 1));
+    let kept: String = words.join("-").chars().take(most).collect();
+    match kept.trim_matches(['.', '_', '-']) {
+        "" => whole,
+        kept => format!("{kept}-{whole}"),
+    }
+}
 
 /// How often a reading of herdr is taken again while a server starts.
 const POLL: Duration = Duration::from_millis(200);
@@ -1329,15 +1384,54 @@ impl Herdr {
             })
     }
 
+    /// The name that herdr knows the session `name` by: `name` itself where
+    /// herdr takes it, else one made from it ([`made_name`]). A stream's
+    /// session has the stream's name, and a person gives a drive's stream
+    /// any name. herdr also takes no name that leaves a session's sockets
+    /// no room in a socket's address, so a long one is made shorter there
+    /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+    fn herdr_session(&self, name: &str) -> String {
+        let room = self.sessions_home().map_or(SESSION_NAME_LIMIT, |home| {
+            let around = home.join("herdr/sessions").join(LONGEST_SOCKET);
+            socket_path_limit().saturating_sub(around.as_os_str().len() + 1)
+        });
+        if takes(name) && name.len() <= room {
+            return name.to_string();
+        }
+        // A byte is left for the nul that some programs end a path with.
+        let made = made_name(name, room.saturating_sub(1));
+        if takes(name) && name.len() <= made.len() {
+            return name.to_string();
+        }
+        made
+    }
+
+    /// The home that herdr keeps its named sessions under, as its calls
+    /// find it: the profile's own, else the environment's.
+    fn sessions_home(&self) -> Option<PathBuf> {
+        let named = |variable: &str| {
+            std::env::var_os(variable)
+                .filter(|home| !home.is_empty())
+                .map(PathBuf::from)
+        };
+        self.session_home
+            .clone()
+            .or_else(|| named(SESSION_HOME))
+            .or_else(|| named("HOME").map(|home| home.join(".config")))
+    }
+
     /// The socket of `server`: a session's, as `herdr session list`
     /// lists it running, its server started headless where none runs.
     fn socket_of(&self, server: &Server) -> Result<PathBuf, String> {
         match server {
             Server::Socket(socket) => Ok(socket.clone()),
-            Server::Session(name) => match self.running(name)? {
-                Some(socket) => Ok(socket),
-                None => self.start_session(name),
-            },
+            Server::Session(name) => {
+                let name = self.herdr_session(name);
+                match self.running(&name)? {
+                    Some(socket) => Ok(socket),
+                    None => self.start_session(&name),
+                }
+            }
         }
     }
 
@@ -1362,9 +1456,9 @@ impl Herdr {
 
     /// Starts the named session's server headless, apart from this
     /// command, and gives its socket once it answers; a server that ends
-    /// before herdr lists it running refuses in herdr's words, as a name
-    /// the pinned herdr refuses does, its errors kept in a file under
-    /// `servers` of the profile's folder, which that server writes.
+    /// before herdr lists it running refuses in herdr's words, its
+    /// errors kept in a file under `servers` of the profile's folder, which
+    /// that server writes.
     fn start_session(&self, name: &str) -> Result<PathBuf, String> {
         let errors = self
             .folder
@@ -2197,6 +2291,13 @@ impl Herdr {
             let _ = write_record(&*self.records, &record.key, &value);
         }
     }
+}
+
+/// The longest path that a socket's address holds on this host.
+fn socket_path_limit() -> usize {
+    // SAFETY: an address of all zeros is a valid `sockaddr_un`.
+    let address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    address.sun_path.len()
 }
 
 /// The key of the record of the agent an open named `session`.
@@ -3618,6 +3719,10 @@ impl Terminal for Herdr {
         address_typed(&*self.records, NAME, named)
     }
 
+    fn session_name(&self, session: &str) -> String {
+        self.herdr_session(session)
+    }
+
     /// For a window, `<herdr> session attach <name>`, the session's
     /// server found or started first as open does, `<herdr>` the full path
     /// of the herdr the profile's calls run and `XDG_CONFIG_HOME` the
@@ -3636,7 +3741,7 @@ impl Terminal for Herdr {
             );
         }
         let name = match (session, &self.server) {
-            (Some(name), _) => name.to_string(),
+            (Some(name), _) => self.herdr_session(name),
             (None, Server::Session(own)) => own.clone(),
             (None, Server::Socket(socket)) => {
                 return refused(format!(
@@ -3727,7 +3832,7 @@ impl Terminal for Herdr {
                 .map(PathBuf::from))
         };
         let found = match (session, &self.server) {
-            (Some(name), _) => listed_at(name),
+            (Some(name), _) => listed_at(&self.herdr_session(name)),
             (None, Server::Session(own)) => listed_at(own),
             (None, Server::Socket(socket)) => Ok(Some(socket.clone())),
         };
@@ -3913,7 +4018,7 @@ impl Herdr {
             (name.to_string(), found)
         };
         let found = match (session, &self.server) {
-            (Some(name), _) => by_name(name),
+            (Some(name), _) => by_name(&self.herdr_session(name)),
             (None, Server::Session(own)) => by_name(own),
             (None, Server::Socket(socket)) => {
                 let found = sessions.iter().find(|listed| {
@@ -4106,6 +4211,74 @@ mod tests {
     /// Keeps `value` as a record of the profile's under `key`.
     fn record(herdr: &Herdr, key: &str, value: Value) {
         write_record(&*herdr.records, key, &value).expect("a record");
+    }
+
+    #[test]
+    fn a_name_that_herdr_takes_stays_and_every_other_gives_one_of_its_own() {
+        let home = PathBuf::from("/h");
+        let (herdr, folder) = over_records("session-names");
+        let herdr = herdr.with_session_home(&home);
+        for name in ["work", "Test-bakery", "v1.0_b", "-", "--", "W", "7"] {
+            assert_eq!(herdr.session_name(name), name);
+            assert_eq!(session_refused(name), None);
+        }
+        assert_eq!(herdr.session_name(&"w".repeat(60)), "w".repeat(60));
+        let (long, longer) = ("w".repeat(65), "w".repeat(300));
+        let others = [
+            "Test bakery",
+            "Test  bakery",
+            "test bakery",
+            "Test_bakery ",
+            "Test/bakery",
+            "",
+            " ",
+            "!?",
+            "?!",
+            ".",
+            "..",
+            "\u{1f950}",
+            "\u{1f35e}",
+            "B\u{e4}ckerei",
+            "a\0b",
+            "a\nb",
+            &long,
+            &longer,
+        ];
+        let mut made = BTreeSet::new();
+        for name in others {
+            let given = herdr.session_name(name);
+            assert!(takes(&given), "{name:?} gave {given:?}");
+            assert!(given.len() <= NAME_KEPT + 13, "{given:?} is long");
+            assert_eq!(herdr.session_name(name), given, "the same each time");
+            assert_eq!(herdr.session_name(&given), given, "a made name stays");
+            assert!(session_refused(name).is_some(), "{name:?}");
+            assert!(made.insert(given), "{name:?} shares another's session");
+        }
+        assert!(
+            herdr
+                .session_name("Test bakery")
+                .starts_with("Test-bakery-"),
+            "a person can tell whose it is"
+        );
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_name_whose_sockets_find_no_room_under_its_home_gives_a_shorter_one() {
+        // herdr takes 60 letters, and its client's socket has no room under
+        // a longer home.
+        let (herdr, folder) = over_records("session-room");
+        let herdr = herdr.with_session_home("/h".repeat(20));
+        let name = "w".repeat(60);
+        let given = herdr.session_name(&name);
+        assert!(takes(&given) && given.len() < name.len(), "{given}");
+        assert_eq!(herdr.session_name("work"), "work");
+        // Under a longer one still, fewer of its letters stay.
+        let herdr = herdr.with_session_home(format!("/{}", "h".repeat(socket_path_limit() - 51)));
+        let given = herdr.session_name("Test bakery");
+        assert_eq!(given, format!("Te-{}", digest("Test bakery")));
+        assert_eq!(herdr.session_name("Test-bakery"), "Test-bakery");
+        let _ = fs::remove_dir_all(folder);
     }
 
     /// A run's line quotes each word, so the shell reads none of it.

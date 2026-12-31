@@ -1025,6 +1025,7 @@ fn host_status() -> HostStatus {
                 name: Some("work".into()),
                 from: SessionFrom::StreamName,
             },
+            known_as: Some("work-1".into()),
             sessions: vec![NamedSession {
                 name: "work-design".into(),
                 kinds: vec![NamedFor {

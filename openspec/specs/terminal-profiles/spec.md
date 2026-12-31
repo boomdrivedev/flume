@@ -58,10 +58,29 @@ the pane the settings name (94, 107, C.5; records 0018, 0031).
 - **WHEN** under the pinned herdr, with herdr's sessions under a scratch home, a fix's agent opens in the session `work` and another's in `personal`
 - **THEN** herdr lists `work` and `personal` running, `work`'s server holds the workspace `<repository> main` with the first fix's tab `fix--<name>` and its agent's pane, and `personal`'s the other's (107, S82)
 
-#### Scenario: A session name herdr refuses
+#### Scenario: A session herdr refuses
 
-- **WHEN** the core names a session the pinned herdr refuses to start
+- **WHEN** the core names a session the pinned herdr refuses to start, as under a home whose path leaves no session's sockets room
 - **THEN** the open is refused in herdr's words, and nothing of flume's is left open (98; core.29)
+
+### Requirement: Any session's name gives one that herdr takes
+
+The herdr profile SHALL give herdr a session's name as it is where herdr takes it. For any other, and for a longer one whose sockets have no room under herdr's home, it SHALL make one: as many as fit, to 16, of its letters that herdr takes, and 12 hex digits of the SHA-256 of the whole. Open, attach, runs and agents_in SHALL each use it, and the profile's `session_name` SHALL give it (`an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place`).
+
+#### Scenario: Each kind of name
+
+- **WHEN** the unit test `a_name_that_herdr_takes_stays_and_every_other_gives_one_of_its_own` gives names that herdr takes, and names with a space, signs alone, an emoji, no letter and 300 letters
+- **THEN** each of the first stays, and each other gives a name that herdr takes, the same each time and no other's
+
+#### Scenario: A long name under a long home
+
+- **WHEN** a session's name has 60 letters, and herdr's home leaves its client's socket no room
+- **THEN** the name given is shorter, and that of the session `work` under the same home stays
+
+#### Scenario: Drives beside each other under herdr
+
+- **WHEN** under the pinned herdr agents open in the sessions `Test bakery`, `Test-bakery`, an emoji, `!?` and 300 letters
+- **THEN** herdr lists five sessions running, `Test-bakery` by its own name, and attach, runs and agents_in each find an agent's session by the name that the core gives
 
 ### Requirement: herdr starts the agent by agent start
 
@@ -434,10 +453,10 @@ no app of its own (107, 187, C.5; core.29).
 - **WHEN** a profile whose own server is the session `flume` is asked to attach its own for a window, and a profile whose own server is held by its socket alone is asked the same
 - **THEN** the first answers `session attach flume`, and the second refuses, saying herdr attaches by a session's name (187)
 
-#### Scenario: A name herdr refuses
+#### Scenario: A session herdr refuses to attach
 
-- **WHEN** the profile is asked to attach a session whose name the pinned herdr refuses
-- **THEN** attach is refused with herdr's words, as open is for that name (187; core.29)
+- **WHEN** the profile is asked to attach a session that the pinned herdr refuses to start
+- **THEN** attach is refused with herdr's words, as open is for it (187; core.29)
 
 #### Scenario: herdr's app
 
