@@ -183,7 +183,7 @@ impl Engine {
             .map(|wanted| self.read_context(&wanted));
         let context = match context {
             Ok(Ok(context)) => context,
-            Ok(Err(ContextUnread { source, why })) => {
+            Ok(Err(ContextUnread { source, why, .. })) => {
                 return Answer::refused(format!(
                     "the stage {stage} starts with what {source} gives, which flume could not read: {why}"
                 ))
@@ -2151,6 +2151,11 @@ impl Engine {
     /// (a-resume-goes-on-with-the-hibernating-stages-own-session).
     pub(crate) fn message_told(&self, held: &HeldState, key: &str) {
         let place = &held.place.id;
+        // What the message says may be what mends a source of its context
+        // that could not be read, so the source is asked again at once.
+        if self.unread_contexts.ask_again(place) {
+            self.wake_the_hosts_queues();
+        }
         if let Some(index) = hibernating(held) {
             let resumed = self.resume_told(place, index, ResumedBy::Message, None, Resuming::Any);
             if let Err(why) = resumed {

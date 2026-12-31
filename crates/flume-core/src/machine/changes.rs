@@ -1787,6 +1787,9 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
     // The agent in the pane that a start waits beside: the terminal.
     if let (Some(room), Some(told)) = (&stage.room, &mut told.room) {
         told.left.clone_from(&room.left);
+        // The source of its context that was not read, whose words the wait
+        // on the caller has as first read: the source, asked again.
+        told.context.clone_from(&room.context);
     }
     if let (Some(end), Some(told)) = (&stage.end, &mut told.end) {
         if let (Some(closed), Some(told)) = (&end.closed, &mut told.closed) {

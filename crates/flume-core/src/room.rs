@@ -689,6 +689,9 @@ pub(crate) struct Waiting {
     /// Its wait on a source of its context, where the last ask of it
     /// failed.
     pub context: Option<ContextWait>,
+    /// Whether its place waits on its caller for that context, as its state
+    /// says after a restart too, so it waits on no room.
+    pub unread: bool,
     /// Whether its context is read now, for its start.
     pub reads_context: bool,
 }
@@ -736,10 +739,7 @@ impl Waiting {
     /// stream for its place's drive; then the room its queue reads it short of.
     fn room_wanted(&self, queue: &Queue) -> Option<RoomWanted> {
         if let Some(wait) = &self.context {
-            return Some(RoomWanted::Context {
-                source: wait.unread.source.clone(),
-                why: wait.unread.why.clone(),
-            });
+            return Some(wait.unread.wanted());
         }
         queue.paused(&self.stream, &self.drive).or_else(|| {
             queue.wants(
@@ -1475,6 +1475,7 @@ impl Engine {
                             order: room.order,
                             since: stage.since,
                             session: waits_on_session(&room),
+                            unread: room.context.is_some(),
                             live: room.live,
                             live_unread: room.live_unread,
                             words: room.words,
@@ -1509,7 +1510,8 @@ impl Engine {
     /// stage's context asks are asked under no lock, and its claim is then
     /// made only where its turn still stands. A stage with a source that
     /// could not be asked is passed over for a minute, and the source is
-    /// asked again after it once the room that the stage needs is free. What
+    /// asked again after it once the room that the stage needs is free, or
+    /// before it where the repository's or the host's sources changed. What
     /// the claim store gives a start is asked under no lock too. A stage keeps
     /// its turn for [`READ_FIRST`] of each such ask, and the others start
     /// meanwhile where it takes longer.
@@ -1534,6 +1536,8 @@ impl Engine {
         if waiting.is_empty() {
             return;
         }
+        let now = self.host.now();
+        (self.unread_contexts).sources_moved(now, |repository| self.sources_of(repository));
         let mut tried = BTreeSet::new();
         let mut first = WaitingRead::default();
         std::thread::scope(|scope| {
@@ -1571,7 +1575,9 @@ impl Engine {
                 let reads = reads.clone();
                 scope.spawn(move || {
                     let ask = || match &wanted {
-                        Wanted::Context(wanted) => FirstRead::Context(self.context_of(&of, wanted)),
+                        Wanted::Context(wanted) => {
+                            FirstRead::Context(self.context_again(&of, wanted))
+                        }
                         Wanted::Claims => FirstRead::Claims(self.start_claims(&held, of.1)),
                     };
                     let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(ask));
@@ -1867,7 +1873,9 @@ impl Engine {
                 waiting: queue
                     .waiting
                     .iter()
-                    .filter(|waiting| &waiting.stream == name)
+                    // One whose context was not read waits on its caller, and
+                    // lacks no room.
+                    .filter(|waiting| &waiting.stream == name && !waiting.unread)
                     .map(|waiting| WaitingStage {
                         place: waiting.place.clone(),
                         store_id: waiting.store_id.clone(),
@@ -2144,6 +2152,7 @@ mod tests {
             },
             live_unread: None,
             session_refused: false,
+            unread: false,
             context: None,
             reads_context: false,
         }

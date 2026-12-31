@@ -950,6 +950,10 @@ pub enum Waits {
     /// A stage ended short needing an answer, or having found work that
     /// sends the place back to no fix round before it.
     Answer,
+    /// A stage with a source of its context that flume could not read, which
+    /// flume asks again by itself
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    Context,
     /// A stage whose agent was lost (a-lost-stage-waits-for-its-caller).
     Lost,
     /// A stage whose prompt was never begun.
@@ -2883,6 +2887,12 @@ pub struct RoomWait {
     /// None for any other wait.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left: Option<Identity>,
+    /// Which source of the stage's context could not be read, in words, where
+    /// the stage waits for that and not for room: the place then waits on its
+    /// caller. The wait on the caller says it in flume's store
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
 }
 
 /// A stage's wait to carry the conversation of a start whose agent

@@ -341,12 +341,22 @@ impl Decides for StageClaimed {
         // No agent starts short of what a source of its context gives: the
         // stage waits, as one with no usable account does
         // (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
-        let short = self.no_account || matches!(self.context, Some(Err(_)));
+        let unread = self.context.as_ref().and_then(|read| read.as_ref().err());
+        let unread = unread.map(ContextUnread::words);
+        let short = self.no_account || unread.is_some();
         match self.order {
-            None if short => return waits(),
+            None if short => {
+                if let Some(room) = held.stages[index].room.as_mut() {
+                    room.context = unread;
+                }
+                return waits();
+            }
             Some(order) if short || prompt.waits => {
                 let stage = &mut held.stages[index];
                 self.wait(stage, order);
+                if let Some(room) = stage.room.as_mut() {
+                    room.context = unread;
+                }
                 if self.resumes.is_none() {
                     entered(
                         stage,

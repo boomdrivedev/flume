@@ -1813,7 +1813,7 @@ fn the_notice_of_a_question(_: &()) -> Outcome {
     ensure_eq!(
         world.terminal.notices("ops"),
         vec![world.told_of(&format!(
-            "flume: fix--one (x) code needs an answer, its agent kept open for the answer until {until} [stage/code/1/ended-short]; read: flume inbox"
+            "flume: fix--one (x) code needs an answer, its agent kept open for the answer until {until} [stage/code/1/ended-short]; to answer: flume retry fix--one --words \"<answer>\"; where what stands is right as it is: flume finish fix--one; read: flume inbox"
         ), "ops")],
         "the notices to ops"
     );

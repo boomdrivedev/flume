@@ -410,6 +410,7 @@ pub(crate) fn held() -> HeldState {
                 no_round_on: None,
             }),
             room: Some(RoomWait {
+                context: Some("the source boom of its context could not be read".into()),
                 live_unread: None,
                 live: vec![],
                 left: None,
@@ -1330,6 +1331,7 @@ fn the_waiting_move_and_the_stall_bound() {
     for why in [
         Waits::KindWaits,
         Waits::Answer,
+        Waits::Context,
         Waits::Lost,
         Waits::NeverBegun,
         Waits::Dialog,
@@ -1990,6 +1992,7 @@ fn talk() -> HeldState {
         ..StageEnd::default()
     });
     stage.room = Some(RoomWait {
+        context: None,
         order: 4,
         words: Some("we were on the second option".into()),
         carry: Some(CarryFrom {
@@ -2498,6 +2501,7 @@ fn a_wait_on_a_live_session() {
     // A wait on a session live could not read, naming a variable and no
     // path.
     let unread = RoomWait {
+        context: None,
         order: 5,
         words: None,
         carry: None,
@@ -5813,7 +5817,11 @@ fn a_binding() {
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
     });
-    let source = |gives, plugin| ContextSource { gives, plugin };
+    let source = |gives, plugin| ContextSource {
+        gives,
+        plugin,
+        set_in: Some(".config/flume.toml".into()),
+    };
     let run = vec!["rules".into(), "print-all".into()];
     let goals = ContextGives::File {
         path: "GOALS.md".into(),

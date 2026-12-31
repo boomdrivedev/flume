@@ -489,6 +489,11 @@ impl Host for RealHost {
         self.login_environment().get(name).cloned()
     }
 
+    fn program(&self, name: &str) -> Option<String> {
+        let path = self.login("PATH").unwrap_or_default();
+        process::found_on(path.as_ref(), Path::new(name)).map(|file| file.display().to_string())
+    }
+
     /// The host's reading in the file at `path` as it stands now, read
     /// and never written
     /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).

@@ -718,7 +718,7 @@ impl Engine {
             });
             let asking = index.map(|index| (queued.place.clone(), index));
             if let Some((wants, _)) = asking.and_then(|of| self.unread_contexts.asking(&of)) {
-                queued.wants = wants;
+                queued.wants = wants.after(&queued.wants);
             }
         }
         status.unread_places = every

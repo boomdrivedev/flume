@@ -7,12 +7,12 @@
 use flume_core::amendments::AmendmentStatus;
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
-    CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd,
-    Listed, MessageState, MessageWaits, MessageWaitsUntil, OwnStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
-    SessionWait, SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus,
-    StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace,
-    WaitingPlace, WindowOutcome, Woke,
+    ContextSourceStatus, CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus,
+    LastReadStatus, LaunchOrEnd, Listed, MessageState, MessageWaits, MessageWaitsUntil, OwnStatus,
+    OwnTaskStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus,
+    Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StageWait, StandingFound,
+    StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom,
+    UnreadPlace, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, Amendment, AmendmentBy, AnswerHeld, BaseFrom, BindingHeld,
@@ -717,6 +717,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     let left_out = place.context_left_out.iter();
     lines.extend(left_out.map(|entry| format!("  starts without {entry}")));
+    lines.extend(place.context_sources.iter().map(context_source_line));
     lines.extend(copies_lines(place.copies.as_ref(), "  "));
     lines.extend(last_read_line(place.last_read.as_ref(), "  "));
     // The origin its stages that propose name each claim with
@@ -2555,6 +2556,7 @@ fn wait_words(waits: &StageWait) -> String {
     match waits {
         StageWait::Caller { .. } => "its caller's retry, as its kind says".into(),
         StageWait::Readiness { words, .. } => with("its readiness, on its caller's retry", words),
+        StageWait::Context { words, .. } => format!("its caller: {words}"),
         StageWait::Host { wants, .. } => wants.words(),
     }
 }
@@ -2777,6 +2779,10 @@ fn repository_lines(status: &RepositoryStatus) -> Vec<String> {
         (_, _, Some(words)) => format!("  merge queue: not ready: {words}"),
         (_, _, None) => "  merge queue: not ready".to_string(),
     });
+    lines.extend(status.context.iter().map(context_source_line));
+    if let Some(why) = &status.context_unread {
+        lines.push(format!("  context: could not be read: {why}"));
+    }
     lines.push("  kinds:".to_string());
     for kind in &status.kinds {
         let lands = match kind.lands {
@@ -2790,6 +2796,27 @@ fn repository_lines(status: &RepositoryStatus) -> Vec<String> {
         });
     }
     lines
+}
+
+/// A source of context: what gives it, the program that its name finds, the
+/// file that sets it, and the host's file that it stands over
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+fn context_source_line(source: &ContextSourceStatus) -> String {
+    let gives = match (&source.file, source.run.first(), &source.program) {
+        (Some(file), ..) => format!("the file {file}"),
+        (None, Some(_), Some(program)) => format!("{}, running {program}", source.run.join(" ")),
+        (None, Some(name), None) => format!(
+            "{}, and no program {name} is found in the login environment",
+            source.run.join(" ")
+        ),
+        (None, None, _) => "nothing".to_string(),
+    };
+    let set = source.set_in.as_deref().unwrap_or("an unknown file");
+    let over = source.over.as_ref();
+    let over = over.map_or(String::new(), |file| {
+        format!(", over the one set in {file}")
+    });
+    format!("  context {}: {gives}; set in {set}{over}", source.name)
 }
 
 /// The host's facts, with what its terminal's configuration lacks for
@@ -6826,6 +6853,36 @@ mod tests {
                     refused: None,
                 },
             ],
+            context: vec![
+                ContextSourceStatus {
+                    name: "boom".into(),
+                    run: vec!["boom".into(), "rules".into()],
+                    program: Some("/opt/bin/boom".into()),
+                    file: None,
+                    from: Layer::Repository,
+                    set_in: Some(".config/flume.toml".into()),
+                    over: Some("/etc/flume/config.toml".into()),
+                },
+                ContextSourceStatus {
+                    name: "claims".into(),
+                    run: vec!["claims".into(), "print".into()],
+                    program: None,
+                    file: None,
+                    from: Layer::Host,
+                    set_in: Some("/etc/flume/config.local.toml".into()),
+                    over: None,
+                },
+                ContextSourceStatus {
+                    name: "goals".into(),
+                    run: vec![],
+                    program: None,
+                    file: Some("GOALS.md".into()),
+                    from: Layer::Repository,
+                    set_in: Some(".config/flume.toml".into()),
+                    over: None,
+                },
+            ],
+            context_unread: None,
             copies: None,
             last_read: None,
         });
@@ -6838,6 +6895,9 @@ mod tests {
                 "    change: none",
                 "    merge_queue: none",
                 "  merge queue: not ready: main (abc123) holds no .config/flume.toml",
+                "  context boom: boom rules, running /opt/bin/boom; set in .config/flume.toml, over the one set in /etc/flume/config.toml",
+                "  context claims: claims print, and no program claims is found in the login environment; set in /etc/flume/config.local.toml",
+                "  context goals: the file GOALS.md; set in .config/flume.toml",
                 "  kinds:",
                 "    flume/fix@1 lands; refused: the kind flume/fix@1 lands",
                 "    repo/spike@1 does not land",
@@ -7239,6 +7299,7 @@ mod tests {
             params: None,
             rules: vec![],
             context_left_out: vec![],
+            context_sources: vec![],
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
@@ -7954,6 +8015,7 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
+                finishes: false,
             }],
             messages: vec![],
             left_owed: vec![],
@@ -8037,6 +8099,7 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
+                finishes: false,
             }],
             messages: vec![],
             left_owed: vec![],
@@ -9614,6 +9677,7 @@ mod tests {
             RoomWanted::Context {
                 source: "boom".into(),
                 why: "it exited 2:\nno claim has the name a-rule".into(),
+                set_in: None,
             },
             RoomWanted::Paused {
                 stream: "work".into(),
@@ -9672,12 +9736,13 @@ mod tests {
             since: Some(5),
             wants: RoomWanted::Context {
                 source: "boom".into(),
-                why: "it exited 2:\n  no store for the drive\n".into(),
+                why: "/opt/bin/boom: it exited 2:\n  no store for the drive\n".into(),
+                set_in: Some(".config/flume.toml".into()),
             },
         });
         assert!(
             line.ends_with(
-                "waits: the text of its context that boom gives, which flume could not read: it exited 2: no store for the drive"
+                "waits: the text of its context that boom, set in .config/flume.toml, gives, which flume could not read: /opt/bin/boom: it exited 2: no store for the drive"
             ),
             "{line}"
         );

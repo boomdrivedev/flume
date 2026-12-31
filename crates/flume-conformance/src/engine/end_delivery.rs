@@ -2760,6 +2760,7 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
         format!("Its agent is kept open for the answer until {until}."),
         "- answer it, naming its key: flume retry change--plan --stage construct --answers stage/construct/1/ended-short --words \"<answer>\"".to_string(),
         "  or, while its agent is kept open: flume message change--plan --answers stage/construct/1/ended-short \"<answer>\"".to_string(),
+        "- where what stands is right as it is: flume finish change--plan".to_string(),
         "- leave it: once it stalls, the answerer behind its stream has it.".to_string(),
     ] {
         ensure!(words.contains(&said), "{said:?} not in the words:\n{words}");

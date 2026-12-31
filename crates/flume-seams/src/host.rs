@@ -1295,6 +1295,12 @@ pub trait Host: Send + Sync {
     /// it (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     fn login(&self, name: &str) -> Option<String>;
 
+    /// The file that a command's program `name` finds in the host user's
+    /// login environment, by its whole path: the first on the folders of its
+    /// `PATH` that may run, or the file itself where `name` is a whole path.
+    /// None where it finds none.
+    fn program(&self, name: &str) -> Option<String>;
+
     /// The host's own reading of an account in the file at `path`, an
     /// absolute path, as it stands now, read and never written; or why
     /// there is none, in words that name no path

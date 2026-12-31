@@ -587,14 +587,21 @@ impl Engine {
         }
         for (index, stage) in status.stages.iter_mut().enumerate() {
             // What its start asks another tool for now says more than what held
-            // it before.
+            // it before, but where a source of its context was not read: the
+            // place then waits on its caller, and the ask stands beside that.
             let asking = self.unread_contexts.asking(&(place.id.clone(), index));
-            stage.waits = match asking {
-                Some((wants, at)) => Some(StageWait::Host {
+            stage.waits = match (asking, stage_wait(held, index, queued)) {
+                (Some((now, _)), Some(StageWait::Context { words, since })) => {
+                    Some(StageWait::Context {
+                        words: now.beside(&words),
+                        since,
+                    })
+                }
+                (Some((wants, at)), _) => Some(StageWait::Host {
                     wants,
                     since: Some(at),
                 }),
-                None => stage_wait(held, index, queued),
+                (None, waits) => waits,
             };
         }
         let count = on_branch.as_ref().map(Vec::len);
@@ -1042,7 +1049,10 @@ impl Engine {
             goals: place.goals.as_ref().map(TextStatus::of),
             intent_brief: place.intent_brief.as_ref().map(TextStatus::of),
             rules: place.rules.clone(),
-            context_left_out: sources.map_or(vec![], |sources| left_out_of(held, &sources)),
+            context_left_out: (sources.as_ref())
+                .map_or(vec![], |sources| left_out_of(held, sources)),
+            context_sources: (sources.as_ref())
+                .map_or(vec![], |sources| self.sources_asked(held, sources)),
             params: place.params.clone(),
             lands: place.kind.lands,
             phase: held.phase.clone(),
@@ -1360,7 +1370,8 @@ fn kind_waits(held: &HeldState, name: &str) -> String {
 }
 
 /// The one reason that holds the stage at `index` of `held` where it
-/// waits to start, with since when: on its caller, as its kind says; on its
+/// waits to start, with since when: on its caller, as its kind says, or
+/// since a source of its context could not be read; on its
 /// place's failed readiness, with the step that failed as `waiting_on`
 /// words it; or, waiting for room, the reason of its entry in `queued`,
 /// the host's queue as status read it, and that entry's since. None for
@@ -1369,6 +1380,7 @@ fn kind_waits(held: &HeldState, name: &str) -> String {
 pub(crate) fn stage_wait(held: &HeldState, index: usize, queued: &[Queued]) -> Option<StageWait> {
     let stage = &held.stages[index];
     let live = held.phase == Phase::Live;
+    let unread = stage.room.as_ref().and_then(|room| room.context.clone());
     match stage.state {
         StageState::WaitingOnCaller if live => Some(StageWait::Caller {
             words: Some(kind_waits(held, &stage.name)),
@@ -1384,10 +1396,19 @@ pub(crate) fn stage_wait(held: &HeldState, index: usize, queued: &[Queued]) -> O
         StageState::WaitingForRoom => queued
             .iter()
             .find(|queued| queued.place == held.place.id && queued.stage == stage.name)
-            .map(|queued| StageWait::Host {
-                wants: queued.wants.clone(),
-                since: queued.since,
-            }),
+            .map(
+                |queued| match queued.wants.unread().or_else(|| unread.clone()) {
+                    // It waits for no room: the place waits on its caller.
+                    Some(words) => StageWait::Context {
+                        words,
+                        since: queued.since,
+                    },
+                    None => StageWait::Host {
+                        wants: queued.wants.clone(),
+                        since: queued.since,
+                    },
+                },
+            ),
         _ => None,
     }
 }
@@ -1722,9 +1743,10 @@ pub(crate) fn waits_for_done(since: Option<Seconds>) -> WaitingOn {
 /// The move the stage at `index` waits on its caller for from its own
 /// state, a simple kind's or a statechart kind's session: a person's
 /// answer to the dialog its agent's program shows; an answer to its
-/// stop-short, but found work flume acts on; a retry where it is held,
-/// unready, lost, never begun, refused or stopped, or where a command
-/// stage's run failed and no stage took the failure on; none otherwise.
+/// stop-short, but found work flume acts on; a retry where it is held, a
+/// source of its context was not read, it is unready, lost, never begun,
+/// refused or stopped, or where a command stage's run failed and no stage
+/// took the failure on; none otherwise.
 fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
     let stage = &held.stages[index];
     let on = |act, why, since, words| {
@@ -1783,6 +1805,11 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
                 .failed()
                 .map(|step| format!("{}: {}", step.step, step.words)),
         ),
+        // Its wait for room is none while a source of its context is not read.
+        StageState::WaitingForRoom => {
+            let unread = stage.room.as_ref().and_then(|room| room.context.clone());
+            unread.and_then(|words| on(Act::Retry, Waits::Context, None, Some(words)))
+        }
         StageState::Lost => lost(Waits::Lost),
         StageState::NeverBegun => lost(Waits::NeverBegun),
         StageState::Refused => retry(

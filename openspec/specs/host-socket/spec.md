@@ -427,7 +427,9 @@ In `v4.Capacity`, a waiting stage that status gives waiting its turn,
 or waiting on a process of its conversation, SHALL lack `host`, as
 version 4 names no other room for either. A stage that status gives
 short of the host's room SHALL lack `host` whatever bound it names
-(`the-cloud-shows-flumes-own-start-order-of-the-waiting-stages`).
+(`the-cloud-shows-flumes-own-start-order-of-the-waiting-stages`). A stage
+that waits on a source of its context waits on no room, and SHALL not be
+listed.
 
 #### Scenario: A turn and a conversation
 

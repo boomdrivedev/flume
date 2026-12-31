@@ -9,7 +9,7 @@ stalled place said once to each recipient (8, 47, 56, 130; record 0008; core.24)
 
 ### Requirement: A waiting place says which move and since when
 
-For a place whose next move is its caller's, a base place's submission, a stage that its kind has wait for its caller, a stage ended short needing an answer, a stage lost, a prompt never begun, a readiness that failed, a non-landing kind's last stage delivered, or a place past its kind's bound of goings-back, flume SHALL record the move and when it first read the place so, and status SHALL give both (38, 45, 56, 112, 130, 131).
+For a place whose next move is its caller's, a base place's submission, a stage that its kind has wait for its caller, a stage ended short needing an answer, a stage whose context could not be read, a stage lost, a prompt never begun, a readiness that failed, a non-landing kind's last stage delivered, or a place past its kind's bound of goings-back, flume SHALL record the move and when it first read the place so, and status SHALL give both (38, 45, 56, 112, 130, 131).
 
 #### Scenario: A lost stage waits on its caller
 

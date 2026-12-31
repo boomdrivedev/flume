@@ -9,8 +9,8 @@ use crate::machine::state::span_id;
 use flume_seams::telemetry::{self as keys, Value};
 use flume_seams::{
     Attributes, HeldState, HostReading, IntentKey, Observation, Over, Phase, PlacesStanding,
-    Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld, WaitParty,
-    Waits,
+    RoomWait, Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld,
+    WaitParty, Waits,
 };
 
 /// The resource attributes an agent of flume's is given: its place's
@@ -229,7 +229,9 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
         });
     }
     for stage in &held.stages {
-        if stage.state == StageState::WaitingForRoom {
+        // One whose context was not read waits on the caller, as said above.
+        let unread = |room: &RoomWait| room.context.is_some();
+        if stage.state == StageState::WaitingForRoom && !stage.room.as_ref().is_some_and(unread) {
             waits.push(WaitRead {
                 on: WaitParty::Host,
                 for_move: "room".into(),
@@ -1024,6 +1026,7 @@ pub(crate) mod tests {
         for (why, word) in [
             (Waits::Answer, "answer"),
             (Waits::KindWaits, "kind_waits"),
+            (Waits::Context, "context"),
             (Waits::Lost, "lost"),
             (Waits::NeverBegun, "never_begun"),
             (Waits::Unready, "unready"),
