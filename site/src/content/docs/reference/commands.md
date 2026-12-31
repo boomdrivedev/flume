@@ -30,6 +30,7 @@ sidebar:
 | `flume merge <launch> --number <n>` | Ask for the merge of a base place's branch at `--head <commit>`, or take the ask back with `--cancel`, by the place's launch and a number of the caller's own; the same number asked again is the same request; `--drive <drive>` names the drive. |
 | `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, moving its position there, so that delivery and each earlier one owed to it are delivered and pending for it no more. |
 | `flume wake <address>` | Wake a role's address, `<stream>/<role>`: launch its run where none stands, and nothing where an agent already holds it. |
+| `flume kinds check [<folder>…]` | Read the kinds of a working copy, and of each package named, and say each fault for which a launch would refuse to read them. It starts nothing. |
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
 | `flume open [<session>]` | Show a session of a stream's, by the session's name, in its stream's view: a window its terminal app opens, its multiplexer's own app, or the line to run. |
 | `flume relay <place>` | Relay the place's live agent's terminal to a program that carries a person's screen and keys: the screen out and the person's input in, as JSON lines. |
@@ -2195,6 +2196,33 @@ With `--json` the answer is `{"woken":{…}}` for a run and
 `{"held":{…}}` for an agent that holds the address, as the [state
 reference](/reference/state/#the-answer-of-flume-wake-json)
 gives them.
+
+## `flume kinds check`
+
+```sh
+flume kinds check [<folder>…]
+```
+
+Reads the kinds of the working copy that the command runs in, or of
+`--repository`'s, from its files as they stand, committed or not. It
+reads `.config/flume.toml` with its `[agents]`, and each folder named: a
+package, `<name>@<version>`, or a folder that holds packages. It needs no
+flume host, starts nothing and writes nothing, so a repository's own
+checks can run it.
+
+It exits `0` and names each kind where all of them read. Otherwise it
+exits `1` and names every fault at once: the file, the table, the key or
+the tool, and the closest one that flume knows.
+
+```console
+$ flume kinds check kinds
+repo/review@2 reads
+$ flume kinds check kinds
+refused: the package repo/review@2 at /w/kinds/review@2/kind.toml: kinds.review.stages[0].agents[0].modle: is no key of kinds.review.stages[0].agents[0]; the closest is model
+```
+
+It reads what a declaration says. What a launch resolves on its host, such
+as the agent's program or the base, only the launch checks.
 
 ## `flume kinds lock`
 

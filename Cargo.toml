@@ -133,6 +133,12 @@ serde_json = "1"
 # secret and a path of a computer look like in words, and cleans them.
 weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
+# weir's one closest word, by which a refusal of a key or of a tool suggests
+# a name as weir-kinds suggests a kind's key
+# (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused,
+# a-rule-two-tools-apply-has-one-owner), at the revision of weir's other
+# crates.
+weir-policy = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }

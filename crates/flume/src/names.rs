@@ -3,31 +3,30 @@
 //! statechart stage's `params` alike
 //! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 
-use flume_seams::{Memories, Settings, Tool};
+use flume_seams::{Memories, Settings};
 use toml::{Table, Value};
 
 /// The four, in the order that a fault is told in.
 pub const LISTS: [&str; 4] = ["skills", "tools", "subagents", "plugins"];
 
 /// The four lists of `table` at `at`, each none where the table gives none,
-/// and no other setting. A list that is no list of names, a tool that is no
-/// word of flume's and a plugin whose name is no folder's are each a fault
-/// that names the field.
+/// and no other setting. A list that is no list of names, each tool that the
+/// agent's profile does not list ([`crate::profiles::tool_listed`]) and each
+/// plugin whose name is no folder's are each a fault that names the field.
 pub fn read(table: &Table, at: &str, problems: &mut Vec<String>) -> Settings {
     let mut list = |key: &str, check: fn(&str) -> Result<(), String>| {
-        names(table.get(key)?)
-            .and_then(|names| {
-                names
-                    .iter()
-                    .try_for_each(|name| check(name))
-                    .map(|()| names)
-            })
-            .map_err(|reason| problems.push(format!("{at}.{key}: {reason}")))
-            .ok()
+        let mut fault = |reason: String| problems.push(format!("{at}.{key}: {reason}"));
+        let names = names(table.get(key)?).map_err(&mut fault).ok()?;
+        for name in &names {
+            if let Err(reason) = check(name) {
+                fault(reason);
+            }
+        }
+        Some(names)
     };
     Settings {
         skills: list("skills", |_| Ok(())),
-        tools: list("tools", |word| Tool::from_word(word).map(|_| ())),
+        tools: list("tools", crate::profiles::tool_listed),
         subagents: list("subagents", |_| Ok(())),
         plugins: list("plugins", plugin),
         ..Settings::default()

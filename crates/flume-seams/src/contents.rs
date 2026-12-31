@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// A tool by flume's own word, which each agent's profile maps to its
-/// program's tools, since a pool may choose the program.
+/// program's tools, since a pool may choose the program. Which names a table
+/// may give is the profile's to say, and never this type's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
@@ -59,20 +60,6 @@ impl Tool {
             Tool::Search => "search",
             Tool::Fetch => "fetch",
         }
-    }
-
-    /// The tool that `word` names. Any other word is refused in words that
-    /// name it and flume's own.
-    pub fn from_word(word: &str) -> Result<Tool, String> {
-        Tool::ALL
-            .into_iter()
-            .find(|tool| tool.word() == word)
-            .ok_or_else(|| {
-                let words = Tool::ALL
-                    .map(|tool| format!("`{}`", tool.word()))
-                    .join(", ");
-                format!("`{word}` is no tool of flume's, which are {words}")
-            })
     }
 }
 

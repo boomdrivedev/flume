@@ -4276,20 +4276,13 @@ fn settings_add_their_names_together() {
     assert_eq!(settings().under(&settings()).skills, None);
 }
 
-/// Each of flume's words names its tool and no other word does, in words
-/// that name it and flume's own.
+/// Each of flume's words is how its tool is written.
 #[test]
 fn a_tool_is_one_of_flumes_words() {
     for tool in Tool::ALL {
-        assert_eq!(Tool::from_word(tool.word()), Ok(tool));
         assert_eq!(serde_json::to_value(tool).unwrap(), tool.word());
         round_trips(tool);
     }
-    let refused = Tool::from_word("Bash").unwrap_err();
-    for tool in Tool::ALL {
-        assert!(refused.contains(&format!("`{}`", tool.word())), "{refused}");
-    }
-    assert!(refused.contains("`Bash`"), "{refused}");
 }
 
 /// What a start holds: each thing with its layer, one not found, one not

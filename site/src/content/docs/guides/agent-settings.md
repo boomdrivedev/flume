@@ -775,7 +775,10 @@ The words of `tools` are `shell`, `wait`, `skill`, `read`, `edit`,
 `write`, `search` and `fetch`. Every stage has the first six, named or
 not, so a stage that searches the web names `search` alone. Each agent's
 profile maps a word to its program's tools, so a kind runs under any
-program. A word that is none of these refuses the declaration.
+program. A word that is none of these refuses the declaration. The refusal
+names the closest word, and the release of the agent's program that the
+list is made for. A server's tool is not named here: an agent has each
+tool of the servers that it is given.
 
 ### How the lists add up
 

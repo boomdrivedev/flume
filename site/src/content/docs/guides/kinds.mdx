@@ -637,6 +637,11 @@ A kind's `agents` table, and a stage's one agent table, give the
 agent's `program`, `model`, `effort` and `instructions`, `beside` for
 where its pane opens, `mode`, `memories` and `programs`, and four lists
 of what its session holds, `skills`, `tools`, `subagents` and `plugins`.
+A key that is none of these refuses the launch, naming the file, the
+table, the key and the closest one, but for `doc` and `note`, which hold
+words for a person.
+[`flume kinds check`](/reference/commands/#flume-kinds-check) finds one
+before a launch does.
 The mode says how far the
 agent may act without asking a person: one of `plan`, `ask`, `edits`
 and `full`, or a table of programs such as `{ claude = "auto" }`
@@ -680,7 +685,8 @@ deliverables = ["committed:notes/spike.md"]
 agents = [{ skills = ["writing-reports"], tools = ["search", "fetch"] }]
 ```
 
-`tools` takes flume's own words, never a program's name for a tool. A
+`tools` takes flume's own words, never a program's name for a tool. Any
+other name refuses the launch, naming the closest word. A
 list in the kind's `agents` table reaches every stage, and one in the
 stage's table that stage alone; the two add up. `memories`, `off` or
 `program`, says whether the agent reads and saves its program's own notes

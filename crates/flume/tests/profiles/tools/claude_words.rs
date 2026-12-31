@@ -270,6 +270,11 @@ fn the_pinned_release_escapes_a_prompt_by_the_classes_flume_holds() {
 #[test]
 fn a_listed_starts_options_stand_in_the_release() {
     let (program, version, bytes) = pinned_bytes();
+    assert_eq!(
+        version,
+        listed::TOOLS_OF,
+        "the release that the list of tools is for"
+    );
     let missing: Vec<String> = listed::fragments()
         .into_iter()
         .filter(|(_, fragment)| memchr::memmem::find(bytes, fragment.as_bytes()).is_none())

@@ -30,6 +30,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 futures.workspace = true
 weir-kinds.workspace = true
+weir-policy.workspace = true
 weir-attach.workspace = true
 weir-bounded.workspace = true
 # weir's skeleton of a resident: flume host opens flume's store through

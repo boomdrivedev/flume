@@ -249,6 +249,10 @@ pub enum Answer {
         recorded: Vec<LockedKind>,
         removed: Vec<String>,
     },
+    /// `flume kinds check`'s act: the identity of each kind that a working
+    /// copy declares, each read with no fault
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    Checked { kinds: Vec<String> },
     /// Each place's line asked alone, of the place named or of every
     /// place on the host, read from its held state, the change at its
     /// head and its live agent's asking mark alone

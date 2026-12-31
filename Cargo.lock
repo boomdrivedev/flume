@@ -1156,6 +1156,7 @@ dependencies = [
  "weir-delivery",
  "weir-kinds",
  "weir-ledger",
+ "weir-policy",
  "weir-resident",
  "weir-sign",
  "zeroize",

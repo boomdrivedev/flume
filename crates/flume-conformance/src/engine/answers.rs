@@ -1704,6 +1704,12 @@ pub fn full() -> Vec<(&'static str, Answer)> {
             },
         ),
         (
+            "checked",
+            Answer::Checked {
+                kinds: vec!["repo/review@1".into()],
+            },
+        ),
+        (
             "lines",
             Answer::Lines {
                 lines: vec![line()],
@@ -4325,6 +4331,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "locked.removed",
         ],
     ),
+    ("checked", &["checked", "checked.kinds"]),
     (
         "lines",
         &[
