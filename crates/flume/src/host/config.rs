@@ -508,14 +508,12 @@ impl HostConfig {
         local: Option<&str>,
         directory: &Path,
     ) -> Result<HostConfig, String> {
-        let managed: Table = managed.parse().map_err(|error| format!("{error}"))?;
-        let alone = HostConfig::from_table(&managed, directory)?.with_layers(
-            &managed,
-            LocalLayer::NoFile,
-            &[],
-            &[],
-            vec![],
-        );
+        let text = managed;
+        let managed: Table = text.parse().map_err(|error| format!("{error}"))?;
+        let read = HostConfig::from_table(&managed, directory);
+        let alone = read
+            .map_err(|fault| session_at_line(text, fault))?
+            .with_layers(&managed, LocalLayer::NoFile, &[], &[], vec![]);
         let Some(local) = local else {
             return Ok(alone);
         };
@@ -724,7 +722,7 @@ impl HostConfig {
     /// a settings file read relative to `directory`.
     pub fn parse_in(text: &str, directory: &Path) -> Result<HostConfig, String> {
         let table: toml::Table = text.parse().map_err(|error| format!("{error}"))?;
-        HostConfig::from_table(&table, directory)
+        HostConfig::from_table(&table, directory).map_err(|fault| session_at_line(text, fault))
     }
 
     /// Each selector's `stream` and `label`, pushed onto `values` as
@@ -860,7 +858,39 @@ impl HostConfig {
                 ));
             }
         }
+        config.sessions_taken()?;
         Ok(config)
+    }
+
+    /// Refuses the first session that a stream names, for itself, a kind or
+    /// a kind's stage, and that the stream's terminal can give no such name,
+    /// by its key and with what may stand in one. So no start is the first
+    /// to find it.
+    fn sessions_taken(&self) -> Result<(), String> {
+        for (name, stream) in &self.streams {
+            let terminal = self.display_for(name).multiplexer.profile;
+            let of_stream = vec!["streams", name.as_str()];
+            let mut named = vec![(of_stream.clone(), &stream.session)];
+            for (kind, table) in &stream.kinds {
+                let of_kind = [of_stream.as_slice(), &["kinds", kind.as_str()]].concat();
+                named.push((of_kind.clone(), &table.session));
+                for (stage, table) in &table.stages {
+                    let of_stage = [of_kind.as_slice(), &["stages", stage.as_str()]].concat();
+                    named.push((of_stage, &table.session));
+                }
+            }
+            for (at, session) in named {
+                let refused = session
+                    .as_ref()
+                    .and_then(|session| crate::profiles::session_refused(&terminal, session));
+                if let Some(refused) = refused {
+                    let mut path: Vec<String> = at.into_iter().map(String::from).collect();
+                    path.push("session".into());
+                    return Err(format!("{}: {refused}", dotted(&path)));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The key of `repository`'s table: its address where `[repos]`
@@ -1044,6 +1074,23 @@ fn toml_fault(text: &str, error: &toml::de::Error) -> String {
             format!("{message} at line {}", line_at(text, span.start))
         }
         None => message.to_string(),
+    }
+}
+
+/// `fault`, with the line of `text` that its key stands on where it refuses
+/// a session's name ([`HostConfig::sessions_taken`]).
+fn session_at_line(text: &str, fault: String) -> String {
+    let line = fault
+        .match_indices(": ")
+        .find_map(|(at, _)| key_path(&fault[..at]))
+        .filter(|path| {
+            path.first().is_some_and(|key| key == "streams")
+                && path.last().is_some_and(|key| key == "session")
+        })
+        .and_then(|path| line_of(text, &path));
+    match line {
+        Some(line) => format!("{fault}, at line {line}"),
+        None => fault,
     }
 }
 

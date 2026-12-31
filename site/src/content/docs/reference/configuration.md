@@ -173,7 +173,7 @@ for; a `[streams.default]` table gives it keys of its own.
 | `priority` | a whole number, negative allowed | the stream's priority among streams, higher starting first: waiting stages start by it first, then by their place's | `0` |
 | `pool` | a pool's name | the pool its places' agents take accounts from | `[host] pool` |
 | `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which an account of its pool takes no new start of the stream's agents until that window resets; the pool's threshold still holds every stream's starts ([a threshold](/guides/agent-settings/#a-threshold)) | the pool's threshold alone |
-| `session` | a string herdr takes as a session's name | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
+| `session` | a session's name; under herdr 1 to 64 ASCII letters, numbers, `.`, `_` and `-`, not `.` or `..`, any other refused when the file is read | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
 | `multiplexer` | `"herdr"`, `"rex"`, `"printed"` | the multiplexer its agents run in, read at each start; an agent stays in the one it opened in ([a stream's multiplexer](/guides/agent-settings/#a-streams-multiplexer-and-view)); under Rex each of its sessions is a Rex server of flume's own at `<state>/terminal/rex/<session>.sock` ([places under Rex](/guides/places-and-herdr/#places-under-rex)) | `[host] multiplexer` |
 | `view` | `"terminal"`, `"app"` | how `flume open` shows its agents | `[host] view` |
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | the program that opens its window | `[host] terminal_app` |
@@ -214,14 +214,14 @@ version it resolves to.
 
 | Key | Values | Meaning | Left out |
 |---|---|---|---|
-| `session` | a string herdr takes as a session's name | the session the kind's agents open in, every stage of the kind but one its own table names | the stream's own |
+| `session` | a session's name; under herdr 1 to 64 ASCII letters, numbers, `.`, `_` and `-`, not `.` or `..`, any other refused when the file is read | the session the kind's agents open in, every stage of the kind but one its own table names | the stream's own |
 | `stages` | a table of tables, one for each stage by its name in the kind | the sessions of the kind's stages | none |
 
 ### `[streams.<stream>.kinds.<kind>.stages.<stage>]`
 
 | Key | Values | Meaning | Left out |
 |---|---|---|---|
-| `session` | a string herdr takes as a session's name | the session that stage's agents open in | the kind's, else the stream's own |
+| `session` | a session's name; under herdr 1 to 64 ASCII letters, numbers, `.`, `_` and `-`, not `.` or `..`, any other refused when the file is read | the session that stage's agents open in | the kind's, else the stream's own |
 
 ```toml
 [streams.work.kinds.research]

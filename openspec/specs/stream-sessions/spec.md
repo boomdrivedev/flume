@@ -138,6 +138,25 @@ Where a stream's terminal knows the stream's own session by another name than th
 - **WHEN** the terminal `mux` knows the session `work` of the stream `work` as `work-1`
 - **THEN** the person's form says `its agents open in the session work, the stream's name, which mux knows as work-1`
 
+### Requirement: A session its terminal cannot name refuses the configuration
+
+A `session` of a stream's table, or of its tables for a kind or a stage, that the stream's terminal takes no session by SHALL refuse the configuration when it is read, naming the key, its line and what may stand in the name. In the local layer it SHALL leave that layer out as any fault of it does (`the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it`).
+
+#### Scenario: A space under herdr
+
+- **WHEN** the managed layer gives `[host] multiplexer = "herdr"` and, on line 4, `session = "Test bakery"` in `[streams.work]`
+- **THEN** the configuration is refused naming `streams.work.session`, line 4 and that ASCII letters, numbers, `.`, `_` and `-` may stand there
+
+#### Scenario: The same in the local layer
+
+- **WHEN** the local layer gives that session on its line 3, over the managed layer's `office`
+- **THEN** the session stays `office`, and what is left out names `streams.work.session`, line 3 and the same letters
+
+#### Scenario: A terminal that takes it
+
+- **WHEN** the stream's own `multiplexer` is `rex`
+- **THEN** the configuration is read
+
 ### Requirement: A stream's tables for its kinds and stages hold the session alone
 
 The host's `[streams.<stream>.kinds.<kind>]` SHALL be read with
