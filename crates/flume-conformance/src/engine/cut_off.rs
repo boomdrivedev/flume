@@ -95,6 +95,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_end_that_is_explained,
         },
         Scenario {
+            name: "cut off: an agent that ended just before somebody ended flume host by hand was not cut off by the stop that came hours later, nor by one that the system recorded none of, and one is that ended as the computer stopped for a quarter of an hour",
+            cites: &["45", "77", "130"],
+            run: a_stop_that_the_system_recorded,
+        },
+        Scenario {
             name: "cut off: a start that the ending terminal refused, did not answer, never brought up or gave no prompt in the last moments is said to be cut off by the stop, and one whose files were not written, or an hour before, is not",
             cites: &["45", "77", "130"],
             run: a_start_that_the_terminal_failed,
@@ -560,6 +565,53 @@ fn an_end_that_is_explained(_: &()) -> Outcome {
         "what a place whose caller stopped its agent waits on"
     );
     ensure_eq!(reworded(&world), 0, "the changes of a question's words");
+    Ok(())
+}
+
+fn a_stop_that_the_system_recorded(_: &()) -> Outcome {
+    let stopped = Some(CutOff::ComputerStopped);
+    type Stops = fn(&World);
+    let cases: [(&str, Stops, Option<CutOff>, &str); 4] = [
+        (
+            "a restart hours later",
+            |world| {
+                world.host.advance(3 * 3600);
+                world.host.reboot();
+            },
+            None,
+            "lost",
+        ),
+        (
+            "a sign-out hours later",
+            |world| {
+                world.host.advance(3 * 3600);
+                world.host.sign_in_again();
+            },
+            None,
+            "lost",
+        ),
+        (
+            "a restart that the system recorded no shutdown of",
+            |world| world.host.lose_power(),
+            None,
+            "lost",
+        ),
+        (
+            "a computer that was off for a quarter of an hour",
+            |world| world.host.reboot_after(900),
+            stopped,
+            RESTARTED,
+        ),
+    ];
+    for (named, stops, by, words) in cases {
+        let world = World::new();
+        let id = fix_begun(&world, "one")?;
+        ends_before_the_host(&world, &id, 30)?;
+        stops(&world);
+        host_starts(&world);
+        waits_on(&world, &id, Waits::Lost, by, words).map_err(|why| format!("{named}: {why}"))?;
+        ensure_eq!(opened(&world), 1, format!("the opens, {named}"));
+    }
     Ok(())
 }
 

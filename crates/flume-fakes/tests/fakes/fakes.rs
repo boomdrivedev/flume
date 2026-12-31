@@ -64,6 +64,24 @@ fn the_fake_hosts_user_signs_in_again() {
 }
 
 #[test]
+fn the_fake_host_records_when_it_stopped() {
+    // seam-fakes: the fake host records each shutdown and each sign-out at its
+    // time, and none where its power went.
+    let host = FakeHost::default();
+    let at = host.now();
+    host.lose_power();
+    assert!(!host.stopped_between(0, at + 10), "its power went");
+    let stopped = host.now();
+    host.reboot_after(840);
+    assert_eq!(host.booted_at(), Some(stopped + 840));
+    assert!(host.stopped_between(stopped, stopped), "its shutdown");
+    assert!(!host.stopped_between(stopped + 1, stopped + 840));
+    let signed_out = host.now();
+    host.sign_in_again();
+    assert!(host.stopped_between(signed_out, signed_out), "the sign-out");
+}
+
+#[test]
 fn what_another_process_does_runs_once_at_the_next_sleep() {
     // seam-fakes: another process acting while a command sleeps.
     let host = Arc::new(FakeHost::default());

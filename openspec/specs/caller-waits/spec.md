@@ -89,6 +89,15 @@ A stop asks every process to end at about one time, so an agent can end before f
 - **WHEN** the engine scenario `cut off: an agent that ended in the last moments before a sign-out is said to be cut off by it, and one never begun by the computer's stop` ends each two seconds before flume host
 - **THEN** the first question says "You signed out while the agent was at work.", and the second "The computer restarted before the agent began."
 
+### Requirement: Only a stop that the system recorded explains an earlier end
+
+flume host SHALL judge its last run's last moments only where the system recorded a shutdown, or a sign-out of its user, within 90 seconds of that run's end. So a flume host that somebody ended by hand explains nothing, however soon after it an agent ended and whatever stops later. How long the computer then stood off SHALL change nothing. A system that keeps no such record explains nothing.
+
+#### Scenario: flume host ended by hand
+
+- **WHEN** the engine scenario `cut off: an agent that ended just before somebody ended flume host by hand was not cut off by the stop that came hours later, nor by one that the system recorded none of, and one is that ended as the computer stopped for a quarter of an hour` ends code's agent 30 seconds before flume host, and starts flume host after each
+- **THEN** only the last question says "The computer restarted while the agent was at work."
+
 ### Requirement: A stop explains a terminal that fails a start
 
 A stop ends the terminals too. A start that never began in the last run's last moments SHALL be judged once more where its terminal refused the open or the prompt, gave no answer, or never brought the agent up, and the stop's words SHALL take the place of the terminal's in its question. One that flume failed itself, its files not written, SHALL stay as it is.

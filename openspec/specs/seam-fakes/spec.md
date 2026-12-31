@@ -851,6 +851,15 @@ The fake host SHALL give no sign-in time until a test signs its user in again, w
 - **WHEN** the test `the_fake_hosts_user_signs_in_again` asks a new fake host when its user signed in, signs them in again, and asks again
 - **THEN** it gives none, then the time a second after the clock stood before, and still no boot time
 
+### Requirement: The fake host records when it stopped
+
+The fake host SHALL record its shutdown at each reboot, however long it then stands off, and its user's sign-out at each sign-in again, and SHALL record nothing where a test has it lose its power.
+
+#### Scenario: What the fake host recorded
+
+- **WHEN** the test `the_fake_host_records_when_it_stopped` has it lose its power, reboot a quarter of an hour later and sign its user in again
+- **THEN** it says that nothing stopped it at the first, and gives the times of the other two alone
+
 ### Requirement: The fake terminal scripts that it holds no agent
 
 The fake terminal SHALL hold its agents until a test scripts that it holds none, and then SHALL say so, read every agent's state unknown and refuse every close, while each watch still hears its agent's exit (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).

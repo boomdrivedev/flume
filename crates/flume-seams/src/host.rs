@@ -1152,6 +1152,15 @@ pub trait Host: Send + Sync {
         None
     }
 
+    /// Whether the system recorded, from `from` to `to`, that it shut down or
+    /// that this process's user signed out. False by default, and on a host
+    /// that keeps no such record: flume then doesn't say that a stop explains
+    /// an end before it.
+    fn stopped_between(&self, from: Seconds, to: Seconds) -> bool {
+        let _ = (from, to);
+        false
+    }
+
     /// A secret no other start has
     /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
     fn secret(&self) -> Secret;

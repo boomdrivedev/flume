@@ -454,16 +454,91 @@ mod macos {
             .filter(|seconds| *seconds > 0)
     }
 
+    /// The system's records of sign-ins are read through one place of the
+    /// whole process.
+    static READS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The words of a field of an entry of those records.
+    fn given(field: &[libc::c_char]) -> Vec<u8> {
+        let bytes = field.iter().map(|byte| byte.to_ne_bytes()[0]);
+        bytes.take_while(|byte| *byte != 0).collect()
+    }
+
+    /// An entry of the system's history of sign-ins, sign-outs, boots and
+    /// shutdowns.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Entry {
+        pub kind: libc::c_short,
+        pub line: Vec<u8>,
+        pub user: Vec<u8>,
+        /// The session that a sign-in began, which its sign-out names too.
+        pub session: (Vec<u8>, libc::pid_t),
+        pub at: u64,
+    }
+
+    /// The system's history, the oldest entry first.
+    pub fn history() -> Vec<Entry> {
+        // Of the system's own library, by its `utmpx.h`.
+        extern "C" {
+            fn setutxent_wtmp(forward: libc::c_int);
+            fn getutxent_wtmp() -> *mut libc::utmpx;
+            fn endutxent_wtmp();
+        }
+        let _reads = READS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut entries = vec![];
+        // SAFETY: the lock has this thread alone read the history, and each
+        // entry is copied before the next is asked for.
+        unsafe {
+            setutxent_wtmp(1);
+            while let Some(entry) = getutxent_wtmp().as_ref() {
+                entries.push(Entry {
+                    kind: entry.ut_type,
+                    line: given(&entry.ut_line),
+                    user: given(&entry.ut_user),
+                    session: (given(&entry.ut_id), entry.ut_pid),
+                    at: u64::try_from(entry.ut_tv.tv_sec).unwrap_or_default(),
+                });
+            }
+            endutxent_wtmp();
+        }
+        entries
+    }
+
+    /// When the system shut down, and when `user` signed out at the console,
+    /// by `history`. A sign-out names no user, so it is told by the session of
+    /// the sign-in before it.
+    pub fn stops_in(history: &[Entry], user: &[u8]) -> Vec<u64> {
+        let mut sessions = vec![];
+        let mut stops = vec![];
+        for entry in history {
+            match entry.kind {
+                libc::BOOT_TIME => sessions.clear(),
+                libc::SHUTDOWN_TIME => stops.push(entry.at),
+                libc::USER_PROCESS if entry.line == b"console" && entry.user == user => {
+                    sessions.push(&entry.session);
+                }
+                libc::DEAD_PROCESS if sessions.contains(&&entry.session) => {
+                    sessions.retain(|session| **session != entry.session);
+                    stops.push(entry.at);
+                }
+                _ => {}
+            }
+        }
+        stops
+    }
+
+    /// When the system shut down, and when this process's user signed out at
+    /// the console, as its history has them.
+    pub fn stops() -> Vec<u64> {
+        user().map_or_else(Vec::new, |user| stops_in(&history(), &user))
+    }
+
     /// When this process's user last signed in at the console, from the
     /// system's record of its sign-ins; none while they are not signed in
     /// there.
     pub fn signed_in() -> Option<u64> {
-        /// The record is read through one place of the whole process.
-        static READS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        fn given(field: &[libc::c_char]) -> Vec<u8> {
-            let bytes = field.iter().map(|byte| byte.to_ne_bytes()[0]);
-            bytes.take_while(|byte| *byte != 0).collect()
-        }
         let user = user()?;
         let _reads = READS
             .lock()
@@ -714,6 +789,53 @@ pub fn signed_in() -> Option<u64> {
     None
 }
 
+/// Each time that the system recorded its shutdown, or the sign-out of this
+/// process's user from its console, in seconds since the epoch.
+#[cfg(target_os = "macos")]
+pub fn stops() -> Vec<u64> {
+    macos::stops()
+}
+
+/// Each time that the system recorded its shutdown, in seconds since the
+/// epoch, from `/var/log/wtmp`, which systemd writes. It records no end of a
+/// user's manager, so no sign-out is among them, and a system without that
+/// file gives none.
+#[cfg(target_os = "linux")]
+pub fn stops() -> Vec<u64> {
+    let bytes = std::fs::read("/var/log/wtmp").unwrap_or_default();
+    shutdowns(&bytes, cfg!(target_arch = "x86_64"))
+}
+
+/// The shutdowns among the records `bytes` of a wtmp, as glibc lays them out:
+/// `compact` where a record's time has 32 bits, as on x86-64, and 64
+/// otherwise. A shutdown is a change of run level whose user is `shutdown`.
+#[cfg(any(target_os = "linux", test))]
+fn shutdowns(bytes: &[u8], compact: bool) -> Vec<u64> {
+    const RUN_LEVEL: [u8; 2] = 1i16.to_ne_bytes();
+    let (size, at, wide) = if compact {
+        (384, 340, 4)
+    } else {
+        (400, 344, 8)
+    };
+    let records = bytes.chunks_exact(size);
+    let down = records.filter(|of| of[..2] == RUN_LEVEL && of[44..].starts_with(b"shutdown\0"));
+    down.filter_map(|of| {
+        let time = &of[at..at + wide];
+        match wide {
+            4 => time.try_into().ok().map(u32::from_ne_bytes).map(u64::from),
+            _ => time.try_into().ok().map(u64::from_ne_bytes),
+        }
+    })
+    .collect()
+}
+
+/// Each recorded shutdown and sign-out, on a system whose record flume does not
+/// read: none.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn stops() -> Vec<u64> {
+    vec![]
+}
+
 /// The host's processes, on a system whose process table flume does not
 /// read: none.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -857,6 +979,79 @@ pub fn parent_executable() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// seam-contracts' "Sign-outs and shutdowns of a history".
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_stops_of_a_history() {
+        let entry = |kind, line: &str, user: &str, id: &str, pid, at| macos::Entry {
+            kind,
+            line: line.into(),
+            user: user.into(),
+            session: (id.into(), pid),
+            at,
+        };
+        let history = [
+            entry(libc::BOOT_TIME, "", "", "", 0, 10),
+            entry(libc::USER_PROCESS, "console", "own", "/", 500, 20),
+            entry(libc::USER_PROCESS, "ttys001", "own", "s001", 700, 30),
+            entry(libc::USER_PROCESS, "console", "other", "/", 600, 40),
+            entry(libc::DEAD_PROCESS, "", "", "s001", 700, 50),
+            entry(libc::DEAD_PROCESS, "", "", "/", 600, 60),
+            entry(libc::DEAD_PROCESS, "", "", "/", 500, 70),
+            // The computer died with nothing recorded, and its next session
+            // of another has the same number.
+            entry(libc::USER_PROCESS, "console", "own", "/", 501, 80),
+            entry(libc::BOOT_TIME, "", "", "", 0, 90),
+            entry(libc::USER_PROCESS, "console", "other", "/", 501, 100),
+            entry(libc::DEAD_PROCESS, "", "", "/", 501, 110),
+            entry(libc::SHUTDOWN_TIME, "", "", "", 0, 120),
+        ];
+        assert_eq!(macos::stops_in(&history, b"own"), vec![70, 120]);
+    }
+
+    /// seam-contracts' "The real history of a Mac".
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_real_history_holds_the_boot_and_the_sign_in() {
+        let history = macos::history();
+        assert!(
+            history.iter().any(|entry| entry.kind == libc::BOOT_TIME),
+            "no boot among {} entries",
+            history.len()
+        );
+        if let Some(signed_in) = signed_in() {
+            let holds = |entry: &macos::Entry| entry.line == b"console" && entry.at == signed_in;
+            assert!(history.iter().any(holds), "no sign-in at {signed_in}");
+        }
+    }
+
+    /// seam-contracts' "Shutdowns of a Linux record".
+    #[test]
+    fn the_shutdowns_of_a_wtmp() {
+        let record = |compact: bool, kind: i16, user: &str, at: u32| {
+            let (size, time) = if compact { (384, 340) } else { (400, 344) };
+            let mut bytes = vec![0u8; size];
+            bytes[..2].copy_from_slice(&kind.to_ne_bytes());
+            bytes[44..44 + user.len()].copy_from_slice(user.as_bytes());
+            if compact {
+                bytes[time..time + 4].copy_from_slice(&at.to_ne_bytes());
+            } else {
+                bytes[time..time + 8].copy_from_slice(&u64::from(at).to_ne_bytes());
+            }
+            bytes
+        };
+        for compact in [true, false] {
+            let mut bytes = vec![];
+            bytes.extend(record(compact, 2, "reboot", 1_798_000_000));
+            bytes.extend(record(compact, 1, "runlevel", 1_798_000_010));
+            bytes.extend(record(compact, 7, "shutdown", 1_798_000_020));
+            bytes.extend(record(compact, 1, "shutdown", 1_798_000_030));
+            // A record that is still being written.
+            bytes.extend([1u8; 20]);
+            assert_eq!(shutdowns(&bytes, compact), vec![1_798_000_030]);
+        }
+    }
 
     #[test]
     fn a_program_by_its_path_or_on_path() {

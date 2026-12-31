@@ -32,7 +32,7 @@
 //! (every-step-of-a-start-reads-whether-its-agent-lives-first,
 //! places-are-independent).
 
-use crate::machine::asks::runs::{CutOffFound, ObservationsRecorded};
+use crate::machine::asks::runs::{CutOffFound, ObservationsRecorded, STOP_TAKES};
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -767,7 +767,8 @@ impl Engine {
     /// host asked it to open. Where nothing else does, the stage's
     /// question says now that the stop cut its agent off
     /// ([`CutOffFound::explains`]). A run that wrote no end, as one that was
-    /// killed, leaves nothing to judge
+    /// killed, leaves nothing to judge, and neither does one that ended when
+    /// the system recorded no shutdown and no sign-out
     /// (a-lost-stage-waits-for-its-caller,
     /// each-wait-of-a-place-on-its-caller-is-one-question).
     fn judge_the_last_moments(&self) {
@@ -781,6 +782,15 @@ impl Engine {
         let Some((until, by)) = stop else {
             return;
         };
+        // A flume host that somebody ended by hand ended at no stop, however
+        // much later the computer did stop.
+        let (from, to) = (
+            ended.saturating_sub(STOP_TAKES),
+            ended.saturating_add(STOP_TAKES),
+        );
+        if !self.host.stopped_between(from, to) {
+            return;
+        }
         for held in self.known() {
             for (index, stage) in held.stages.iter().enumerate() {
                 let Some(start) = &stage.start else {

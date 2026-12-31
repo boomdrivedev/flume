@@ -150,6 +150,8 @@ struct HostState {
     booted_at: Option<Seconds>,
     /// When its user last signed in, none until a test signs them in again.
     signed_in_at: Option<Seconds>,
+    /// Each shutdown and each sign-out of its user that it recorded.
+    stops: Vec<Seconds>,
     secrets: u64,
     files: BTreeMap<String, Seconds>,
     command: u64,
@@ -326,6 +328,7 @@ impl Default for FakeHost {
                 moves: MOVES.get(),
                 booted_at: None,
                 signed_in_at: None,
+                stops: vec![],
                 secrets: 0,
                 files: BTreeMap::new(),
                 command: 1,
@@ -440,17 +443,35 @@ impl FakeHost {
     /// fake terminal's agents stand as the test leaves them, so a test
     /// scripts whatever the terminal brings back
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// It records its shutdown as it stops.
     pub fn reboot(&self) {
+        self.reboot_after(1);
+    }
+
+    /// The host shuts down, records it, and boots `off` seconds later.
+    pub fn reboot_after(&self, off: Seconds) {
+        let mut state = lock(&self.state);
+        let now = state.now;
+        state.stops.push(now);
+        state.now += off;
+        state.booted_at = Some(state.now);
+    }
+
+    /// The host loses its power, so it records no shutdown, and boots a second
+    /// later.
+    pub fn lose_power(&self) {
         let mut state = lock(&self.state);
         state.now += 1;
         state.booted_at = Some(state.now);
     }
 
-    /// The host's user signs out and in again: its clock moves on a second and
-    /// that time is their sign-in. The fake terminal's agents stand as the
+    /// The host's user signs out, which it records, and in again: its clock
+    /// moves on a second and that time is their sign-in. The fake terminal's agents stand as the
     /// test leaves them, as after a reboot.
     pub fn sign_in_again(&self) {
         let mut state = lock(&self.state);
+        let now = state.now;
+        state.stops.push(now);
         state.now += 1;
         state.signed_in_at = Some(state.now);
     }
@@ -923,6 +944,11 @@ impl Host for FakeHost {
 
     fn signed_in_at(&self) -> Option<Seconds> {
         lock(&self.state).signed_in_at
+    }
+
+    fn stopped_between(&self, from: Seconds, to: Seconds) -> bool {
+        let state = lock(&self.state);
+        state.stops.iter().any(|at| (from..=to).contains(at))
     }
 
     fn sleep(&self, seconds: Seconds) {

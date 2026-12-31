@@ -938,14 +938,21 @@ cut off by it, and a restart of flume host alone cuts nothing off.
 At a stop, an agent can end a moment before flume host does. Its question
 then says at first only that the stage was lost. When flume host starts
 again after the restart or the sign-in, it looks once more at each agent
-that ended in the last 90 seconds before flume host itself stopped. Where
-nothing else explains the end, the same question now says what cut the
-agent off. An agent that you stopped, or that asked you something, keeps
-its own words.
+that ended, and each start that its terminal failed, in the last 90
+seconds before flume host itself stopped. Where the system recorded a
+shutdown or your sign-out at that time, and nothing else explains the end,
+the same question now says what cut the agent off. An agent that you
+stopped, or that asked you something, keeps its own words.
+
+Once flume host is asked to end, it starts no stage. A stage that is due
+then starts by itself when flume host runs again, and a retry is refused
+until then.
 
 flume reads a sign-out from when you last signed in: on macOS at the
 console, and on Linux from your manager under systemd. Where the system
-gives no such time, flume says nothing of a sign-out.
+gives no such time, flume says nothing of a sign-out. Linux records its
+shutdowns, in `/var/log/wtmp`, and no sign-out: an agent that ended just
+before flume host at a sign-out there is said to be lost, and no more.
 
 flume starts no agent for the stage by itself. A retry that names the
 question, by its key or its id, starts it once:
