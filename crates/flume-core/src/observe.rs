@@ -32,7 +32,7 @@
 //! (every-step-of-a-start-reads-whether-its-agent-lives-first,
 //! places-are-independent).
 
-use crate::machine::asks::runs::ObservationsRecorded;
+use crate::machine::asks::runs::{CutOffFound, ObservationsRecorded};
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -79,6 +79,8 @@ pub struct Watches {
     /// Each exit that a settle read from a kept watch whose wake had told
     /// nobody of it by then.
     untold: Mutex<Vec<Untold>>,
+    /// Whether flume host stops, so it keeps its watch over the host no more.
+    over: AtomicBool,
 }
 
 /// An exit that a settle read before anybody was told of it.
@@ -101,6 +103,15 @@ struct Kept {
 }
 
 impl Watches {
+    /// flume host stops: no look of it begins a watch over the host now.
+    pub(crate) fn over(&self) {
+        self.over.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn are_over(&self) -> bool {
+        self.over.load(Ordering::SeqCst)
+    }
+
     /// The wake that the watch on the start `start` of the place `place` is
     /// given: it hands that start's end to whatever the engine's `on_exit`
     /// set when it is called, and to nothing before. `told` says so once it
@@ -693,7 +704,9 @@ impl Engine {
     /// [`Engine::close_exited`], which takes no step of its place that
     /// reads the merge queue; writes each place where a start was observed
     /// unknown, said once; and starts the stages waiting for room once, on
-    /// the room the closes freed
+    /// the room the closes freed. Before all that, it judges once more what
+    /// its last run recorded in its last moments
+    /// ([`Engine::judge_the_last_moments`])
     /// (every-step-of-a-start-reads-whether-its-agent-lives-first,
     /// a-start-holds-room-only-while-its-agent-lives, places-are-independent).
     pub fn on_host_start(&self) -> HostStarted {
@@ -702,6 +715,7 @@ impl Engine {
         let mut unknown: Vec<PlaceId> = vec![];
         // From here on memory holds every place.
         self.know_every();
+        self.judge_the_last_moments();
         for held in self.known() {
             // A tidied place's tidy ended every agent of it.
             if matches!(held.phase, Phase::Tidied { .. }) {
@@ -736,6 +750,45 @@ impl Engine {
         }
         self.start_waiting();
         started
+    }
+
+    /// Judges once more each end that flume host's last run recorded in its
+    /// last moments, where the computer stopped or its user signed out after
+    /// that run. A stop asks every process to end at about one time, so an
+    /// agent often ends before flume host, which then records its exit with
+    /// nothing yet to explain it. Where nothing else does, the stage's
+    /// question says now that the stop cut its agent off
+    /// ([`CutOffFound::explains`]). A run that wrote no end, as one that was
+    /// killed, leaves nothing to judge
+    /// (a-lost-stage-waits-for-its-caller,
+    /// each-wait-of-a-place-on-its-caller-is-one-question).
+    fn judge_the_last_moments(&self) {
+        let Some(ended) = self.watched().and_then(|watched| watched.ended) else {
+            return;
+        };
+        let followed = |at: Option<Seconds>| at.is_some_and(|at| at > ended);
+        let by = if followed(self.host.booted_at()) {
+            CutOff::ComputerStopped
+        } else if followed(self.host.signed_in_at()) {
+            CutOff::UserSignedOut
+        } else {
+            return;
+        };
+        for held in self.known() {
+            for stage in &held.stages {
+                let Some(start) = &stage.start else {
+                    continue;
+                };
+                let found = CutOffFound {
+                    identity: start.identity.clone(),
+                    ended,
+                    by,
+                };
+                if found.explains(stage) {
+                    self.ask(&held.place.id, found);
+                }
+            }
+        }
     }
 
     /// Writes the observation of each start of the place `id` whose record

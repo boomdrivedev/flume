@@ -932,11 +932,20 @@ You signed out while the agent was at work.
 
 A program reads the same in `flume status --json`: `waiting_on` holds
 `cut_off_by`, `computer_stopped` or `user_signed_out`. It is left out for
-every other reason. An agent that had died before the stop wasn't cut off
-by it, and a restart of flume host alone cuts nothing off. flume reads a
-sign-out from when you last signed in: on macOS at the console, and on
-Linux from your manager under systemd. Where the system gives no such
-time, flume says nothing of a sign-out.
+every other reason. An agent that had died well before the stop wasn't
+cut off by it, and a restart of flume host alone cuts nothing off.
+
+At a stop, an agent can end a moment before flume host does. Its question
+then says at first only that the stage was lost. When flume host starts
+again after the restart or the sign-in, it looks once more at each agent
+that ended in the last 90 seconds before flume host itself stopped. Where
+nothing else explains the end, the same question now says what cut the
+agent off. An agent that you stopped, or that asked you something, keeps
+its own words.
+
+flume reads a sign-out from when you last signed in: on macOS at the
+console, and on Linux from your manager under systemd. Where the system
+gives no such time, flume says nothing of a sign-out.
 
 flume starts no agent for the stage by itself. A retry that names the
 question, by its key or its id, starts it once:

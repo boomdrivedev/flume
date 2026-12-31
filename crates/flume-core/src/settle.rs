@@ -298,6 +298,10 @@ impl Engine {
     /// and still stands.
     fn keep_watch(&self, watched: Watched) {
         for _ in 0..TRIES {
+            // A look that a stop of flume host overtook begins no watch.
+            if self.watches.are_over() {
+                return;
+            }
             let read = match self.store.read_host_or_why(&HostKey::Watch) {
                 Ok(read) => read,
                 Err(why) => return self.log(&format!("the host's watch was not written: {why}")),
@@ -350,6 +354,47 @@ impl Engine {
                 return;
             }
             let ended = Watched {
+                ended: Some(self.host.now()),
+                ..standing
+            };
+            let (at, next) = (Some(read.version), HostDocument::Watch(ended));
+            match self
+                .store
+                .write_host_or_why(&HostKey::Watch, at, Some(&next))
+            {
+                Ok(Written::Written { .. }) => return,
+                Ok(Written::Moved) => {}
+                Err(why) => return unwritten(why),
+            }
+        }
+        unwritten(format!("its version moved {TRIES} times"));
+    }
+
+    /// Writes that flume host's own watch over the host ended now, as flume
+    /// host stops, and keeps none after: its next start reads by it when this
+    /// run ended ([`Engine::on_host_start`]). It writes nothing where no look
+    /// of this process began one.
+    pub fn end_own_watch(&self) {
+        let unwritten = |why: String| {
+            self.log(&format!(
+                "the end of flume host's own watch was not written: {why}"
+            ));
+        };
+        self.watches.over();
+        for _ in 0..TRIES {
+            let read = match self.store.read_host_or_why(&HostKey::Watch) {
+                Ok(Some(read)) => read,
+                Ok(None) => return,
+                Err(why) => return unwritten(why),
+            };
+            let HostDocument::Watch(standing) = read.document else {
+                return;
+            };
+            if standing.by != Some(self.host.command()) {
+                return;
+            }
+            let ended = Watched {
+                by: None,
                 ended: Some(self.host.now()),
                 ..standing
             };

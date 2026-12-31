@@ -570,6 +570,73 @@ impl Decides for StartEnded {
     }
 }
 
+/// How long a computer's stop, or a sign-out, can take from the first
+/// process that it ends to the end of flume host, at the most: systemd kills
+/// what still runs 90 seconds after it asked it to end, for the system and
+/// for a user alike, and macOS sooner, since its login window gives an app 45
+/// seconds and launchd a service 20.
+pub(crate) const STOP_TAKES: Seconds = 90;
+
+/// flume host's last run ended at `ended`, and the computer stopped or its
+/// user signed out after it, `by`. So the end of the start under `identity`,
+/// which that run recorded in its last moments, is judged once more
+/// (a-lost-stage-waits-for-its-caller).
+#[derive(Clone, Debug)]
+pub(crate) struct CutOffFound {
+    pub identity: Identity,
+    pub ended: Seconds,
+    pub by: CutOff,
+}
+
+impl CutOffFound {
+    /// Whether nothing but the stop explains how `stage` ended: it is lost or
+    /// never begun, no end of its own words, no act of somebody's and no close
+    /// of flume's ended its agent, its exit does not say why it came, and it
+    /// was recorded at most [`STOP_TAKES`] before that run ended.
+    pub(crate) fn explains(&self, stage: &StageHeld) -> bool {
+        let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+            return false;
+        };
+        let unsaid = end.words.is_none() && end.unsettled.is_none();
+        let by_itself =
+            !start.stop_asked && start.ended_quiet_at.is_none() && start.outlives_since.is_none();
+        let exited = start.observed.as_ref().is_some_and(|of| {
+            let unexplained = matches!(
+                of.observation,
+                Observation::Exited {
+                    exit: Exit::Code { .. } | Exit::Ended | Exit::Gone
+                }
+            );
+            unexplained && of.at.saturating_add(STOP_TAKES) >= self.ended
+        });
+        matches!(stage.state, StageState::Lost | StageState::NeverBegun)
+            && unsaid
+            && by_itself
+            && exited
+    }
+}
+
+impl Decides for CutOffFound {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        let live = held.phase == Phase::Live;
+        let Some(index) = held.index_of(&self.identity).filter(|_| live) else {
+            return Step::Keep(());
+        };
+        let stage = &mut held.stages[index];
+        // Its caller may have retried it since it was read.
+        if !self.explains(stage) {
+            return Step::Keep(());
+        }
+        let begun = stage.state == StageState::Lost;
+        if let Some(end) = &mut stage.end {
+            end.words = Some(self.by.words(begun).to_string());
+        }
+        Step::Write(())
+    }
+}
+
 impl StartEnds {
     fn close(&self, start: &mut StartHeld, state: &mut StageState) {
         match self {

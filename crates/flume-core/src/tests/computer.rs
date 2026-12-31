@@ -489,6 +489,27 @@ fn a_watch_reads_back_and_its_settles_write_nothing() {
 }
 
 #[test]
+fn a_watch_that_its_process_ends_reads_back_ended() {
+    let world = World::new();
+    let write = |next: &HostDocument| world.write(&HostKey::Watch, Some(next));
+    let by = Some("4711@1796641000.000001");
+    assert_eq!(write(&watched(by, NOW, None)), ["v1.WatchStarted"]);
+    assert!(write(&watched(by, NOW, Some(NOW + 2))).is_empty());
+    assert!(write(&watched(by, NOW + 60, None)).is_empty());
+    // The process stops in the middle of a look.
+    let over = watched(None, NOW + 60, Some(NOW + 61));
+    assert_eq!(write(&over), ["v1.WatchFinished"]);
+    let after = world.after_a_restart(&HostKey::Watch);
+    assert_eq!(after, Some(watched(None, NOW, Some(NOW + 61))));
+
+    // The next one begins its own, which has no end yet.
+    let next = watched(Some("4712@1"), NOW + 90, None);
+    assert_eq!(write(&next), ["v1.WatchStarted"]);
+    let after = world.after_a_restart(&HostKey::Watch);
+    assert_eq!(after, Some(watched(None, NOW + 90, None)));
+}
+
+#[test]
 fn a_kept_branch_reads_back_until_it_is_released() {
     let world = World::new();
     let first = HostDocument::Kept(kept('a'));

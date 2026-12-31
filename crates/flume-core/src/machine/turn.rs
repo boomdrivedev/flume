@@ -2012,11 +2012,27 @@ impl<'a> Turn<'a> {
                 Some(true) => {}
             }
         }
-        let lease = self.state.lease.as_ref().map(|lease| LeaseFacts {
+        let lease = self.lease_facts();
+        self.write(answer.event(&self.state.id, lease.as_ref(), made));
+    }
+
+    /// The question `question` waits on `words` now
+    /// (each-wait-of-a-place-on-its-caller-is-one-question).
+    pub fn question_words_changed(&mut self, question: &str, words: &str) {
+        let lease = self.lease_facts();
+        let at = rfc3339_of(self.given.now);
+        let place = &self.state.id;
+        let event =
+            flume_events::question_words_changed(place, lease.as_ref(), question, words, &at);
+        self.write(event);
+    }
+
+    /// The lease that the place runs under, as an event of version 1 names it.
+    fn lease_facts(&self) -> Option<LeaseFacts> {
+        self.state.lease.as_ref().map(|lease| LeaseFacts {
             launch: lease.launch.clone(),
             number: lease.number,
-        });
-        self.write(answer.event(&self.state.id, lease.as_ref(), made));
+        })
     }
 
     // What a caller asked.

@@ -26,7 +26,7 @@ family!(
     AgentRead, IdleOver, IdleBegun, ReadOut, AgentsWaiting, ObservationsRecorded, UnreadReported,
     OwnWorkReported, OutlivesBegun, OutlivesReported, SessionReadAgain,
     // Its end.
-    RunBegun, RunFailed, StartEnded, StageEnded, StageIdled, LeftInPane, EndedQuiet,
+    RunBegun, RunFailed, StartEnded, CutOffFound, StageEnded, StageIdled, LeftInPane, EndedQuiet,
     RunOver, HoldsDue, HoldsEnded,
     // Its hibernation.
     TurnEnded, HibernationClaimed, HibernationLetGo, HibernationEnded, RoundWaited,

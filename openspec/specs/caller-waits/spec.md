@@ -28,7 +28,7 @@ For a place whose next move is its caller's, a base place's submission, a stage 
 
 ### Requirement: A wait says what cut its agent off
 
-Where a stage was lost, or never began, because the computer stopped or its user signed out, status SHALL give what the place waits on `cut_off_by`, `computer_stopped` or `user_signed_out`, and its question SHALL say so in words. Both SHALL stay as the stage closed, whatever stops later. For every other reason, a restart of flume host alone among them, and for any other move, flume SHALL say nothing of it, and flume SHALL start no agent (`a-lost-stage-waits-for-its-caller`).
+Where a stage was lost, or never began, because the computer stopped or its user signed out, status SHALL give what the place waits on `cut_off_by`, `computer_stopped` or `user_signed_out`, and its question SHALL say so in words. Both SHALL stay so, whatever stops later. For every other reason, a restart of flume host alone among them, and for any other move, flume SHALL say nothing of it, and flume SHALL start no agent (`a-lost-stage-waits-for-its-caller`).
 
 #### Scenario: A restart in the middle of an agent's work
 
@@ -60,9 +60,47 @@ Where a stage was lost, or never began, because the computer stopped or its user
 - **WHEN** the engine scenario `cut off: an agent that died an hour before the computer's restart was not cut off by it` reboots the fake host an hour after code was lost
 - **THEN** the place keeps its question, which says only that code was lost
 
+### Requirement: An end just before a stop is judged once more
+
+A stop asks every process to end at about one time, so an agent can end before flume host. At its first start after the computer started, or its user signed in, flume host SHALL judge once more each lost or never begun stage whose exit its last run recorded at most 90 seconds before that run's end. Where nothing else explains the exit, the stop cut the agent off, and the question SHALL say so by `QuestionWordsChanged`, under its id (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: An agent that ended two seconds before flume host
+
+- **WHEN** the engine scenario `cut off: an agent that ended two seconds before flume host, at the computer's stop, is said to be cut off once the computer started again, by its question's new words` ends code's agent, stops flume host two seconds later, and reboots the fake host
+- **THEN** the place's one question, "lost" until then, says "The computer restarted while the agent was at work.", status gives `computer_stopped`, the store holds one `QuestionWordsChanged`, and it all stays so after another restart
+
+#### Scenario: No restart of the computer after it
+
+- **WHEN** the engine scenario `cut off: an agent that ended two seconds before flume host, with no restart of the computer after it, is lost for no reason that flume says, a later restart's among them` starts flume host alone again, and reboots the fake host an hour later
+- **THEN** the question says only that code was lost, and the store holds no `QuestionWordsChanged`
+
+#### Scenario: A retry given in between
+
+- **WHEN** the engine scenario `cut off: a retry given between an agent's end and the computer's stop is not repeated, and the new agent's question alone says the stop` retries code before flume host stops and the fake host reboots
+- **THEN** the first question keeps its words and takes no second retry, and the second agent's own question says the stop
+
+#### Scenario: A sign-out, or an agent that had not begun
+
+- **WHEN** the engine scenario `cut off: an agent that ended in the last moments before a sign-out is said to be cut off by it, and one never begun by the computer's stop` ends each two seconds before flume host
+- **THEN** the first question says "You signed out while the agent was at work.", and the second "The computer restarted before the agent began."
+
+### Requirement: A stop explains only the ends of its last moments
+
+The 90 seconds are the longest that a stop gives a process: systemd's default for the system and for a user, where macOS gives an app 45 and a service 20. An exit recorded earlier SHALL stay as it is, and so SHALL each that follows a run of flume host that wrote no end. A stage that ended short in its agent's words, whose agent somebody stopped or flume closed, or that began without its settings SHALL never be judged once more.
+
+#### Scenario: The time that a stop takes
+
+- **WHEN** the engine scenario `cut off: an end is judged once more only within 90 seconds of the end of flume host's run, and only where that run wrote its end` ends code's agent 90 seconds, 91 seconds and an hour before flume host, and once has flume host write no end
+- **THEN** only the first is said to be cut off
+
+#### Scenario: An end that is explained
+
+- **WHEN** the engine scenario `cut off: an agent that asked in words of its own, or was stopped by its caller, just before the computer's stop is never judged anew` reboots the fake host after each
+- **THEN** the first place waits on the same answer in the same words, the second on a retry of what its caller stopped, and neither has a `cut_off_by`
+
 ### Requirement: A sign-out cuts off only what it is seen to end
 
-flume SHALL say that a sign-out cut a start off only where the host gives when its user signed in, the start began before that time, its agent does not live, its exit was not recorded before that time, and this process never heard the agent live. A stop of the computer that also fits SHALL be said in its place.
+Beside an end just before the stop, flume SHALL say that a sign-out cut a start off only where the host gives when its user signed in, the start began before that time, its agent does not live, its exit was not recorded before that time, and this process never heard the agent live. A stop of the computer that also fits SHALL be said in its place.
 
 #### Scenario: A sign-out
 

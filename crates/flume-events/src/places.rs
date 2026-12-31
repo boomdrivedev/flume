@@ -256,6 +256,25 @@ impl MoveAnswerFacts {
     }
 }
 
+/// `QuestionWordsChanged` of the question `question` of the place `place`,
+/// which runs under `lease`: it waits on `words` now, read at `at`
+/// (each-wait-of-a-place-on-its-caller-is-one-question).
+pub fn question_words_changed(
+    place: &str,
+    lease: Option<&LeaseFacts>,
+    question: &str,
+    words: &str,
+    at: &str,
+) -> Event {
+    made::<v1::QuestionWordsChanged>(json!({
+        "place": place,
+        "lease": lease_json(lease),
+        "question": question,
+        "words": words,
+        "at": at,
+    }))
+}
+
 /// A member's move on a question of a place, as `MoveMade` gives it
 /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store). It
 /// holds the move's id, the place, the question's id, the move, its words or

@@ -65,6 +65,36 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_agent_that_died_before,
         },
         Scenario {
+            name: "cut off: an agent that ended two seconds before flume host, at the computer's stop, is said to be cut off once the computer started again, by its question's new words",
+            cites: &["45", "77", "130"],
+            run: an_agent_that_ended_just_before_the_host,
+        },
+        Scenario {
+            name: "cut off: an agent that ended two seconds before flume host, with no restart of the computer after it, is lost for no reason that flume says, a later restart's among them",
+            cites: &["45", "77", "130"],
+            run: an_agent_that_ended_before_the_host_alone,
+        },
+        Scenario {
+            name: "cut off: a retry given between an agent's end and the computer's stop is not repeated, and the new agent's question alone says the stop",
+            cites: &["45", "49", "77", "130"],
+            run: a_retry_given_in_between,
+        },
+        Scenario {
+            name: "cut off: an agent that ended in the last moments before a sign-out is said to be cut off by it, and one never begun by the computer's stop",
+            cites: &["45", "77", "130"],
+            run: other_ends_in_the_last_moments,
+        },
+        Scenario {
+            name: "cut off: an end is judged once more only within 90 seconds of the end of flume host's run, and only where that run wrote its end",
+            cites: &["45", "77", "130"],
+            run: the_time_that_a_stop_takes,
+        },
+        Scenario {
+            name: "cut off: an agent that asked in words of its own, or was stopped by its caller, just before the computer's stop is never judged anew",
+            cites: &["42", "45", "77", "130"],
+            run: an_end_that_is_explained,
+        },
+        Scenario {
             name: "cut off: a second retry that names an answered question is refused as answered, by its key and by its id, and starts nothing",
             cites: &["45", "49", "74"],
             run: a_question_named_twice,
@@ -95,6 +125,45 @@ fn host_starts(world: &World) {
     world.terminal.forget_all();
     world.engine().on_host_start();
     world.engine().settle(None);
+}
+
+/// flume host looks after its places, as it does once it has started.
+fn host_looks(world: &World) -> Outcome {
+    let engine = world.engine();
+    let begun = engine.look(60)?;
+    engine.end_look(&begun);
+    Ok(())
+}
+
+/// Code's agent ends, `before` seconds before flume host, which hears it,
+/// closes its stage and stops.
+fn ends_before_the_host(world: &World, id: &PlaceId, before: Seconds) -> Outcome {
+    host_looks(world)?;
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(id);
+    // From when flume recorded the exit, whatever the settle took after it.
+    let held = world.held(id).ok_or("no held state")?;
+    let stage = held.stages.iter().find(|stage| stage.name == "code");
+    let ended = stage
+        .and_then(|stage| stage.start.as_ref())
+        .filter(|start| start.exited())
+        .and_then(|start| start.observed.as_ref())
+        .ok_or("the agent's exit is not recorded")?
+        .at;
+    let since = world.host.now().saturating_sub(ended);
+    ensure!(since <= before, "the settle took {since} seconds");
+    world.host.advance(before - since);
+    world.engine().end_own_watch();
+    Ok(())
+}
+
+/// The new words of a question that the store of the drive took.
+fn reworded(world: &World) -> usize {
+    let events = world.drive.events();
+    let of = |event: &&flume_seams::Event| event.name() == "v1.QuestionWordsChanged";
+    events.iter().filter(of).count()
 }
 
 /// The questions of waits that the store holds of the place, oldest first.
@@ -320,6 +389,162 @@ fn an_agent_that_died_before(_: &()) -> Outcome {
     computer_restarts(&world);
     let after = waits_on(&world, &id, Waits::Lost, None, "lost")?;
     ensure_eq!(after.id, asked.id, "the question after the restart");
+    Ok(())
+}
+
+fn an_agent_that_ended_just_before_the_host(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    ends_before_the_host(&world, &id, 2)?;
+    let asked = waits_on(&world, &id, Waits::Lost, None, "lost")?;
+    world.host.advance(30);
+    computer_restarts(&world);
+    let by = Some(CutOff::ComputerStopped);
+    let now = waits_on(&world, &id, Waits::Lost, by, RESTARTED)?;
+    ensure_eq!(
+        (now.id, now.key),
+        (asked.id.clone(), asked.key),
+        "the question"
+    );
+    ensure_eq!(reworded(&world), 1, "the changes of its words");
+    // It says the same from the stores alone, and nothing judges it twice.
+    world.restarts_as_it_stood(&id)?;
+    host_looks(&world)?;
+    world.engine().end_own_watch();
+    computer_restarts(&world);
+    let after = waits_on(&world, &id, Waits::Lost, by, RESTARTED)?;
+    ensure_eq!(after.id, asked.id, "the question after another restart");
+    ensure_eq!(reworded(&world), 1, "the changes of its words by then");
+    ensure_eq!(opened(&world), 1, "the agents opened with no retry");
+    let answer = retry_of(&world, &id, Retry::Current, &after.key);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+    ensure_eq!(opened(&world), 2, "the agents opened by the retry");
+    Ok(())
+}
+
+fn an_agent_that_ended_before_the_host_alone(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.reboot();
+    world.host.sign_in_again();
+    let id = fix_begun(&world, "one")?;
+    ends_before_the_host(&world, &id, 2)?;
+    host_starts(&world);
+    let asked = waits_on(&world, &id, Waits::Lost, None, "lost")?;
+    // The computer's restart an hour later follows another run of flume host.
+    host_looks(&world)?;
+    world.host.advance(3600);
+    world.engine().end_own_watch();
+    computer_restarts(&world);
+    let after = waits_on(&world, &id, Waits::Lost, None, "lost")?;
+    ensure_eq!(after.id, asked.id, "the question after the restart");
+    ensure_eq!(reworded(&world), 0, "the changes of its words");
+    Ok(())
+}
+
+fn a_retry_given_in_between(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    host_looks(&world)?;
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&id);
+    let first = waits_on(&world, &id, Waits::Lost, None, "lost")?;
+    let answer = retry_of(&world, &id, Retry::Current, &first.key);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+    world.settle(&id);
+    world.host.advance(2);
+    world.engine().end_own_watch();
+    computer_restarts(&world);
+    let by = Some(CutOff::ComputerStopped);
+    let second = waits_on(&world, &id, Waits::Lost, by, RESTARTED)?;
+    ensure!(second.id != first.id, "one question for two agents");
+    let old = waits(&world, &id)?
+        .into_iter()
+        .find(|question| question.id == first.id)
+        .ok_or("the first question is gone")?;
+    ensure_eq!(old.words.as_deref(), Some("lost"), "the first question");
+    ensure_eq!(reworded(&world), 0, "the changes of a question's words");
+    let again = retry_of(&world, &id, Retry::Current, &first.key);
+    ensure!(
+        again
+            .refusal()
+            .is_some_and(|why| why.contains("was answered")),
+        "a second retry by the first question: {again:?}"
+    );
+    ensure_eq!(opened(&world), 2, "the agents opened");
+    Ok(())
+}
+
+fn other_ends_in_the_last_moments(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    ends_before_the_host(&world, &id, 2)?;
+    user_signs_out(&world);
+    let by = Some(CutOff::UserSignedOut);
+    waits_on(&world, &id, Waits::Lost, by, SIGNED_OUT)?;
+
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    starting_when_stopped(&world, &id, &code);
+    ends_before_the_host(&world, &id, 2)?;
+    waits_on(&world, &id, Waits::NeverBegun, None, "never begun")?;
+    computer_restarts(&world);
+    let by = Some(CutOff::ComputerStopped);
+    let words = "never begun: The computer restarted before the agent began.";
+    waits_on(&world, &id, Waits::NeverBegun, by, words)?;
+    world.restarts_as_it_stood(&id)
+}
+
+fn the_time_that_a_stop_takes(_: &()) -> Outcome {
+    let by = Some(CutOff::ComputerStopped);
+    for (before, by, words) in [
+        (90, by, RESTARTED),
+        (91, None, "lost"),
+        (3600, None, "lost"),
+    ] {
+        let world = World::new();
+        let id = fix_begun(&world, "one")?;
+        ends_before_the_host(&world, &id, before)?;
+        computer_restarts(&world);
+        waits_on(&world, &id, Waits::Lost, by, words)
+            .map_err(|why| format!("an agent that ended {before} seconds before: {why}"))?;
+    }
+    // A run that was killed says no end, so nothing says how near it was.
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    host_looks(&world)?;
+    computer_restarts(&world);
+    waits_on(&world, &id, Waits::Lost, None, "lost").map(drop)
+}
+
+fn an_end_that_is_explained(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_asking(&world, "one")?;
+    let before = world.status(&id)?.waiting_on.ok_or("it asks nobody")?;
+    ends_before_the_host(&world, &id, 30)?;
+    computer_restarts(&world);
+    let after = world.status(&id)?.waiting_on.ok_or("it asks nobody")?;
+    ensure_eq!(
+        (after.why, after.words, after.cut_off_by),
+        (Waits::Answer, before.words, None),
+        "what a place whose agent asked waits on"
+    );
+
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let stopped = world.engine().stop(&id, true);
+    ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
+    ends_before_the_host(&world, &id, 30)?;
+    computer_restarts(&world);
+    let after = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+    ensure_eq!(
+        (after.why, after.cut_off_by),
+        (Waits::Stopped, None),
+        "what a place whose caller stopped its agent waits on"
+    );
+    ensure_eq!(reworded(&world), 0, "the changes of a question's words");
     Ok(())
 }
 

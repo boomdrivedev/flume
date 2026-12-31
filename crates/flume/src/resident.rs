@@ -169,6 +169,24 @@ pub(crate) async fn end(tasks: &Tasks) {
     }
 }
 
+/// The longest that flume host's stop waits for the end of its own watch to
+/// be written, before it ends its tasks.
+const SAYS_WITHIN: Duration = Duration::from_secs(1);
+
+/// Writes, as flume host stops, that its own watch over the host ended, with a
+/// core of `build`, within [`SAYS_WITHIN`]. It is done before anything else of
+/// the stop, so the time is that of the stop and a task that ends late does
+/// not hold it back (a-lost-stage-waits-for-its-caller).
+async fn say_the_end(tasks: &Tasks, build: Build) {
+    let said = core(tasks, move || build().map(|core| core.end_own_watch()));
+    let why = match tokio::time::timeout(SAYS_WITHIN, said).await {
+        Ok(Ok(Ok(()))) => return,
+        Ok(Ok(Err(why)) | Err(why)) => why,
+        Err(_) => format!("it took longer than {} second", SAYS_WITHIN.as_secs()),
+    };
+    eprintln!("the end of flume host's own watch was not written: {why}");
+}
+
 /// Runs `call`, a call of the core, through [`Tasks::core`]. It answers
 /// the answer of `call`, the words that a halted call ended with, or the
 /// words of its panic.
@@ -3798,6 +3816,7 @@ fn hosted<Q: Subscribes>(
             let lines: Say = Arc::new(|line| eprintln!("{line}"));
             let checkouts = crate::host::keeping_of_host(calls.clone());
             let stores = opened.clone();
+            let ending = opened.cores(build.clone());
             let served = serves(
                 build, opened, queue, every, &folders, &socket, accounts, checkouts, calls, &tasks,
                 lines,
@@ -3814,6 +3833,7 @@ fn hosted<Q: Subscribes>(
                     return Err(format!("flume host ends, and its service starts it again: {why}"));
                 }
             };
+            say_the_end(&tasks, ending).await;
             end(&tasks).await;
             Ok(signal)
         })
@@ -7477,6 +7497,34 @@ mod tests {
             watch.ring().await;
         };
         tokio::time::timeout(WITHIN, both).await.is_ok()
+    }
+
+    /// settling's "The end of the watch at a stop": flume host's stop writes
+    /// when its own watch ended, a look that comes after it begins none, and
+    /// the run after it reads that end until its own first look.
+    #[test]
+    fn a_stop_writes_the_end_of_flume_hosts_own_watch() {
+        let world = Arc::new(flume_conformance::engine::world::World::new());
+        on_host(|tasks| async move {
+            let cores = world_cores(&world);
+            let watch = Watch::new(cores.clone(), 60, quiet(), tasks.clone());
+            assert!(watch_once(&watch).await, "the watch's settle");
+            let held = watched(&world).expect("the watch while flume host runs");
+            assert!(held.by.is_some(), "{held:?}");
+            world.host.advance(7);
+            let now = flume_seams::Host::now(&*world.host);
+            say_the_end(&tasks, cores).await;
+            assert!(watch_once(&watch).await, "a look that the stop overtook");
+            for _ in 0..2 {
+                let held = watched(&world).expect("the watch once flume host stopped");
+                assert_eq!((held.by, held.ended), (None, Some(now)));
+                world.restart();
+            }
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            assert!(watch_once(&watch).await, "the next run's look");
+            let held = watched(&world).expect("the next run's watch");
+            assert!(held.by.is_some(), "{held:?}");
+        });
     }
 
     /// settling's "Each pending place settles in its own task": A's submit

@@ -1492,6 +1492,10 @@ impl PlaceState {
                 self.move_done(&of.move_id).taken = true;
                 at(&of.at)
             }
+            QuestionWordsChanged(of) => {
+                self.question_words(&of.question, &of.words);
+                at(&of.at.0)
+            }
             MoveAnswered(of) => {
                 self.held.done_moves.retain(|done| *done.id != **of.id);
                 return None;
@@ -1524,6 +1528,33 @@ impl PlaceState {
         let folder = base.rfind('/').map_or("", |at| &base[..=at]);
         for fix in &mut self.held.fixes {
             fix.place = PlaceId::new(format!("{folder}{kind}--{}", fix.name));
+        }
+    }
+
+    /// The question `id` waits on `words` now. Where they say what cut the
+    /// agent of its stage off, the stage's end closes with them, as it does
+    /// where flume read so as the stage ended.
+    fn question_words(&mut self, id: &str, words: &str) {
+        let Some((key, _)) = self.questions.iter().find(|(_, of)| of.id == *id) else {
+            return;
+        };
+        for (why, state) in [
+            (Waits::Lost, StageState::Lost),
+            (Waits::NeverBegun, StageState::NeverBegun),
+        ] {
+            let own = words
+                .strip_prefix(crate::line::wait_word(why))
+                .and_then(|rest| rest.strip_prefix(": "));
+            let Some(own) = own.filter(|own| CutOff::of_words(own).is_some()) else {
+                continue;
+            };
+            let ended =
+                self.held.stages.iter_mut().rev().find(|stage| {
+                    stage.state == state && crate::drive::asks_of(key, why, &stage.name)
+                });
+            if let Some(end) = ended.and_then(|stage| stage.end.as_mut()) {
+                end.words = Some(own.to_string());
+            }
         }
     }
 

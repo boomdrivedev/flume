@@ -663,7 +663,7 @@ A launch SHALL commit `PlaceRegistered`, with the place's drive and folder, to t
 
 ### Requirement: A question is asked and answered once
 
-The write that first has a place wait on its caller for a move SHALL commit `QuestionAsked`, with its id, its key, its words and its moves, once for its key, and the write that takes an answer SHALL commit one event by that id: `AnswerReceived` for a stop-short, and `QuestionAnswered` for any other question. A question SHALL keep the words that it was first asked with, whatever status says later.
+The write that first has a place wait on its caller for a move SHALL commit `QuestionAsked`, with its id, its key, its words and its moves, once for its key, and the write that takes an answer SHALL commit one event by that id: `AnswerReceived` for a stop-short, and `QuestionAnswered` for any other question. A question SHALL keep the words that it was first asked with, whatever status says later, but for what cut its agent off.
 
 #### Scenario: A readiness that fails again
 
@@ -674,6 +674,15 @@ The write that first has a place wait on its caller for a move SHALL commit `Que
 
 - **WHEN** a lost code stage is retried by `flume retry`
 - **THEN** its wait ends in the store before its run 2 starts, its question stays with no answer, and status asks it no more
+
+### Requirement: A question's new words are one event
+
+Where flume finds only after it asked that a stop cut an agent off, the write that finds it SHALL commit `QuestionWordsChanged` once, by the question's id, with its whole words and the place's lease, and no second end of the stage. The place's state SHALL hold them as the words of that end, so it reads the same from its events alone (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: Read back from the events
+
+- **WHEN** the unit test `a_questions_new_words_are_among_what_a_place_is_built_from` reads a `QuestionMovesChanged` and a `QuestionWordsChanged` of a place from the store's log
+- **THEN** both are kept of the place, and its state is built from the second alone
 
 ### Requirement: A settle where nothing new happens commits nothing
 

@@ -539,20 +539,28 @@ impl Change<'_> {
     }
 
     /// A watch that names its process is one watch while that process keeps
-    /// it with one bound, however many settles it runs: its start alone is
-    /// written. One that names none is written as it begins and ends.
+    /// it with one bound, however many settles it runs: its start is written,
+    /// and its end where the process says that it keeps it no more, which a
+    /// watch that ended and names no process says. One that never named any
+    /// is written as it begins and ends.
     fn watch(&mut self, was: Option<&HostDocument>, next: &Watched) -> Result<(), String> {
         let same = |of: &Watched| match &next.by {
             Some(_) => (&of.by, of.bound) == (&next.by, next.bound),
             None => (of.began, of.bound) == (next.began, next.bound),
         };
+        let before = was;
         let was = match (&next.by, was, &self.told) {
             (Some(_), Some(HostDocument::Watch(was)), _) => Some(was),
             (None, _, Some(HostDocument::Watch(told))) => Some(told),
             _ => None,
         };
         let ended = was.and_then(|was| was.ended).filter(|_| next.by.is_none());
-        let goes_on = was.is_some_and(same) && !(ended.is_some() && next.ended.is_none());
+        let kept = match before {
+            Some(HostDocument::Watch(before)) => before.by.is_some(),
+            _ => false,
+        };
+        let over = kept && next.by.is_none() && next.ended.is_some();
+        let goes_on = over || (was.is_some_and(same) && !(ended.is_some() && next.ended.is_none()));
         if !goes_on {
             let event = v1::WatchStarted {
                 at: rfc3339_of(next.began).into(),
@@ -800,8 +808,9 @@ impl Change<'_> {
 /// - the whole of words that an event holds cleaned or cut;
 /// - when the notes of a drive were last read, where the read gave nothing
 ///   new;
-/// - the process of a watch that names one, and its settles' times, since a
-///   flume host that starts begins a watch of its own;
+/// - the process of a watch that names one, and its settles' times, the last
+///   one's where the watch ended, since a flume host that starts begins a
+///   watch of its own;
 /// - that the record of a live control was let go of, which the drive's
 ///   store says again by the control's answer.
 ///
@@ -844,8 +853,11 @@ fn unsaid(
             }
         }
         (HostDocument::Watch(next), Some(HostDocument::Watch(told))) => {
+            let over = next.ended.is_some() && next.ended == told.ended;
             if next.by.is_some() && next.bound == told.bound {
                 told.clone_from(next);
+            } else if over && told.began < next.began {
+                told.began = next.began;
             }
         }
         (HostDocument::Notes(next), Some(HostDocument::Notes(told))) => {

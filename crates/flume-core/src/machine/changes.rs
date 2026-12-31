@@ -542,6 +542,10 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
     if same && end_core(&was) == end_core(stage) {
         return;
     }
+    if same && found_cut_off(&was, stage) {
+        question_reworded(turn, next);
+        return;
+    }
     // A run that began and ended since the last write says both.
     let begun = held.begun_at.is_none() && start.begun_at.is_some();
     if begun && stage.state != StageState::Begun {
@@ -613,6 +617,27 @@ fn end_core(stage: &StageHeld) -> Option<EndCore<'_>> {
         needs: end.needs,
         ran: end.ran.is_some(),
     })
+}
+
+/// Whether flume found only after the stage ended what cut its agent off:
+/// the run ended once, and its question alone has new words.
+fn found_cut_off(was: &StageHeld, stage: &StageHeld) -> bool {
+    let words = |of: &StageHeld| of.end.as_ref().and_then(|end| end.words.clone());
+    let found = words(stage).is_some_and(|words| CutOff::of_words(&words).is_some());
+    let ended = matches!(stage.state, StageState::Lost | StageState::NeverBegun);
+    ended && was.end.is_some() && words(was).is_none() && found
+}
+
+/// The new words of the question of the move that the place waits on its
+/// caller for (each-wait-of-a-place-on-its-caller-is-one-question).
+fn question_reworded(turn: &mut Turn, next: &HeldState) {
+    let Some(on) = next.waiting.as_ref().map(|waiting| &waiting.on) else {
+        return;
+    };
+    let question = crate::drive::wait_key(on).and_then(|key| turn.questions.get(&key));
+    if let Some(id) = question.map(|question| question.id.clone()) {
+        turn.question_words_changed(&id, &crate::drive::wait_words(on));
+    }
 }
 
 /// What the run itself went through, from `was` to `start`.
