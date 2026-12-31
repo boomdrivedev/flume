@@ -586,6 +586,7 @@ fn submits_again(held: &mut HeldState) {
         id: "e1".into(),
         replaced: true,
         verdict: None,
+        sent: None,
     }];
 }
 

@@ -807,7 +807,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
                 ours.request.clone(),
                 ours.before.clone(),
             );
-            turn.act_ended(&act, v10::CallOutcome::Done, None);
+            turn.submit_taken(&act, ours.sent.as_ref());
         } else if let Some(unanswered) = ours
             .unanswered
             .as_ref()
@@ -834,7 +834,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
                 ours.request.clone(),
                 ours.before.clone(),
             );
-            turn.act_ended(&act, v10::CallOutcome::Done, None);
+            turn.submit_taken(&act, ours.sent.as_ref());
         }
     }
     if let Some(verdict) = ours

@@ -178,6 +178,75 @@ Once a landing kind's last stage has delivered and its agent has ended, a settle
 - **WHEN** the engine scenario `amendments: one kept before the claim keeps the place from the merge queue` settles a place whose last agent ended and whose amendment reached no agent
 - **THEN** the merge queue is asked for nothing, and the place waits on its caller
 
+### Requirement: A place's work is over once its head has landed
+
+A landing of the place's branch on its base SHALL end the place's work only where the base then holds each change of the branch, whether flume finds the landing in the merge queue's record, in the inbox or in the read before a submit. While the branch's head cannot be read, flume SHALL do nothing for the landing.
+
+#### Scenario: A commit made after the submit
+
+- **WHEN** the engine scenario `a_landing_behind_the_head` commits to a fix whose submission is open, and the entry lands, read from the inbox in one run and from the record in another
+- **THEN** the place is submitted a second time at the new commit, and its work is over once that one landed
+
+### Requirement: The changes say whether a landing holds the whole branch
+
+Where the commit of a landed entry is not the branch's head, the changes SHALL say whether the branch holds more, as they do when the branch is removed, since a merge queue may write a commit anew (`a-branch-goes-only-when-its-base-holds-each-change-of-it`). An entry that names no head SHALL be compared by the commit that flume sent, and SHALL count as one of the head where flume knows none.
+
+#### Scenario: A change that the base holds by another commit
+
+- **WHEN** the engine scenario `a_change_the_base_holds` lands an entry behind the head of a branch whose later change the base holds by a commit of its own
+- **THEN** the place's work is over, with one submit
+
+#### Scenario: An entry that names no head
+
+- **WHEN** the engine scenario `an_entry_with_no_head` lands an entry whose record names no head, after another commit on the branch
+- **THEN** the place is submitted again at that commit
+
+### Requirement: A place that landed behind its head is submitted again
+
+Where the branch holds more than what landed, the place SHALL stay live, the landing SHALL be the end of its submission, told once, and the place SHALL be submitted again at its head once its stages are over. A base place SHALL be submitted again at its caller's ask alone (`a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live`).
+
+#### Scenario: A base place behind its head
+
+- **WHEN** the engine scenario `a_base_place_behind_its_head` lands a base place's submission after another commit on its branch
+- **THEN** the base place stays live and nothing is submitted until its caller retries the submission
+
+#### Scenario: The head refused
+
+- **WHEN** the engine scenario `a_refusal_after_a_landing` has the merge queue refuse the head after a landing behind it
+- **THEN** the place waits on its caller, and the settles after submit nothing
+
+#### Scenario: A drop past a landing
+
+- **WHEN** the engine scenario `a_drop_past_a_landing` drops a place whose submission landed behind its branch's head
+- **THEN** the place is over as dropped, and its branch is kept
+
+### Requirement: A landing while a stage runs again ends nothing
+
+Where a stage of the place runs again while its submission is open, a landing of that submission SHALL be recorded and told, and SHALL end neither the stage nor the place. Once the last stage has ended, the place SHALL be submitted at its head, or be over where the base holds each change of the branch.
+
+#### Scenario: The older entry lands meanwhile
+
+- **WHEN** the engine scenario `a_landing_while_a_stage_runs_again` retries the code stage of a fix whose submission is open, lands the entry, and then commits
+- **THEN** the stage runs on past the landing, the notice says that the work goes on, and the new commit is submitted when the stage delivers
+
+### Requirement: A refused landing that lands ends its retry
+
+A retry past a landing that the forge refused SHALL end with that landing where the branch holds nothing more (`a-held-landing-that-lands-during-a-retry-ends-the-retry`). Where the retry has committed, the place SHALL go on and its head SHALL be submitted.
+
+#### Scenario: A refused landing that lands during the retry
+
+- **WHEN** the engine scenario `a_held_landing_that_lands_during_a_retry` lands a held entry while its place's retry runs, once with no commit of the retry and once with one
+- **THEN** the first place's work is over, and the second is submitted again at its head
+
+### Requirement: A request's entry is the place's only at the commit sent
+
+An entry that an intake took in from the place's request SHALL be the place's submission only where its head is the commit that flume sent, or where either is not known. For an entry at another commit, flume SHALL take no outcome of it as the place's and SHALL submit the head.
+
+#### Scenario: A request's entry at another commit
+
+- **WHEN** the engine scenario `a_requests_entry_at_another_commit` takes a fix's request in as an entry at an earlier commit, open in one run and landed in another
+- **THEN** the entry is not the place's submission, the fix is submitted again, and the entry taken in at the head is its submission
+
 ### Requirement: A failed submission sends the place back
 
 A failed or conflicting submission SHALL send the place back to the

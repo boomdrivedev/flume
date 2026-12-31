@@ -81,7 +81,7 @@ happens:
 | `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; the inbox adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
 | `<stage>'s session does not go on, ended short by flume` | a retry of an elaboration's lost talk could not go on in its session; its words say why, and one more retry tries the session again, or starts a new agent where it still can't go on |
 | `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered |
-| `submission landed <commit>` | the merge queue landed the place's work |
+| `submission landed <commit>` | the merge queue landed the place's submission; its notice adds the commit that was sent, and says that the work goes on where the branch holds more or a stage runs again |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |
 | `submission refused` | the merge queue refused the submission |
@@ -286,7 +286,7 @@ The caller then collects and confirms them by naming the place:
 ```console
 $ flume inbox fix--the-parser-reads-tabs --recipient ci --confirm
 fix--the-parser-reads-tabs code delivered [stage/code/1/delivered]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
-fix--the-parser-reads-tabs submission landed d185a879b51dba33555c036392b50443f4dfc5e8 [submission/1/landed]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
+fix--the-parser-reads-tabs submission landed d185a879b51dba33555c036392b50443f4dfc5e8, sent at 5b0f3c7e92a41d86c0e7f1b2a9d4836e57c1f02a [submission/1/landed]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
 ```
 
 An inbox naming a place collects that place's ends alone, from the

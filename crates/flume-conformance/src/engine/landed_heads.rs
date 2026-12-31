@@ -1,0 +1,402 @@
+//! A landing at a commit that is not the head of the place's branch. The
+//! place's work is over only where its base holds each change of the branch,
+//! however the merge queue wrote them; else the head is sent too
+//! (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done,
+//! a-branch-goes-only-when-its-base-holds-each-change-of-it).
+
+use super::end_delivery::fix_for_ops;
+use super::settling::{
+    deliver_fix, dropped, ends_logged, fix_waiting_on_a_held_landing, stopped_at_its_submit,
+};
+use super::world::*;
+use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::Retry;
+use flume_fakes::Plan;
+use flume_seams::*;
+
+const FIX: &str = "fix/one";
+
+/// Every scenario of a landing behind the head of its place's branch.
+pub fn scenarios() -> Vec<Scenario<()>> {
+    vec![
+        Scenario {
+            name: "landed heads: a commit made after the submit is submitted once the entry before it lands, whichever of the record and the inbox gives the landing, and the place's work is over once that commit landed too",
+            cites: &["63", "111", "124"],
+            run: a_landing_behind_the_head,
+        },
+        Scenario {
+            name: "landed heads: a landing by a hand behind the head, before flume submits, leaves the place live, and its head is submitted once its stage delivers",
+            cites: &["63", "111"],
+            run: a_hand_landing_behind_the_head,
+        },
+        Scenario {
+            name: "landed heads: an entry of the place's pull request at another commit than the one flume sent, open or landed, is not the place's submission, and the head is submitted",
+            cites: &["111", "124"],
+            run: a_requests_entry_at_another_commit,
+        },
+        Scenario {
+            name: "landed heads: a stage run again while the submission is open goes on past its landing, and the commit it makes is submitted when it ends",
+            cites: &["63", "111", "49"],
+            run: a_landing_while_a_stage_runs_again,
+        },
+        Scenario {
+            name: "landed heads: the notice of a landing names the commit that was sent and the one that landed, and says that the work goes on where it does",
+            cites: &["124", "117"],
+            run: the_notice_names_both_commits,
+        },
+        Scenario {
+            name: "landed heads: a later commit whose change the base holds by another commit is no work left, and the landing ends the place",
+            cites: &["63", "67"],
+            run: a_change_the_base_holds,
+        },
+        Scenario {
+            name: "landed heads: a landing the forge refused that lands while its place's retry runs ends the work where the branch holds nothing more, and not where the retry has committed",
+            cites: &["112", "113"],
+            run: a_held_landing_that_lands_during_a_retry,
+        },
+        Scenario {
+            name: "landed heads: a base place that landed behind its branch's head stays live and is submitted again at its caller's retry alone",
+            cites: &["203", "63"],
+            run: a_base_place_behind_its_head,
+        },
+        Scenario {
+            name: "landed heads: a place dropped with a commit past the one that landed is over as dropped, and its branch is kept",
+            cites: &["52", "67"],
+            run: a_drop_past_a_landing,
+        },
+        Scenario {
+            name: "landed heads: a refusal of the head after a landing behind it leaves the place waiting on its caller, submitted no more by itself",
+            cites: &["112", "124"],
+            run: a_refusal_after_a_landing,
+        },
+        Scenario {
+            name: "landed heads: an entry that names no head is compared by the commit that flume sent",
+            cites: &["63", "124"],
+            run: an_entry_with_no_head,
+        },
+    ]
+}
+
+/// A fix for ops whose entry the merge queue holds, and the head sent.
+fn in_the_queue(world: &World) -> Result<(PlaceId, Submission), String> {
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_for_ops(world, "one")?;
+    deliver_fix(world, &id);
+    world.settle(&id);
+    Ok((id, newest(world, FIX)?))
+}
+
+fn newest(world: &World, branch: &str) -> Result<Submission, String> {
+    let entries = world.queue.submissions(REPOSITORY, branch);
+    entries
+        .last()
+        .cloned()
+        .ok_or_else(|| format!("no entry of {branch}"))
+}
+
+/// The place is live, its submission the branch's newest entry, one at
+/// `head`, after `submits` submits.
+fn submitted_at(world: &World, id: &PlaceId, head: &Revision, submits: usize) -> Outcome {
+    let held = world.held(id).ok_or("the landing ended the place")?;
+    ensure_eq!(held.phase, Phase::Live, "the place");
+    let entry = newest(world, &held.place.branch)?;
+    ensure_eq!(entry.head.as_ref(), Some(head), "the newest entry's commit");
+    ensure_eq!(held.submission.id, Some(entry.id), "the place's submission");
+    ensure_eq!(world.queue.log.count("submit"), submits, "the submits");
+    Ok(())
+}
+
+fn retry(world: &World, id: &PlaceId, what: Retry) -> Outcome {
+    match world.engine().retry(id, what, None, false).refusal() {
+        Some(reason) => Err(format!("the retry was refused: {reason}")),
+        None => Ok(()),
+    }
+}
+
+fn a_landing_behind_the_head(_: &()) -> Outcome {
+    for from_the_inbox in [true, false] {
+        let world = World::new();
+        let (id, first) = in_the_queue(&world)?;
+        let held = world.held(&id).ok_or("the place is gone")?;
+        let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
+        let later = world.commit(FIX, &["later.rs"]);
+        world.queue.decide(REPOSITORY, FIX, Plan::Land);
+        if !from_the_inbox {
+            let place = held.place.place_ref();
+            world.queue.confirm(&place, &format!("{}:landed", first.id));
+        }
+        world.queue.plan_submits(vec![Plan::Hold]);
+        world.settle(&id);
+        submitted_at(&world, &id, &later, 2)?;
+        world.settle(&id);
+        submitted_at(&world, &id, &later, 2)?;
+        ensure_eq!(world.queue.pending(&id.0).len(), 0, "outcomes owed");
+
+        world.queue.decide(REPOSITORY, FIX, Plan::Land);
+        world.settle(&id);
+        ensure!(world.held(&id).is_none(), "the landed fix is kept");
+        ensure_eq!(
+            ends_logged(&world, &stored),
+            vec![
+                ("SubmissionEnded".to_string(), "landed".into()),
+                ("SubmissionEnded".to_string(), "landed".into()),
+                ("PlaceEnded".to_string(), "landed".into()),
+            ],
+            "the ends in the log"
+        );
+    }
+    Ok(())
+}
+
+fn a_hand_landing_behind_the_head(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_for_ops(&world, "one")?;
+    world.settle(&id);
+    // The hand sent the commit as the stage had it, and the stage goes on.
+    world.git.commit(REPOSITORY, FIX, &["first.rs"]);
+    world.queue.hand_landing(REPOSITORY, FIX, "main");
+    let later = world.commit(FIX, &["fix.rs"]);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.settle(&id);
+    world.settle(&id);
+    submitted_at(&world, &id, &later, 1)
+}
+
+fn a_requests_entry_at_another_commit(_: &()) -> Outcome {
+    for lands in [false, true] {
+        let world = World::new();
+        let requested = || Plan::Request {
+            then: Box::new(Plan::Hold),
+            to_place: false,
+        };
+        world.queue.plan_submits(vec![requested(), requested()]);
+        let id = fix_for_ops(&world, "one")?;
+        let other = world.git.commit(REPOSITORY, FIX, &["first.rs"]);
+        deliver_fix(&world, &id);
+        world.settle(&id);
+        let head = world.git.branch_head(REPOSITORY, FIX).ok_or("no head")?;
+        let entry = world.queue.take_in(REPOSITORY, FIX).ok_or("no request")?;
+        world
+            .queue
+            .records_head(REPOSITORY, &entry.id, Some(&other));
+        if lands {
+            world.queue.decide(REPOSITORY, FIX, Plan::Land);
+        }
+        world.settle(&id);
+        world.settle(&id);
+        let held = world.held(&id).ok_or("another commit ended the place")?;
+        ensure_eq!(held.phase, Phase::Live, "the place");
+        ensure!(
+            held.submission.id.as_ref() != Some(&entry.id),
+            "the entry of another commit is the place's"
+        );
+        ensure_eq!(world.queue.log.count("submit"), 2, "the submits");
+
+        let sent = world.queue.take_in(REPOSITORY, FIX).ok_or("no request")?;
+        ensure_eq!(sent.head.as_ref(), Some(&head), "the commit sent");
+        world.settle(&id);
+        submitted_at(&world, &id, &head, 2)?;
+    }
+    Ok(())
+}
+
+fn a_landing_while_a_stage_runs_again(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first) = in_the_queue(&world)?;
+    retry(&world, &id, Retry::Stage("code".into()))?;
+    world.settle(&id);
+    world.queue.decide(REPOSITORY, FIX, Plan::Land);
+    for _ in 0..2 {
+        world.settle(&id);
+        let held = world.held(&id).ok_or("the landing ended the place")?;
+        ensure_eq!(held.phase, Phase::Live, "the place");
+        ensure!(
+            held.stages[0].state == StageState::Begun && held.stages[0].starts == 2,
+            "the landing ended the stage: {:?}",
+            held.stages[0].state
+        );
+        ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
+    }
+    let said = world.owing();
+    let told = said.in_order().find(|one| one.key.ends_with("landed"));
+    let told = told.ok_or("nobody was told of the landing")?;
+    let sent = first.head.ok_or("no commit sent")?;
+    ensure!(
+        told.message.contains(&format!("sent at {sent}")) && told.message.contains("goes on"),
+        "what the place says of the landing: {}",
+        told.message
+    );
+
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let later = world.commit(FIX, &["later.rs"]);
+    world.settle(&id);
+    world.settle(&id);
+    submitted_at(&world, &id, &later, 2)?;
+    world.queue.decide(REPOSITORY, FIX, Plan::Land);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    Ok(())
+}
+
+/// The message of the delivery of the landing that the fake merge queue
+/// makes of the fix, a commit made after its submit where `more`.
+fn told_of_the_landing(more: bool) -> Result<(String, Revision, Revision), String> {
+    let world = World::new();
+    let (id, first) = in_the_queue(&world)?;
+    if more {
+        world.commit(FIX, &["later.rs"]);
+    }
+    world.queue.decide(REPOSITORY, FIX, Plan::Land);
+    let SubmissionState::Landed { commit } = newest(&world, FIX)?.state else {
+        return Err("the entry did not land".into());
+    };
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.settle(&id);
+    let owing = world.owing();
+    let mut landed = owing.in_order().filter(|one| one.key.ends_with("landed"));
+    let told = landed.next().ok_or("nobody was told of the landing")?;
+    ensure!(landed.next().is_none(), "the landing was told twice");
+    let sent = first.head.ok_or("no commit sent")?;
+    Ok((told.message.clone(), sent, commit))
+}
+
+fn the_notice_names_both_commits(_: &()) -> Outcome {
+    for more in [false, true] {
+        let (message, sent, landed) = told_of_the_landing(more)?;
+        ensure!(
+            message.contains(&format!("submission landed {landed}, sent at {sent}")),
+            "the notice names not both commits: {message}"
+        );
+        ensure_eq!(
+            message.contains("the work goes on"),
+            more,
+            format!("whether the work goes on: {message}")
+        );
+    }
+    Ok(())
+}
+
+fn a_change_the_base_holds(_: &()) -> Outcome {
+    for stopped in [false, true] {
+        let world = World::new();
+        let id = match stopped {
+            true => {
+                let id = fix_for_ops(&world, "one")?;
+                deliver_fix(&world, &id);
+                stopped_at_its_submit(&world, &id, true)?;
+                id
+            }
+            false => in_the_queue(&world)?.0,
+        };
+        let later = world.commit(FIX, &["later.rs"]);
+        world.queue.decide(REPOSITORY, FIX, Plan::Land);
+        world.git.apply(&later);
+        world.settle(&id);
+        ensure!(
+            world.held(&id).is_none(),
+            "the landed fix is kept, its submit stopped: {stopped}"
+        );
+        ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
+    }
+    Ok(())
+}
+
+fn a_held_landing_that_lands_during_a_retry(_: &()) -> Outcome {
+    for commits in [false, true] {
+        let world = World::new();
+        let id = fix_waiting_on_a_held_landing(&world)?;
+        retry(&world, &id, Retry::Stage("code".into()))?;
+        world.settle(&id);
+        let later = commits.then(|| world.git.commit(REPOSITORY, FIX, &["later.rs"]));
+        world
+            .queue
+            .push_again(REPOSITORY, FIX)
+            .ok_or("no held landing to push again")?;
+        world.queue.plan_submits(vec![Plan::Hold]);
+        world.settle(&id);
+        world.settle(&id);
+        match later {
+            None => ensure!(world.held(&id).is_none(), "the retry outlived the landing"),
+            Some(later) => submitted_at(&world, &id, &later, 2)?,
+        }
+    }
+    Ok(())
+}
+
+fn a_base_place_behind_its_head(_: &()) -> Outcome {
+    const SPRING: &str = "train/spring";
+    let world = World::new();
+    let spring = super::base_places::spring_mended(&world, None)?;
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    retry(&world, &spring, Retry::Submission)?;
+    let later = world.commit(SPRING, &["later.rs"]);
+    world.queue.decide(REPOSITORY, SPRING, Plan::Land);
+    for _ in 0..2 {
+        world.engine().settle(None);
+        let held = world.held(&spring).ok_or("the landing ended the place")?;
+        ensure_eq!(held.phase, Phase::Live, "the base place");
+        ensure!(
+            matches!(held.submission.verdict, Some(Verdict::Landed { .. })),
+            "the landing is not recorded: {:?}",
+            held.submission
+        );
+        ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
+    }
+    retry(&world, &spring, Retry::Submission)?;
+    submitted_at(&world, &spring, &later, 2)?;
+    world.queue.decide(REPOSITORY, SPRING, Plan::Land);
+    world.engine().settle(None);
+    let over = world.held(&spring).map(|held| held.phase);
+    ensure!(over != Some(Phase::Live), "the landed base place is live");
+    Ok(())
+}
+
+fn a_drop_past_a_landing(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first) = in_the_queue(&world)?;
+    world.keep_watch();
+    let later = world.commit(FIX, &["later.rs"]);
+    world.queue.decide_entry(REPOSITORY, &first.id, Plan::Land);
+    let tidy = dropped(&world, &id)?;
+    ensure!(tidy.landed.is_empty(), "said as landed: {:?}", tidy.landed);
+    ensure_eq!(
+        world.git.branch_head(REPOSITORY, FIX),
+        Some(later),
+        "the branch that no landing holds whole"
+    );
+    Ok(())
+}
+
+fn a_refusal_after_a_landing(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = in_the_queue(&world)?;
+    world.commit(FIX, &["later.rs"]);
+    world.queue.decide(REPOSITORY, FIX, Plan::Land);
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("not now".into())]);
+    for _ in 0..3 {
+        world.settle(&id);
+        world.host.advance(60);
+    }
+    let held = world.held(&id).ok_or("the refusal ended the place")?;
+    ensure_eq!(held.phase, Phase::Live, "the place");
+    ensure!(
+        matches!(held.submission.verdict, Some(Verdict::Refused { .. })) && held.waiting.is_some(),
+        "the refusal is not the place's wait: {:?}",
+        held.submission
+    );
+    ensure_eq!(world.queue.log.count("submit"), 2, "the submits");
+    Ok(())
+}
+
+fn an_entry_with_no_head(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first) = in_the_queue(&world)?;
+    let later = world.commit(FIX, &["later.rs"]);
+    world.queue.decide(REPOSITORY, FIX, Plan::Land);
+    world.queue.records_head(REPOSITORY, &first.id, None);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.settle(&id);
+    submitted_at(&world, &id, &later, 2)
+}

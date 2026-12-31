@@ -8,6 +8,15 @@ by `flume inbox` (43, 46, 119, 120, 122; record 0009; core.25).
 
 ## Requirements
 
+### Requirement: A landing's notice names both commits
+
+The notice of a submission's landing SHALL name the commit that landed and, where flume knows it, the commit that was sent. Where the landing did not end the place's work, it SHALL say that the work goes on and what is sent yet.
+
+#### Scenario: A landing behind the head
+
+- **WHEN** the engine scenario `the_notice_names_both_commits` lands a fix's submission, once at the branch's head and once behind it
+- **THEN** each notice names both commits, and the second alone says that the work goes on
+
 ### Requirement: A notice is never sent into a question or left typed
 
 A notice that the terminal types SHALL be sent only while the terminal reads the recipient waiting, never working, asking or unknown, and SHALL count handed over once its send counts as sent, as "A notice's hand-over waits on its send's answer" gives, with no reading back, delivering nothing; a recipient not found SHALL record no hand-over (43, 54, 95, 214; core.11; `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).

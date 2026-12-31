@@ -231,6 +231,9 @@ pub enum CallerAsk {
     /// The merge queue names these entries beside the outcome of the place's
     /// submission.
     Entries(Vec<Contester>),
+    /// The earlier submission `submit`, whose end this write tells, held the
+    /// commit `sent`.
+    EarlierSent { submit: u32, sent: Revision },
     /// The member's move `id` is answered, which ends its claim.
     MoveAnswered { id: String, answer: MoveAnswerFacts },
     /// The live control `id` of the place is answered.
@@ -3897,6 +3900,17 @@ pub struct SubmissionHeld {
     /// caller for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unanswered: Option<SubmitUnanswered>,
+    /// The commit that the submission holds: the one that flume sent, or
+    /// that the merge queue's record of the entry gave. None where neither
+    /// is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Revision>,
+    /// The caller retried the place past a landing that the forge refused,
+    /// whose entry the merge queue still holds: its landing ends the work
+    /// while the branch holds nothing more
+    /// (a-held-landing-that-lands-during-a-retry-ends-the-retry).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub past_refusal: bool,
 }
 
 /// The submits of one submission that got no answer, one after another.
@@ -3925,6 +3939,9 @@ pub struct EarlierSubmission {
     /// Its end once read, until that end is recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
+    /// The commit that it holds, as [`SubmissionHeld::sent`] has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Revision>,
 }
 
 impl SubmissionHeld {

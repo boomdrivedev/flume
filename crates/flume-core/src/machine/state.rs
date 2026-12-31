@@ -11,8 +11,8 @@
 
 use super::asks::runs::{give_word, says_it_owes_nothing, waits_for_word};
 use super::files::{
-    Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, SettingsFile,
-    StartFile,
+    Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, Sent,
+    SettingsFile, StartFile,
 };
 use crate::amendments::runs_no_agent;
 use flume_events::{host, v10, Event};
@@ -218,6 +218,9 @@ pub struct PlaceState {
     /// The cause of the newest failure of a submission whose words the place
     /// keeps.
     pub failure_cause: Option<String>,
+    /// The cause that ended the place's last wait on a landing that the forge
+    /// refused: a retry by the same cause goes past that landing.
+    pub refusal_cause: Option<String>,
     /// Each question asked, by its key.
     pub questions: BTreeMap<String, Question>,
     pub promotion: String,
@@ -706,6 +709,7 @@ impl PlaceState {
             waits: vec![],
             finders: vec![],
             failure_cause: None,
+            refusal_cause: None,
             questions: BTreeMap::new(),
             promotion: spelled(&of.promotion_policy),
             written: 1,
@@ -810,6 +814,8 @@ impl PlaceState {
         // before the event that it follows.
         self.last = self.last.max(at);
         crate::held::record_ends(&mut self.held, at);
+        // What the write tells its notices of an end, no event says.
+        self.held.asks.clear();
     }
 
     /// Applies the facts of `event`, and answers its time, none where the
@@ -1361,7 +1367,10 @@ impl PlaceState {
                             stage.since = Some(at(&of.at));
                         }
                     }
-                    self.held.submission.waiting_since = None;
+                    let past = self.refusal_cause.as_deref() == Some(of.cause.to_string().as_str());
+                    let submission = &mut self.held.submission;
+                    submission.past_refusal |= past;
+                    submission.waiting_since = None;
                 }
                 at(&of.at)
             }
@@ -1747,6 +1756,7 @@ impl PlaceState {
                 id: id.clone(),
                 replaced: false,
                 verdict: None,
+                sent: submission.sent.clone(),
             });
         }
         submission.before = Some(id);
@@ -1789,6 +1799,8 @@ impl PlaceState {
                 submission.waiting = None;
                 submission.waiting_since = None;
                 submission.landing_refused = false;
+                submission.sent = None;
+                submission.past_refusal = false;
                 submission.before = entry.before.or(submission.before.take());
             }
             ("run_setup", _) => {
@@ -1884,6 +1896,8 @@ impl PlaceState {
                 if !done {
                     submission.cut_off = true;
                     submission.due = true;
+                } else if let Some(file) = read::<Sent>(files, &of.result_file.0) {
+                    submission.sent = Some(file.sent);
                 }
                 // One whose time ran out got no answer: the next waits a
                 // while.
@@ -2344,7 +2358,9 @@ impl PlaceState {
                     let submission = &mut self.held.submission;
                     submission.waiting = None;
                     submission.waiting_since = None;
-                    submission.landing_refused = false;
+                    if std::mem::take(&mut submission.landing_refused) {
+                        self.refusal_cause = Some(of.cause.to_string());
+                    }
                 }
                 self.held.waiting = None;
                 let rooms = self.held.stages.iter_mut();
@@ -3111,6 +3127,7 @@ impl PlaceState {
                     id: String::new(),
                     replaced: false,
                     verdict: Some(read),
+                    sent: None,
                 }),
                 None => {}
             }

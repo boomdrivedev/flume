@@ -22,8 +22,8 @@ use flume_seams::{
     MemoriesWay, MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead,
     PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom,
     Seconds, SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
-    StreamFrom, StreamHeld, SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn,
-    Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    StreamFrom, StreamHeld, SubmissionRead, SubmissionState, TextFrom, UncarriedStart,
+    UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -832,6 +832,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
                 _ => format!("    from pull request #{request}"),
             });
         }
+        lines.extend(sent_lines(place, &submission.read));
         lines.extend(branch_hold_line(&submission.read));
         if let Some(waiting) = &submission.waiting {
             lines.push(format!("    waiting: {waiting}"));
@@ -1046,6 +1047,36 @@ fn answerer_line(answerer: &StreamAnswerer) -> String {
                 .join(" and ")
         ),
     }
+}
+
+/// The commit that the submission holds and, once it landed, the one that the
+/// merge queue made of it; and, where the landing did not end the place's work,
+/// what of its branch comes yet
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+fn sent_lines(place: &PlaceStatus, read: &SubmissionRead) -> Vec<String> {
+    let SubmissionRead::Found { submission } = read else {
+        return vec![];
+    };
+    let Some(sent) = &submission.head else {
+        return vec![];
+    };
+    let SubmissionState::Landed { commit } = &submission.state else {
+        return vec![format!("    sent at {sent}")];
+    };
+    let mut lines = vec![format!("    sent at {sent}, landed as {commit}")];
+    if place.phase == Phase::Live {
+        let then = match place.worktree {
+            Some(false) => "once its caller submits it again",
+            _ => "once its stages are over",
+        };
+        lines.push(match place.head.as_ref().filter(|head| *head != sent) {
+            Some(head) => {
+                format!("    the branch stands at {head}, which has not landed: it is sent {then}")
+            }
+            None => format!("    the work goes on: what is committed past that is sent {then}"),
+        });
+    }
+    lines
 }
 
 /// The line of the hold that a submission as the merge queue gives it
@@ -7264,6 +7295,80 @@ mod tests {
             person(&lines),
             "fix--one · fix@1 · code · run 1 · working\nfix--two · fix@1 · code · run 2 · stuck"
         );
+    }
+
+    /// place-status's "The commit sent and the commit landed".
+    #[test]
+    fn a_submissions_lines_name_the_commit_sent_and_the_one_landed() {
+        use flume_core::SubmissionStatus;
+        use flume_seams::{Over, Submission};
+        let said = |state: SubmissionState, sent: Option<&str>, phase: Phase, head: &str| {
+            let place = PlaceStatus {
+                phase,
+                head: Some(Revision::new(head)),
+                submission: Some(SubmissionStatus {
+                    read: SubmissionRead::Found {
+                        submission: Submission {
+                            id: "7".into(),
+                            branch: "fix/one".into(),
+                            target: "main".into(),
+                            state,
+                            request: None,
+                            head: sent.map(Revision::new),
+                            priority: None,
+                            branch_hold: None,
+                        },
+                    },
+                    request: None,
+                    submits: 1,
+                    submitting: false,
+                    send_backs: 0,
+                    verdict: None,
+                    waiting: None,
+                    unanswered: None,
+                    again_at: None,
+                }),
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            let at = lines.iter().position(|line| line.contains("submission: "));
+            let after = lines.into_iter().skip(at.map_or(0, |at| at + 1));
+            after
+                .take_while(|line| line.starts_with("    "))
+                .collect::<Vec<_>>()
+        };
+        let landed = || SubmissionState::Landed {
+            commit: Revision::new("m9"),
+        };
+        let over = Phase::Over {
+            over: Over::Landed {
+                commit: Revision::new("m9"),
+            },
+            kept: None,
+        };
+        assert_eq!(
+            said(SubmissionState::Waiting, Some("c1"), Phase::Live, "c1"),
+            vec!["    sent at c1"]
+        );
+        assert_eq!(
+            said(landed(), Some("c1"), over, "c1"),
+            vec!["    sent at c1, landed as m9"]
+        );
+        assert_eq!(
+            said(landed(), Some("c1"), Phase::Live, "c2"),
+            vec![
+                "    sent at c1, landed as m9",
+                "    the branch stands at c2, which has not landed: it is sent once its stages are over",
+            ]
+        );
+        assert_eq!(
+            said(landed(), Some("c1"), Phase::Live, "c1"),
+            vec![
+                "    sent at c1, landed as m9",
+                "    the work goes on: what is committed past that is sent once its stages are over",
+            ]
+        );
+        assert!(said(landed(), None, Phase::Live, "c2").is_empty());
     }
 
     /// place-status's "The person's form".

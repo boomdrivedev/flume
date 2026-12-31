@@ -41,6 +41,7 @@ pub mod kept_words;
 pub mod kind_sources;
 pub mod kinds_taken;
 pub mod labels;
+pub mod landed_heads;
 pub mod lands_nothing;
 pub mod late_opens;
 pub mod launch_ends;
@@ -170,6 +171,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(statechart_runs::scenarios());
     every.extend(command_stages::scenarios());
     every.extend(conflict_commands::scenarios());
+    every.extend(landed_heads::scenarios());
     every.extend(lands_nothing::scenarios());
     every.extend(manual_ends::scenarios());
     every.extend(nothing_left::exits_read());

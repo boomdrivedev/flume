@@ -617,6 +617,8 @@ pub(crate) fn held() -> HeldState {
                 at: 126,
                 words: "the push got no answer".into(),
             }),
+            sent: Some(Revision::new("c7")),
+            past_refusal: true,
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -8591,12 +8593,14 @@ fn an_earlier_submission_round_trips() {
             id: "5".into(),
             replaced: true,
             verdict: None,
+            sent: Some(Revision::new("c5")),
         },
         EarlierSubmission {
             submit: 2,
             id: "6".into(),
             replaced: false,
             verdict: Some(Verdict::Withdrawn),
+            sent: None,
         },
     ];
     let end = EndOf::Submission {
