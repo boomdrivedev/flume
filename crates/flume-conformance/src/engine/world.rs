@@ -372,6 +372,11 @@ impl World {
             .held(place)
             .ok_or("the place's held state was lost in a restart")?;
         unsaid(&before, &mut after);
+        // The engine reads of the kind which stage at work ends its region, and
+        // the store that this reads through reads no kind.
+        if let (Some(before), Some(after)) = (&before.chart, &mut after.chart) {
+            after.last.clone_from(&before.last);
+        }
         match differences(&after, &before) {
             differ if differ.is_empty() => Ok(()),
             differ => Err(format!(
@@ -803,10 +808,10 @@ pub fn kind(name: &str, lands: bool, mut stages: Vec<Stage>) -> Kind {
 /// kinds reads back through weir's crate, landing where `text` says
 /// `lands = true`, and `stages` each stage-template state's parameters by
 /// its path. Each stage of one that lands nothing is manual, as [`kind`]'s
-/// last is.
+/// last is, but one whose pass goes on to another state.
 pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Kind {
     let lands = text.contains("lands = true");
-    let policy = match lands {
+    let policy = |path: &str| match lands || passes_on(text, path) {
         true => Policy::Auto,
         false => Policy::Manual,
     };
@@ -827,10 +832,35 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
             text: text.into(),
             stages: stages
                 .into_iter()
-                .map(|(path, stage)| (path.to_string(), ChartStage { policy, ..stage }))
+                .map(|(path, stage)| {
+                    let policy = policy(path);
+                    (path.to_string(), ChartStage { policy, ..stage })
+                })
                 .collect(),
         }),
     }
+}
+
+/// Whether `text`, a statechart's table, takes the state at `path` to one that
+/// is not final once its stage passed.
+fn passes_on(text: &str, path: &str) -> bool {
+    let body = |path: &str| {
+        let parts: Vec<&str> = path.split('.').collect();
+        let pairs = parts.chunks(2).map(|pair| pair.join(".states."));
+        let header = format!(
+            ".regions.{}]\n",
+            pairs.collect::<Vec<_>>().join(".regions.")
+        );
+        let at = text.find(&header)? + header.len();
+        text[at..].split("\n[").next()
+    };
+    let to = body(path)
+        .and_then(|body| body.split_once("final = \"passed\" }, to = \""))
+        .and_then(|(_, to)| to.split('"').next());
+    let next = to
+        .zip(path.rsplit_once('.'))
+        .and_then(|(to, (region, _))| body(&format!("{region}.{to}")));
+    next.is_some_and(|next| !next.contains("final = true"))
 }
 
 /// `kind` with each stage that delivers something auto, so a place of one that

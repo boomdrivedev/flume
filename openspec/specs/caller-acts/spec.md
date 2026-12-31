@@ -197,6 +197,15 @@ A finish of a manual stage that waits on its question SHALL be the word that the
 - **WHEN** the terminal does not end the agent at such a finish
 - **THEN** the place is live and nothing more starts, and the settle that ends the agent makes the place's work over
 
+### Requirement: A finish of a statechart's delivered manual stage has it pass
+
+A finish of a statechart place whose manual stage delivered and has another after it SHALL end that session finished, and its stage SHALL then pass, so the next stage starts and nothing is submitted. A retry of the submission before that finish SHALL be refused, naming the finish (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The finish, then another
+
+- **WHEN** such a stage waits, its caller finishes the place, and finishes it again
+- **THEN** the next stage's session starts at the first finish, and the second is refused
+
 ### Requirement: A finish of a delivered manual last stage submits its place
 
 A finish of a place whose kind lands and whose manual last stage delivered SHALL end that stage finished and have the place submitted. A retry of its submission before that finish SHALL be refused, naming the finish (`a-stages-end-takes-the-policy-auto-or-manual`).

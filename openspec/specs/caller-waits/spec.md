@@ -26,6 +26,15 @@ For a place whose next move is its caller's, a base place's submission, a stage 
 - **WHEN** the unit test `a_stage_that_its_kind_has_wait_is_a_question_to_the_caller` delivers the stage before one that its kind has wait
 - **THEN** the later stage starts nothing, status gives the place waiting on a retry of it for `kind_waits` since that delivery, the place stalls after five minutes, and the retry starts the stage
 
+### Requirement: A statechart's manual stage with another after it waits on a finish
+
+Where a statechart's manual stage with another after it delivered, flume SHALL record that the place waits on its caller's finish of that session since that delivery, and status SHALL give it with the command (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A manual stage before another
+
+- **WHEN** a statechart's manual stage with another after it delivers
+- **THEN** status gives the place waiting on a finish of that session for `delivered`, with `flume finish <place>` in its words, its line says `waiting on finish`, and its question takes `drop` alone
+
 ### Requirement: A manual last stage of a kind that lands waits on a finish
 
 Where the manual last stage of a kind that lands delivered, flume SHALL record that the place waits on its caller's finish of that stage since that delivery, and status SHALL give it with the command (`a-stages-end-takes-the-policy-auto-or-manual`).

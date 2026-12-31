@@ -207,6 +207,24 @@ stage ended SHALL be ended once quiet (31, 112, 131, 175).
 - **WHEN** a stage's rule matches no file at the settle's head
 - **THEN** the stage ends stopped, and status names the rule and its pattern (175)
 
+### Requirement: A manual stage with another after it waits for a finish
+
+Where a manual stage of a statechart delivered and its pass does not take
+its top region to a final state, the stage SHALL end passed only once its
+caller finished it, whether its kind lands or not, a command stage among
+them. Until then no region SHALL move for it, and a retry with words SHALL
+run it again (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A manual stage before another
+
+- **WHEN** a statechart's manual stage with another after it delivers, flume starts again, its branch gains a commit, and its caller finishes the place, in a kind that lands and in one that does not
+- **THEN** no agent starts before the finish, status gives the place waiting on a finish of that session for `delivered` with `flume finish <place>` in its words, and the finish starts the next stage's session
+
+#### Scenario: Run again in place of the finish
+
+- **WHEN** the caller of such a place retries that session with words
+- **THEN** a fresh agent of it gets the words, and the place waits for a finish again once it delivers
+
 ### Requirement: A run that lands and ends in a manual stage waits for a finish
 
 Where the stage that a top region ran last is manual and the kind lands,
@@ -311,7 +329,7 @@ be refused, recording nothing, naming an agent that is not quiet and
 
 ### Requirement: A session of an entry that is over starts no agent
 
-A session whose stage no longer works at its entry SHALL start no agent, but for an amendment after the run's end, and any other retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and each one's `flume retry <place> --stage <session>`, or, with none, each decision standing and its answer. Before a session starts, flume SHALL end each live agent of such a session as an unforced stop would, and the session SHALL wait, its count not begun, while one works.
+A session whose stage no longer works at its entry SHALL start no agent, but for an amendment or a word owed after the run's end, and any other retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and each one's `flume retry <place> --stage <session>`, or, with none, each decision standing and its answer. Before a session starts, flume SHALL end each live agent of such a session as an unforced stop would, and the session SHALL wait, its count not begun, while one works.
 
 #### Scenario: A retry of an entry that is over
 
@@ -424,6 +442,29 @@ A place of a simple kind SHALL run by flume's own rules whatever statechart kind
 
 - **WHEN** a place of flume's own change@2 is settled by an engine built anew after a restart while its code stage repeats
 - **THEN** its next repetition, its verify stage and its submission run by flume's own rules, and no tick is made for it (21, 140, 177, S77)
+
+### Requirement: A run that waits for a manual stage's word takes a retry of it
+
+Where every top region holds a final state and the place waits for its
+caller's word of its manual last stage, a retry of that stage's session, an
+agent's, SHALL start one fresh agent of it with the retry's words. No region
+SHALL move for it, nothing SHALL be submitted meanwhile, and the place SHALL
+wait for the word again once the session delivers (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: Run again, then finished
+
+- **WHEN** the manual last stage of a kind that lands, of either format, delivers, its caller retries it with words, it delivers again, and its caller finishes the place
+- **THEN** the fresh agent gets the words, nothing is submitted before the finish, and the finish submits the place at the newer head
+
+#### Scenario: Run again, then finished on its question
+
+- **WHEN** that fresh agent commits and stops short needing an answer, and its caller finishes the place
+- **THEN** the place is submitted once
+
+#### Scenario: Run again where nothing lands
+
+- **WHEN** the manual last stage of a statechart that does not land is retried with words while the place waits for its caller's done
+- **THEN** the place waits on nobody while the agent works, and for the done again once it delivers
 
 ### Requirement: A run that ended takes one retry for an amendment
 

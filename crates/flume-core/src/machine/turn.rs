@@ -9,7 +9,7 @@
 
 use super::files::{Declaration, Passed, ResumeFile, StartFile};
 use super::materials::{fingerprint, Material, Text};
-use super::state::{enumed, spelled, Look, PlaceState, Reads, Work};
+use super::state::{enumed, spelled, Look, PlaceState, Reads, StandingRead, Work};
 use super::words::{check_name, clean, holds_secret, name, Known};
 use flume_events::{host, v10, Event};
 use flume_seams::*;
@@ -81,7 +81,7 @@ impl Reads for With<'_> {
             .or_else(|| self.reads.file(fingerprint))
     }
 
-    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> {
+    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<StandingRead> {
         self.reads.standing(kind, chart)
     }
 }

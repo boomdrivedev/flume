@@ -35,7 +35,7 @@ use crate::held::waiting_now;
 use crate::joined::SharedState;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
-use crate::machine::asks::runs::{at_its_end, finish_words, waits_for_finish};
+use crate::machine::asks::runs::{at_its_end, finish_words, holds_for_word, waits_for_finish};
 use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
@@ -1667,7 +1667,7 @@ fn region_def<'a>(charts: &'a Charts, path: &str) -> Option<&'a weir_engine::Reg
 /// an amendment to an agent once the run is over; else its submission's,
 /// where it waits on a retry of it; else the first of its sessions, in
 /// the order recorded, of a stage that works, that waits on its caller,
-/// as its kind says, unready, asking, lost,
+/// as its kind says, delivered and manual, unready, asking, lost,
 /// never begun, refused or stopped; none where none does. A session that
 /// found work waits on no one: its stage's end is flume's to read.
 fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
@@ -1689,7 +1689,10 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     }
     let session = (0..held.stages.len())
         .filter(|index| held.stages[*index].session.is_some() && crate::chart::works(held, *index))
-        .find_map(|index| stage_waits(held, index));
+        .find_map(|index| match holds_for_word(held, index) {
+            true => Some(finish_of(held, index)),
+            false => stage_waits(held, index),
+        });
     if session.is_some() {
         return session;
     }
@@ -1716,7 +1719,8 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             cut_off_by: None,
         });
     }
-    if !chart.over {
+    // A session taken up again after the run's end is at work.
+    if !chart.over || crate::amendments::holds_the_end(held) {
         return None;
     }
     // A run over whose kind lands nothing is over by itself, unless its last
@@ -1740,17 +1744,22 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
 /// (a-stages-end-takes-the-policy-auto-or-manual).
 fn on_finish(held: &HeldState) -> Option<WaitingOn> {
     let index = waits_for_finish(held).filter(|_| !held.submission.in_merge_queue())?;
+    Some(finish_of(held, index))
+}
+
+/// The wait on its caller's finish of the stage at `index`, which delivered.
+fn finish_of(held: &HeldState, index: usize) -> WaitingOn {
     let stage = &held.stages[index];
-    Some(WaitingOn {
+    WaitingOn {
         act: Act::Finish,
         stage: Some(stage.name.clone()),
         why: Waits::Delivered,
         since: stage.since,
-        words: Some(finish_words(held, &stage.name)),
+        words: Some(finish_words(held, index)),
         open_until: None,
         closed: None,
         cut_off_by: None,
-    })
+    }
 }
 
 /// The wait of a place at its kind's end, since `since`, on its caller's

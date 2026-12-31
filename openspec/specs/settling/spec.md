@@ -142,7 +142,7 @@ Where the last stage of a kind that lands nothing is manual and delivers somethi
 
 ### Requirement: A manual last stage of a kind that lands waits for its caller's finish
 
-Where the last stage of a kind that lands is manual and delivers something, its place SHALL be submitted only once its caller finished that stage, at the head that its branch has then. A failed submission that sends the place back to that stage SHALL have it wait for a finish of its own. A manual stage with another after it SHALL wait on the retry that starts the next one (`a-stages-end-takes-the-policy-auto-or-manual`).
+Where the last stage of a kind that lands is manual and delivers something, its place SHALL be submitted only once its caller finished that stage, at the head that its branch has then. A failed submission that sends the place back to that stage SHALL have it wait for a finish of its own. A simple kind's manual stage with another after it SHALL wait on the retry that starts the next one (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 #### Scenario: Submitted on the finish
 

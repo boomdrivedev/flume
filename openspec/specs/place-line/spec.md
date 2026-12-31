@@ -107,7 +107,7 @@ A place's line SHALL say `submitted` only while its submit is unanswered, or whi
 
 ### Requirement: The line says that a place waits on a finish
 
-Where a place waits on its caller's finish of its manual last stage, its line's state SHALL be `waiting on finish`, in the order's place of `waiting on done` (`a-stages-end-takes-the-policy-auto-or-manual`).
+Where a place waits on its caller's finish of a manual stage that delivered, its line's state SHALL be `waiting on finish`, in the order's place of `waiting on done` (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 #### Scenario: A manual last stage of a kind that lands
 

@@ -334,7 +334,9 @@ and `flume status` gives the command that goes on, `flume finish <place>`.
 It submits the branch as it stands then, a commit made since the delivery
 among it. Until then nothing is submitted, by no retry of the submission
 either. Where a failed submission sends the work back to that stage, it
-waits for your finish again.
+waits for your finish again. To have the work done another way, run the
+stage again in place of the finish, `flume retry <place> --stage <stage>
+--words "<what to change>"`, and the place waits for your finish again.
 
 What a tidied place held in its own folder goes with it, a
 `report:{{state}}/…` among it. So a kind that lands nothing commits what
@@ -404,7 +406,7 @@ follows a base place from its launch to its tidy.
 | `deliverables` | its one deliverable, in a list of one; `claims` for a stage that proposes claims ([a stage that proposes](#a-stage-that-proposes)) | refused, unless `policy` is `manual`: the stage is then a conversation, ended by `flume finish` |
 | `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds and the `context` it starts with among them ([settings](#settings), [what a stage starts with](#what-a-stage-starts-with)) | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
-| `policy` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for your word: the next stage starts at your retry, a place at the last stage of a kind that lands is submitted at `flume finish`, and one at the last stage of a kind that does not land goes at `flume done`. A stage with no deliverable, and one that delivers `claims`, is `manual` | `auto` |
+| `policy` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for your word: the next stage starts at your retry, or in a statechart kind at `flume finish`, a place at the last stage of a kind that lands is submitted at `flume finish`, and one at the last stage of a kind that does not land goes at `flume done`. A stage with no deliverable, and one that delivers `claims`, is `manual` | `auto` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
@@ -984,6 +986,12 @@ A stage ends when its sessions say so:
   `max_send_backs`;
 - **stopped** once a session finds work past that bound, its rule
   matched no file, or too few of its sessions are left for its join.
+
+A stage with `policy = "manual"` in its `params` and another stage after it
+passes once it delivered and you ran `flume finish <place>`. `flume status`
+gives the command. To have the stage run again in place of that, retry its
+session with words, `flume retry <place> --stage <session> --words "<what to
+change>"`.
 
 A session that asks, is lost or stuck, or never begins keeps its stage
 working while the place waits on you, as a simple kind's stage does. The

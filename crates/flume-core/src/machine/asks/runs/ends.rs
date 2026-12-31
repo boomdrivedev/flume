@@ -918,6 +918,17 @@ impl Decides for StageEnded {
             held.submission.cut_off = false;
             held.submission.unanswered = None;
         }
+        // So is the run that was over already, where its caller had its manual
+        // last stage run again and finished it on its question.
+        let again = held.chart.is_some() && crate::amendments::works_again(held, index);
+        if again
+            && state == StageState::Finished
+            && held.declared(index).waits_for_word()
+            && held.place.kind.lands
+            && owed_before_submission(held).is_none()
+        {
+            submission_due(held);
+        }
         Step::Write(true)
     }
 }
@@ -1209,16 +1220,62 @@ pub(crate) fn waits_for_finish(held: &HeldState) -> Option<usize> {
     })
 }
 
+/// Whether the statechart of `held` stands at the manual stage of the session at
+/// `index`, which delivered, until its caller finishes it. A stage whose pass
+/// ends its region passes first, and the place waits for its word at the run's
+/// end ([`waits_for_finish`], [`at_its_end`])
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn holds_for_word(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let (Some(chart), Some(session)) = (&held.chart, &stage.session) else {
+        return false;
+    };
+    held.phase == Phase::Live
+        && !chart.over
+        && stage.state == StageState::Delivered
+        && owes_word(held, index)
+        && !chart.last.contains(&session.stage)
+        && crate::chart::works(held, index)
+}
+
+/// The stage whose finish the place `held` waits for now, before the stage
+/// after it or before its submission.
+pub(crate) fn waits_for_word(held: &HeldState) -> Option<usize> {
+    (0..held.stages.len())
+        .find(|index| holds_for_word(held, *index))
+        .or_else(|| waits_for_finish(held))
+}
+
+/// Whether the run of `held` is over and waits for its caller's word of the
+/// session at `index`, an agent's, which its caller can have run again in place
+/// of that word.
+pub(crate) fn waits_at_the_end(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let over = held.chart.as_ref().is_some_and(|chart| chart.over);
+    let agents = stage
+        .session
+        .as_ref()
+        .is_some_and(|of| of.command.is_empty());
+    over && agents
+        && held.phase == Phase::Live
+        && stage.state == StageState::Delivered
+        && owes_word(held, index)
+        && last_sessions(held).contains(&index)
+        && !held.submission.due
+        && !held.submission.submitting
+}
+
 /// Gives the word of the stage at `index` of `held`, which its caller finished.
 /// The event of the finish is read back by the same function.
 pub(crate) fn give_word(held: &mut HeldState, index: usize) {
     held.stages[index].state = StageState::Finished;
 }
 
-/// The caller finishes the manual last stage named `stage` of a kind that
-/// lands, whose deliverable stands, so the place is submitted, at the head that
-/// its branch then has. A statechart with another such stage waits for that
-/// one's word first. It answers false where the place waits for no such word
+/// The caller finishes the manual stage named `stage`, whose deliverable
+/// stands. A statechart's with another stage after it passes, and the run goes
+/// on. After the last one of a kind that lands, the place is submitted, at the
+/// head that its branch then has; a statechart with another such stage waits
+/// for that one's word first. It answers false where the place waits for no such word
 /// (a-stages-end-takes-the-policy-auto-or-manual).
 #[derive(Clone, Debug)]
 pub(crate) struct WordGiven {
@@ -1231,7 +1288,7 @@ impl Decides for WordGiven {
     type Told = bool;
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        let waits = waits_for_finish(held);
+        let waits = waits_for_word(held);
         let Some(index) = waits.filter(|index| held.stages[*index].name == self.stage) else {
             return Step::Keep(false);
         };
@@ -1242,8 +1299,9 @@ impl Decides for WordGiven {
             forced: self.forced,
             close: None,
         });
+        let at_the_end = waits_for_finish(held).is_some();
         give_word(held, index);
-        if owed_before_submission(held).is_none() {
+        if at_the_end && owed_before_submission(held).is_none() {
             submission_due(held);
         }
         Step::Write(true)
@@ -1260,24 +1318,29 @@ pub(crate) fn submission_due(held: &mut HeldState) {
     submission.landing_refused = false;
 }
 
-/// The words of the wait for the word of the stage `name` of `held`, with the
-/// command that gives it.
-pub(crate) fn finish_words(held: &HeldState, name: &str) -> String {
+/// The words of the wait for the word of the stage at `index` of `held`, with
+/// the command that gives it.
+pub(crate) fn finish_words(held: &HeldState, index: usize) -> String {
+    let (before, does) = match holds_for_word(held, index) {
+        true => ("the place goes on", "has it go on"),
+        false => ("anything is submitted", "submits it"),
+    };
     format!(
-        "{name} delivered, and its kind has its caller look at it before anything is submitted: flume finish {} submits it",
+        "{} delivered, and its kind has its caller look at it before {before}: flume finish {} {does}",
+        held.stages[index].name,
         held.place.short()
     )
 }
 
 /// Why a retry of the submission of `held` is refused: the place waits for the
-/// word of its manual last stage. None where it waits for none, and where its
+/// word of a manual stage. None where it waits for none, and where its
 /// submission waits on a retry.
 pub(crate) fn refuses_before_word(held: &HeldState) -> Option<String> {
-    let index = waits_for_finish(held).filter(|_| held.submission.waiting.is_none())?;
+    let index = waits_for_word(held).filter(|_| held.submission.waiting.is_none())?;
     Some(format!(
         "nothing of the place {} is submitted yet: {}",
         held.place.id,
-        finish_words(held, &held.stages[index].name)
+        finish_words(held, index)
     ))
 }
 

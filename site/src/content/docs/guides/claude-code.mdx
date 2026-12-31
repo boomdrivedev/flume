@@ -367,7 +367,7 @@ The state is the first that holds of these:
 | `past its bound`, `submission refused` | the place went back more times than its kind allows, or the merge queue refused its submission |
 | `landing refused` | the forge refused the landing of the place's submission, which the merge queue holds, and the place waits on its caller with the forge's words |
 | `waiting on done` | the last stage of a kind that does not land delivered, and that stage is `manual` |
-| `waiting on finish` | the `manual` last stage of a kind that lands delivered, and `flume finish` submits the place |
+| `waiting on finish` | a `manual` stage delivered, and `flume finish` submits the place where it is the last of a kind that lands, or starts the next stage of a statechart |
 | `waiting on its session` | a lost conversation's retry, or a start that carries a conversation, waits while a process runs that conversation, or while flume cannot read whether one does |
 | `waiting for room` | the stage waits for room on the host, its stream or its pool |
 | `starting` | the agent is opened and has not said it started |

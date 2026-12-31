@@ -391,8 +391,8 @@ pub(crate) struct Bound {
     pub claims: Option<Arc<dyn ClaimStore>>,
 }
 
-/// What reads the decisions that stand in a statechart's state, and whether
-/// its run is over, by the kind's own files.
+/// What reads the decisions that stand in a statechart's state, whether its run
+/// is over, and which stages at work end it, by the kind's own files.
 fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
     let resolver = resolver.clone();
     Arc::new(move |kind, held| {
@@ -401,7 +401,11 @@ fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
         let state = held.state.state();
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state).ok()?;
         let over = chart::is_over(&charts.chart, &state);
-        Some((flume_seams::DecisionHeld::of(&decisions), over))
+        Some(machine::state::StandingRead {
+            decisions: flume_seams::DecisionHeld::of(&decisions),
+            over,
+            last: chart::last_at_work(of, &charts, &state),
+        })
     })
 }
 

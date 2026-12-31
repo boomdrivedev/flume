@@ -71,7 +71,7 @@ happens:
 | End | What it says |
 |---|---|
 | `<stage> delivered` | the stage's deliverable exists and its agent is quiet |
-| `<stage> finished` | a conversation, or a `manual` stage that waited on its question or that ended a kind that lands, ended by `flume finish` |
+| `<stage> finished` | a conversation, or a `manual` stage that waited on its question or for your finish, ended by `flume finish` |
 | `<stage> finished with no deliverable made` | a stage that waited on its question, ended by `flume finish --owes-nothing`; its words name who said that it owes nothing |
 | `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer; the inbox adds both ways on, `flume retry <place> --words "<answer>"` and, where what stands is right as it is, `flume finish <place>` |
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
@@ -1166,7 +1166,7 @@ for room on the host is never stalled.
 | `flume stop <place>` | ends the place's agent and nothing else; the stage waits for a retry or a drop |
 | `flume drop <place>` | gives the work up: ends its agent, starts nothing more, and tidies the place, keeping a branch with commits not landed |
 | `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place; such a place needs it only where its last stage is `manual`, or to end it early |
-| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, it submits the place |
+| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, it submits the place, and where a statechart's `manual` stage with another after it delivered, the next stage starts |
 | `flume priority <place> <n>` | sets the place's priority in the host's queue |
 | `flume message <target> <words>` | leaves your words at the address of a place's agent or at a role's, where a notice tells the agent and it reads them by `flume inbox` ([a message to an agent](#a-message-to-an-agent)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |
 

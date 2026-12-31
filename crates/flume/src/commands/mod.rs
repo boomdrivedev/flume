@@ -217,7 +217,8 @@ enum Command {
     /// owes nothing more; either then counts as delivered. A stage whose
     /// deliverable does not exist is refused without `--owes-nothing`. Where
     /// the manual last stage of a kind that lands delivered, submit the
-    /// place.
+    /// place. Where a statechart's manual stage with another after it
+    /// delivered, start the next stage.
     Finish {
         #[command(flatten)]
         forced: Forced,

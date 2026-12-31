@@ -37,6 +37,9 @@ pub(crate) struct ChartTicked {
     pub over: bool,
     /// The decisions that stand in it.
     pub decisions: Vec<DecisionHeld>,
+    /// The manual stages at work in it whose pass ends their region
+    /// ([`ChartHeld::last`]).
+    pub last: Vec<String>,
     /// The words of a submission's failure that no transition took.
     pub untaken: Option<String>,
     /// Whether the tick took a run that was over back into a stage, on its
@@ -106,6 +109,7 @@ impl Decides for ChartTicked {
         }
         chart.state = next.clone();
         chart.decisions.clone_from(&self.decisions);
+        chart.last.clone_from(&self.last);
         let turned = over && !chart.over;
         chart.over = over;
         if turned && held.place.kind.lands && !owes_word {

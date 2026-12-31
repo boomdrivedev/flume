@@ -26,7 +26,7 @@ use crate::machine::asks::requests::{
     WordsSent,
 };
 use crate::machine::asks::runs::{
-    manual_at_the_end, owes_nothing_words, refuses_before_word, waits_for_finish, Resuming,
+    manual_at_the_end, owes_nothing_words, refuses_before_word, waits_for_word, Resuming,
     StageEnded, StartEnds, WordGiven,
 };
 use crate::open_sessions::{answer_index, waits_on_answer};
@@ -1617,8 +1617,9 @@ impl Engine {
     /// already is refused, naming its origin
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). A stage
     /// that stopped short on a question is finished too, as
-    /// [`Engine::finish_asking`] finishes it, and a manual last stage that
-    /// delivered in a kind that lands, as [`Engine::finish_delivered`] does.
+    /// [`Engine::finish_asking`] finishes it, and a manual stage that delivered
+    /// and waits for its word, as [`Engine::finish_delivered`] does. Of two that
+    /// wait in a statechart, the first is finished.
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
         self.finish_with(place, force, false)
     }
@@ -1650,7 +1651,9 @@ impl Engine {
                     || state == StageState::Hibernating)
         });
         let Some(index) = current else {
-            if let Some(index) = waits_for_finish(&held) {
+            let asks = answer_index(&held);
+            let word = waits_for_word(&held);
+            if let Some(index) = word.filter(|index| asks.is_none_or(|asks| asks > *index)) {
                 return self.finish_delivered(place, &held.stages[index].name, force);
             }
             return self.finish_asking(place, force, owes_nothing);
@@ -1751,9 +1754,9 @@ impl Engine {
         self.acted(Act::Finish, place)
     }
 
-    /// Gives the word that the manual last stage `stage` of a kind that lands
-    /// waits for: its deliverable stands and its agent ended, so the place is
-    /// submitted, at the head that its branch has then
+    /// Gives the word that the manual stage `stage` waits for: its deliverable
+    /// stands and its agent ended, so the place goes on to the stage after it,
+    /// or is submitted, at the head that its branch has then
     /// (a-stages-end-takes-the-policy-auto-or-manual).
     fn finish_delivered(&self, place: &PlaceId, stage: &str, force: bool) -> Answer {
         let given = WordGiven {
@@ -2724,8 +2727,9 @@ pub(crate) fn start_under<'a>(
 /// refused. A statechart's run decides its own submission
 /// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 /// Once that run is over, the retry takes its session up again, so that an
-/// agent has each amendment, and moves no region: a kind that lands is
-/// submitted once the session delivers.
+/// agent has each amendment or its caller's words, and moves no region: a kind
+/// that lands is submitted once the session delivers, and its caller finished
+/// it where it is manual.
 pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String>) {
     let chart = held.chart.is_some();
     held.stages[index].untaken = untaken_after(&held.stages[index], words);
