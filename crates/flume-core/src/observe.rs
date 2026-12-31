@@ -85,6 +85,36 @@ pub struct Watches {
     /// The stop that this run of flume host followed, none where it followed
     /// none that explains an end of the run before it.
     stopped: Mutex<Option<Stopped>>,
+    /// The retries under way, by their place.
+    retries: Mutex<BTreeMap<PlaceId, Retries>>,
+}
+
+/// The retries of one place that are under way.
+#[derive(Clone, Copy, Default)]
+struct Retries {
+    count: usize,
+    /// Whether one of them names the question that it answers.
+    named: bool,
+}
+
+/// A retry of a place under way, until it is dropped.
+pub(crate) struct Retrying<'a> {
+    watches: &'a Watches,
+    place: PlaceId,
+}
+
+impl Drop for Retrying<'_> {
+    fn drop(&mut self) {
+        let mut retries = lock(&self.watches.retries);
+        if let Some(of) = retries.get_mut(&self.place) {
+            // One that names its question runs alone.
+            of.named = false;
+            of.count -= 1;
+            if of.count == 0 {
+                retries.remove(&self.place);
+            }
+        }
+    }
 }
 
 /// A stop of the computer, or a sign-out of its user, that ended flume host's
@@ -127,6 +157,26 @@ impl Watches {
 
     pub(crate) fn are_over(&self) -> bool {
         self.over.load(Ordering::SeqCst)
+    }
+
+    /// Begins a retry of `place`, `named` where it names the question that it
+    /// answers; none where it cannot run beside one under way. A retry that
+    /// names its question runs alone: it reads that the question is open, and
+    /// ends each agent of the place after, which would be the fresh one of
+    /// another retry that answered the question in between
+    /// (each-wait-of-a-place-on-its-caller-is-one-question).
+    pub(crate) fn retries(&self, place: &PlaceId, named: bool) -> Option<Retrying<'_>> {
+        let mut retries = lock(&self.retries);
+        let of = retries.get(place).copied().unwrap_or_default();
+        if of.named || (named && of.count > 0) {
+            return None;
+        }
+        let count = of.count + 1;
+        retries.insert(place.clone(), Retries { count, named });
+        Some(Retrying {
+            watches: self,
+            place: place.clone(),
+        })
     }
 
     /// The wake that the watch on the start `start` of the place `place` is
@@ -943,6 +993,54 @@ mod tests {
             .iter()
             .filter(|line| **line == format!("watch {}", start.identity))
             .count()
+    }
+
+    #[test]
+    fn a_retry_that_names_its_question_runs_alone() {
+        let watches = Watches::default();
+        let (one, two) = (PlaceId::new("one"), PlaceId::new("two"));
+        let named = watches.retries(&one, true).expect("the first");
+        assert!(watches.retries(&one, true).is_none(), "another named");
+        assert!(watches.retries(&one, false).is_none(), "one with no name");
+        assert!(watches.retries(&two, true).is_some(), "another place's");
+        drop(named);
+        let first = watches.retries(&one, false).expect("one with no name");
+        let second = watches.retries(&one, false).expect("another");
+        drop(first);
+        assert!(watches.retries(&one, true).is_none(), "one is under way");
+        drop(second);
+        assert!(watches.retries(&one, true).is_some(), "none is under way");
+    }
+
+    /// caller-acts' "A question answered since a retry read it": the write of a
+    /// retry whose question another one answered takes nothing.
+    #[test]
+    fn a_retry_whose_question_was_answered_writes_nothing() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        world.terminal.kill(&start.identity);
+        engine.settle(Some(&id));
+        let lost = world.store.held(&id).expect("the place");
+        let waiting = lost.waiting.expect("it waits");
+        let question = crate::drive::wait_key(&waiting.on).expect("a question");
+        let taken = || crate::machine::asks::requests::RetryTaken {
+            made: None,
+            question: Some(question.clone()),
+            stage: Some(0),
+            words: None,
+            by: None,
+            forced: false,
+            answer: None,
+            wait: None,
+        };
+        let first = engine.ask_or_why(&id, taken()).expect("the store takes it");
+        assert!(matches!(first, Some(Ok(_))), "{first:?}");
+        let after = world.store.held(&id).expect("the place");
+        let second = engine.ask_or_why(&id, taken()).expect("the store reads");
+        let why = second.expect("the place").expect_err("a second retry");
+        assert!(why.contains("it was answered"), "{why}");
+        assert_eq!(world.store.held(&id), Some(after), "the place's state");
     }
 
     #[test]

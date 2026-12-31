@@ -963,7 +963,8 @@ flume retry fix--one --answers wait/lost/code/1793288141
 ```
 
 A second retry that names the same question is refused, saying that it
-was answered, and starts nothing. So a program that was cut off itself
+was answered, and starts nothing. One that comes while the first is being
+taken is refused too, saying so. So a program that was cut off itself
 can ask again. Another restart asks a new question.
 
 ## A message to an agent

@@ -395,6 +395,11 @@ A retry naming by `--answers` the key or the id of a wait's question, a lost sta
 - **WHEN** the engine scenario `cut off: a second retry that names an answered question is refused as answered, by its key and by its id, and starts nothing` names a lost code stage's question in two retries
 - **THEN** the first starts code's run 2, and the second is refused, saying that the question was answered, with one agent started
 
+#### Scenario: A question answered since a retry read it
+
+- **WHEN** the unit test `a_retry_whose_question_was_answered_writes_nothing` has two retries that name one question write one after the other
+- **THEN** the second is told that the question was answered, and the place's state stays as it was
+
 #### Scenario: Two restarts in ten minutes
 
 - **WHEN** the engine scenario `cut off: two restarts of the computer in ten minutes ask two questions, and a retry of each starts one agent` reboots the fake host, retries by the question, and reboots it again ten minutes later
@@ -409,6 +414,20 @@ A retry naming by `--answers` the key or the id of a wait's question, a lost sta
 
 - **WHEN** the test `a_retry_names_a_lost_stages_question_once` runs `flume retry <place> --answers <key>` twice with the key of a lost stage's question
 - **THEN** the first starts code again, and the second is refused, saying that the question was answered
+
+### Requirement: A retry that names its question runs alone
+
+flume host SHALL take no retry of a place while one that names its question is under way, and none that names its question while any other is. The refusal SHALL come before anything is read, ended or started, and SHALL say that another retry is being taken now. So no retry ends the fresh agent of another that answered the same question (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: Two callers at the same moment
+
+- **WHEN** the engine scenario `cut off: two callers that name one question at the same moment start one agent, which no close ends, and one of them is refused` has a second caller name the question while the terminal opens the first one's agent, and has two callers begin together forty times
+- **THEN** one retry is taken each time, one agent is opened and lives, and nothing is closed
+
+#### Scenario: What runs beside what
+
+- **WHEN** the unit test `a_retry_that_names_its_question_runs_alone` begins retries of two places
+- **THEN** one with its question's name runs beside none of its own place, and those with none run beside each other
 
 ### Requirement: An answer is claimed before it is typed
 

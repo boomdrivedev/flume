@@ -730,6 +730,13 @@ impl Engine {
                 "flume host was asked to end, so {what} was not taken: ask again once it runs again"
             ));
         }
+        let named = answering.question.as_deref();
+        let Some(_retrying) = self.watches.retries(place, named.is_some()) else {
+            let of = named.map_or(String::new(), |named| format!(", which names {named},"));
+            return Answer::refused(format!(
+                "{what}{of} was not taken: another retry of the place is being taken now, so read its status before you ask again"
+            ));
+        };
         self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));

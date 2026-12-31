@@ -136,6 +136,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_question_named_twice,
         },
         Scenario {
+            name: "cut off: two callers that name one question at the same moment start one agent, which no close ends, and one of them is refused",
+            cites: &["45", "49", "74"],
+            run: a_question_named_at_once,
+        },
+        Scenario {
             name: "cut off: a retry that names no question of the place, or another stage than its question's, is refused and starts nothing",
             cites: &["45", "49"],
             run: a_question_misnamed,
@@ -949,6 +954,80 @@ fn a_question_named_twice(_: &()) -> Outcome {
             );
         }
         ensure_eq!(opened(&world), 2, "the agents opened");
+    }
+    Ok(())
+}
+
+fn a_question_named_at_once(_: &()) -> Outcome {
+    // The second asks while the terminal opens the first one's agent.
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    computer_restarts(&world);
+    let asked = waits(&world, &id)?.pop().ok_or("nothing is asked")?;
+    let second = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (other, into) = (world.engine(), second.clone());
+    let (place, named) = (id.clone(), asked.key.clone());
+    world.terminal.before_next_open(move || {
+        let answering = Answering {
+            question: Some(named),
+            ..Answering::default()
+        };
+        let answer = other.retry_answering(&place, Retry::Current, None, false, &answering);
+        *into.lock().expect("the second answer") = Some(answer);
+    });
+    let first = retry_of(&world, &id, Retry::Current, &asked.key);
+    ensure!(first.refusal().is_none(), "the first retry: {first:?}");
+    let second = second.lock().expect("the second answer").take();
+    let second = second.ok_or("the second retry was not asked")?;
+    ensure!(
+        second
+            .refusal()
+            .is_some_and(|why| why.contains("is being taken now") && why.contains(&asked.key)),
+        "the second retry, asked while the first was taken: {second:?}"
+    );
+    ensure_eq!(opened(&world), 2, "the agents opened");
+
+    // The two begin together, however their steps then fall.
+    for round in 0..40 {
+        let world = World::new();
+        let id = fix_begun(&world, "one")?;
+        computer_restarts(&world);
+        let asked = waits(&world, &id)?.pop().ok_or("nothing is asked")?;
+        world.terminal.log.clear();
+        let both = std::sync::Barrier::new(2);
+        let retries = |named: &str| {
+            both.wait();
+            retry_of(&world, &id, Retry::Current, named)
+        };
+        let answers = std::thread::scope(|scope| {
+            let one = scope.spawn(|| retries(&asked.key));
+            let two = scope.spawn(|| retries(&asked.id));
+            [one.join(), two.join()]
+        });
+        let mut taken = 0;
+        for answer in answers {
+            let answer = answer.map_err(|_| "a retry panicked")?;
+            taken += usize::from(answer.refusal().is_none());
+        }
+        ensure_eq!(taken, 1, format!("the retries taken, round {round}"));
+        ensure_eq!(opened(&world), 1, format!("the opens, round {round}"));
+        let fresh = World::identity("fix", "one", "code", 2);
+        ensure!(
+            !world
+                .terminal
+                .log
+                .of("close")
+                .contains(&format!("close {fresh}")),
+            "the fresh agent was closed, round {round}"
+        );
+        let held = world.held(&id).ok_or("no held state")?;
+        ensure!(
+            held.stages[0]
+                .start
+                .as_ref()
+                .is_some_and(|start| start.n == 2 && !start.exited()),
+            "the one agent does not live, round {round}"
+        );
     }
     Ok(())
 }
