@@ -13,7 +13,9 @@ use super::proposing_stages::{
     conclude_of, draft_of, drafting_in, paper, stage_of, studying_in, talking_in, ELABORATION,
     WHICH_STORE,
 };
-use super::question_moves::{answer_moves, answered_done, question, taken_now};
+use super::question_moves::{
+    answer_moves, answered_done, answered_not_done, make_on, question, taken_now,
+};
 use super::question_sets::pick_on;
 use super::settling::fix_begun;
 use super::world::World;
@@ -61,7 +63,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_session_that_goes_on_after_all,
         },
         Scenario {
-            name: "waiting talks: an answer while a message wakes the talk: the computer is full, so the talk waits for room, and then its agent has yet to begin; the answer waits for the next run at each, a retry with words is refused and leaves the session, and once the agent has begun the answer goes on there",
+            name: "waiting talks: an answer while a message wakes the talk: the computer is full, so the talk waits for room, and then its agent has yet to begin; the answer waits for the next run at each, a press on Try again hears that the talk is being woken already and starts nothing, a retry with words is refused and leaves the session, and once the agent has begun the answer goes on there",
             cites: &["42", "213"],
             run: an_answer_while_a_message_wakes_the_talk,
         },
@@ -624,6 +626,12 @@ fn an_answer_while_a_message_wakes_the_talk(_: &()) -> Outcome {
     world.engine().settle(None);
     let waiting = Some(StageState::WaitingForRoom);
     ensure_eq!(world.stage_state(&id, "conclude"), waiting, "conclude");
+    let before = stage_of(&world, &id, "conclude")?;
+    let pressed = make_on(&world, &id, &key, "retry", None, 2)?;
+    answer_moves(&world)?;
+    answered_not_done(&world, &pressed, &["being woken already"])?;
+    let after = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(after, before, "conclude after the press");
     let picks = json!({
         "who": { "options": ["lead"] },
         "days": { "number": 30 },
@@ -664,6 +672,10 @@ fn an_answer_while_a_message_wakes_the_talk(_: &()) -> Outcome {
     let starting = Some(StageState::Starting);
     ensure_eq!(world.stage_state(&id, "conclude"), starting, "conclude");
     leaves_the_move(&world, &id, &key)?;
+    let pressed = make_on(&world, &id, &key, "retry", None, 3)?;
+    // The answer waits on beside it.
+    world.engine().answer_moves(LOCAL_DRIVE, None)?;
+    answered_not_done(&world, &pressed, &["being woken already"])?;
 
     world.agent.set_started(&resumed, Reading::Yes);
     world.terminal.set_state(&resumed, AgentState::Waiting);

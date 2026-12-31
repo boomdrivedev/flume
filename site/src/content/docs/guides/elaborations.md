@@ -80,7 +80,8 @@ However long the talk is quiet, also before it proposed anything, it's idle:
 flume never reports it stuck, and ends it only at the close. Its agent sleeps
 meanwhile, whatever its kind says, and wakes at the next words. A member's
 "Try again" wakes it too: the same session goes on, and a question that it
-asked stays open.
+asked stays open. A second press while it wakes starts nothing more, and says
+that its agent is being woken already.
 
 Where the agent crashes, or its computer starts again, the talk reads lost, and
 `flume retry` goes on in its session, whatever the talk delivers. So does your

@@ -234,12 +234,26 @@ A member's `answer`, `retry` or `ask` that flume host reads while a retry of its
 
 ### Requirement: A move waits while its question's agent wakes
 
-A member's move that flume host reads while the agent that asked its question is woken with that question open, from the wait for room until that agent has begun, SHALL get no answer and SHALL change nothing. flume host SHALL say so in a line. Its next run after the agent has begun SHALL do the move while the question takes it (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+A member's move, but a `retry`, that flume host reads while the agent that asked its question is woken with that question open, from the wait for room until that agent has begun, SHALL get no answer and SHALL change nothing. flume host SHALL say so in a line. Its next run after the agent has begun SHALL do the move while the question takes it (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
 
 #### Scenario: An answer on a full computer
 
 - **WHEN** the engine scenario `waiting talks: an answer while a message wakes the talk` has a member answer while conclude waits for room, and again while its agent has yet to start
 - **THEN** the store holds the move with no answer at each, also after a restart, and once the agent has begun the next run does it in the same session
+
+### Requirement: A retry while the agent wakes says so
+
+A member's `retry` that flume host reads while the agent that asked its question is woken with that question open SHALL be answered at once, not done, since it changes nothing. Its words SHALL say that the agent is being woken already and goes on where it was, and that its question stays open. It SHALL start nothing beside that wake (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+
+#### Scenario: A second press on a full computer
+
+- **WHEN** the engine scenario `proposing stages: Try again on a talk that sleeps` has a member retry draft, which sleeps on its question, twice while the computer has no room
+- **THEN** the first is answered done and the second not done, its words saying that the agent is being woken already, draft stands as it did, and its one resume goes on in its session once there is room
+
+#### Scenario: A press on a talk that a message wakes
+
+- **WHEN** the engine scenario `waiting talks: an answer while a message wakes the talk` has a member retry conclude while it waits for room, and again while its agent has yet to start
+- **THEN** each is answered not done with the same words and starts nothing, and the member's answer made between them waits on
 
 ### Requirement: An answer the store refuses is answered again
 

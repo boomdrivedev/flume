@@ -4919,7 +4919,7 @@ fn try_again_on_a_talk_that_sleeps(_: &()) -> Outcome {
             ensure_eq!(waits.state, StageState::WaitingForRoom, "draft, no room");
             let second = make_on(&world, &id, &key, "retry", None, 2)?;
             answer_moves(&world)?;
-            answered_not_done(&world, &second, &[])?;
+            answered_not_done(&world, &second, &["being woken already"])?;
             ensure_eq!(
                 stage_of(&world, &id, "draft")?,
                 waits,

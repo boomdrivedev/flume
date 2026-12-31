@@ -56,9 +56,20 @@ fn wakes(held: &HeldState, key: &str) -> bool {
     (0..held.stages.len()).any(|index| crate::hibernate::wakes_on(held, index, key))
 }
 
-fn woken_first(place: &str, key: &str) -> String {
-    format!("the agent of the place {place} that asked the question {key} is being woken, and the question takes its moves again once that agent has begun")
+/// What flume host makes of the move `made` on the question `key` of `place`,
+/// whose agent is being woken. A retry asks for that wake itself, so it is
+/// answered at once, not done, since it changes nothing
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it). Any other
+/// move waits until that agent has begun.
+fn while_woken(place: &str, key: &str, made: &str) -> Outcome {
+    if made == "retry" {
+        return not_done(WOKEN_ALREADY.into());
+    }
+    Outcome::Unread(format!("the agent of the place {place} that asked the question {key} is being woken, and the question takes its moves again once that agent has begun"))
 }
+
+/// What a person reads of a second press on a question whose agent wakes.
+const WOKEN_ALREADY: &str = "The agent that asked this is being woken already, and goes on where it was. The question stays open, and nothing more was started.";
 
 fn not_done(words: String) -> Outcome {
     Outcome::Answered {
@@ -474,7 +485,7 @@ impl Engine {
         let asked = match taking(&held, &question.key, &made.r#move) {
             Ok(asked) => asked,
             Err(_) if wakes(&held, &question.key) => {
-                return Outcome::Unread(woken_first(place, &question.key))
+                return while_woken(place, &question.key, &made.r#move)
             }
             Err(words) => return not_done(words),
         };
@@ -546,7 +557,7 @@ impl Engine {
             _ if self.watches.are_over() => Outcome::Unread(untaken()),
             // A message woke the agent between the read and the act.
             (Some(after), _) if wakes(after, &question.key) => {
-                Outcome::Unread(woken_first(place, &question.key))
+                while_woken(place, &question.key, &made.r#move)
             }
             // An act that claimed the move and refused before it changed
             // the place did nothing. The answer ends the claim.
