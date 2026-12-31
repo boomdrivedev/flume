@@ -26,6 +26,12 @@ sluice, herdr, Rex, boom, Claude Code and Codex. You need not think of it:
 
 It needs no account and no key.
 
+## A commit of another repository
+
+[docs/taking-a-commit-of-weir.md](docs/taking-a-commit-of-weir.md) says how
+a bolt takes a commit that another repository's bolt has just built, and
+what tells that the commit is on that repository's `main`.
+
 ## License
 
 flume is licensed under either of the Apache License, Version 2.0
