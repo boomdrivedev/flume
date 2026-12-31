@@ -1457,6 +1457,9 @@ step picks a version no lock records, and the launch is refused as
 unlocked. A version installed and not yet locked never runs, and until
 it is locked a launch takes the newest a lock records.
 
+A host can say which kinds it takes, by [`[host] kinds`](/reference/configuration/#host).
+That key bounds the kind, not the code of a repository that runs beside it.
+
 ### `flume kinds lock`
 
 ```sh
