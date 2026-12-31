@@ -433,7 +433,7 @@ impl Engine {
                 }
                 // What a cut off make left on the place's own branch goes, and
                 // the worktree is made anew.
-                if let Removed::Refused { words, .. } = crate::set_up::removed(seam, place) {
+                if let Removed::Refused { words, .. } = self.removed(seam, place) {
                     let stands = crate::launch::already_stands(seam, place);
                     return Stood::Refused(format!("{stands}; flume could not clear it: {words}"));
                 }
@@ -466,12 +466,15 @@ fn first_stage_reached(held: &HeldState) -> bool {
     first.is_some_and(|stage| stage.state != StageState::NotReached)
 }
 
+/// The step that a setup which did not run to its end is written as.
+pub(crate) const NOT_SET_UP: &str = "setup";
+
 /// The readiness of a setup that did not run to its end: one failed step,
 /// with `words` saying why.
 fn setup_failed(words: String) -> Readiness {
     Readiness {
         steps: vec![ReadyStep {
-            step: "setup".into(),
+            step: NOT_SET_UP.into(),
             passed: false,
             words,
         }],

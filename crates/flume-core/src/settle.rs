@@ -1303,7 +1303,7 @@ impl Engine {
                     place.id
                 ));
             }
-            if let Removed::Refused { .. } = crate::set_up::removed(bound.place.as_ref(), place) {
+            if let Removed::Refused { .. } = self.removed(bound.place.as_ref(), place) {
                 return false;
             }
         }

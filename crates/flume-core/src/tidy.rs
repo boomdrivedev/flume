@@ -424,7 +424,7 @@ impl Engine {
                         return false;
                     }
                     let release = self.release_worktree(id);
-                    let removed = crate::set_up::removed(bound.place.as_ref(), place);
+                    let removed = self.removed(bound.place.as_ref(), place);
                     if let Removed::Refused { step, words } = removed {
                         return self.kept_for(id, Kept::Teardown { step, words }, true, tidied);
                     }

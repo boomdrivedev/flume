@@ -689,7 +689,9 @@ fn a_make_that_a_stop_cut_off_is_no_made_place() {
                     of.host.advance(1);
                 }
                 let counts = [of.place.log.count("ready"), of.terminal.log.count("open")];
-                let removes = of.place.log.count("remove");
+                // Nothing made such a place ready, so no teardown runs.
+                assert_eq!(of.place.log.count("remove"), 0, "teardowns");
+                let removes = of.place.log.count("let_go");
                 let held = engine().held(&id).is_some();
                 let said = match held {
                     true => format!("{:?}", engine().status(Some(&id))),

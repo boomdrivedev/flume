@@ -1,8 +1,10 @@
 //! Places of a kind whose stages all run commands: nothing of the repository
 //! is run to set one up or to take one down, whichever way the place starts
 //! or goes on, and status says so. A place of a kind with a stage of an
-//! agent is set up and taken down as ever
-//! (a-place-is-made-ready-only-by-its-merge-queues-equipping).
+//! agent is set up and taken down as ever, and what takes a place down goes
+//! by whether it was set up
+//! (a-place-is-made-ready-only-by-its-merge-queues-equipping,
+//! flume-removes-a-place-through-its-repositorys-teardown).
 
 use super::command_stages::{update, update_launch, PARAMS};
 use super::launch_offers::deliver;
@@ -32,6 +34,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "commands alone: a_removal_runs_no_teardown: the place is removed with what the merge queue holds for it let go, and its repository's teardown, which would have failed, is not run",
             cites: &["66", "81"],
             run: a_removal_runs_no_teardown,
+        },
+        Scenario {
+            name: "commands alone: a_place_that_was_set_up_is_torn_down: a place of commands alone that an earlier flume set up half way goes through its repository's teardown, after a retry that set nothing up too",
+            cites: &["66"],
+            run: a_place_that_was_set_up_is_torn_down,
+        },
+        Scenario {
+            name: "commands alone: a_place_never_set_up_is_not_torn_down: the place of a kind with an agent, whose launch died before anything was set up, is removed with what the merge queue holds let go and no teardown run",
+            cites: &["66", "81"],
+            run: a_place_never_set_up_is_not_torn_down,
         },
         Scenario {
             name: "commands alone: a_release_that_fails_keeps_the_place: a place whose hold the merge queue does not let go is kept with the step and its words, and removed once it is let go",
@@ -123,7 +135,9 @@ fn a_making_that_goes_on_sets_nothing_up(_: &()) -> Outcome {
     runs_unset(&world, &id, 1)
 }
 
-fn a_retry_sets_nothing_up(_: &()) -> Outcome {
+/// A place of commands alone that an earlier flume had set up, which failed,
+/// and its world.
+fn set_up_by_an_earlier_flume() -> Result<(World, PlaceId), String> {
     // The same kind with an agent's stage beside its command is set up, which
     // fails, as an earlier flume set up a place of the kind itself.
     let mut set_up = deliver();
@@ -144,7 +158,6 @@ transitions = [{ when = { final = "passed" }, to = "done" }]
         Some(StageState::WaitingOnReadiness),
         "the command of the place that was set up"
     );
-    let ready = world.place.log.count("ready");
     world.store.again(&id, |held| {
         held.place.kind = deliver();
         held.stages = vec![];
@@ -159,6 +172,12 @@ transitions = [{ when = { final = "passed" }, to = "done" }]
         Some(StageState::WaitingOnReadiness),
         "the command of the place of commands alone"
     );
+    Ok((world, id))
+}
+
+fn a_retry_sets_nothing_up(_: &()) -> Outcome {
+    let (world, id) = set_up_by_an_earlier_flume()?;
+    let ready = world.place.log.count("ready");
     let answer = world
         .engine()
         .retry(&id, Retry::Stage("main.put".into()), None, false);
@@ -170,6 +189,44 @@ transitions = [{ when = { final = "passed" }, to = "done" }]
         Readiness::default(),
         "the readiness"
     );
+    Ok(())
+}
+
+fn a_place_that_was_set_up_is_torn_down(_: &()) -> Outcome {
+    // The retry sets nothing up and ends the failed step's wait, and what the
+    // earlier setup stood up is still there.
+    for retried in [false, true] {
+        let (world, id) = set_up_by_an_earlier_flume()?;
+        if retried {
+            let retry = Retry::Stage("main.put".into());
+            let answer = world.engine().retry(&id, retry, None, false);
+            ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+        }
+        world.restart();
+        world.engine().drop_place(&id, true);
+        world.engine().settle(None);
+        ensure!(world.held(&id).is_none(), "{id} stands");
+        let taken_down = ["remove", "let_go"].map(|call| world.place.log.count(call));
+        ensure_eq!(
+            taken_down,
+            [1, 0],
+            &format!("teardowns and holds, retried: {retried}")
+        );
+    }
+    Ok(())
+}
+
+fn a_place_never_set_up_is_not_torn_down(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.making_no_stage(&id, "a command that ended".into());
+    world.place.fail_teardown(&id.0, "release", "it ran");
+    world.engine().settle(None);
+    ensure!(world.held(&id).is_none(), "the launch that died is left");
+    ensure!(!world.place.exists(&id.0), "its worktree stands");
+    let taken_down = ["remove", "let_go"].map(|call| world.place.log.count(call));
+    ensure_eq!(taken_down, [0, 1], "teardowns and holds");
     Ok(())
 }
 
