@@ -3805,14 +3805,16 @@ mod tests {
             "{refused}"
         );
 
+        let profile = crate::profiles::inbox_profiles()[0];
         let every = "[host]\nagents = 3\nmultiplexer = \"printed\"\nview = \"app\"\n\
             terminal_app = \"printed\"\npool = \"work\"\nends_expire = \"48h\"\n\
             max_settles = 4\nreaders_with_storage = [\"runner\"]\nclones = \"/c\"\n\
             main_checkouts = \"/m\"\nfetcher = \"git\"\nkinds = { only = [\"flume/fix\"] }\n\
-            inbox = \"millpond\"\nsources = [\"drv-a\"]\npin = [\"streams\"]\n\
+            inbox = \"INBOX\"\nsources = [\"drv-a\"]\npin = [\"streams\"]\n\
             [pools.work]\nstrategy = \"fill-first\"\n\
-            accounts = [{ name = \"w\", program = \"agent\" }]\n";
-        HostConfig::parse(every).expect("each key that flume reads");
+            accounts = [{ name = \"w\", program = \"agent\" }]\n"
+            .replace("INBOX", profile);
+        HostConfig::parse(&every).expect("each key that flume reads");
         HostConfig::parse("[host]\nterminal = \"printed\"\n").expect("the word before multiplexer");
     }
 
