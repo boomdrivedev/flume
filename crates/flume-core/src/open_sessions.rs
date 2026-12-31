@@ -169,6 +169,12 @@ impl Engine {
                 kept.stage
             ));
         }
+        if act == Act::Message && !self.attended() {
+            // The settle goes on behind the message, since it can stand on a
+            // tool that does not answer.
+            self.word_taken(id);
+            return self.message_status(id);
+        }
         self.settle_place(id);
         self.acted(act, id)
     }

@@ -213,6 +213,15 @@ Once a message to a place is recorded, `flume message` SHALL ask flume host to s
 - **WHEN** the end-to-end test `a_message_asks_flume_host_to_settle_its_place` in `crates/flume/tests/end_to_end/commands.rs` runs `flume message` to a place under a caller's watch over the host, a listener of the test's at the socket the command reaches
 - **THEN** the listener reads one ask to settle the place, and the command exits 0 with the message's key and the message waiting in the status it gives
 
+### Requirement: A message waits for no settle and for no claim store
+
+Where a watch keeps the host, a message that is not an answer SHALL be recorded and answered with no wait for a settle of its place and with no ask of the claim store, and the place's status in the answer SHALL say that the store was not asked. What the message moves SHALL go on behind it, in a settle of the place (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: A message while the claim store stays silent
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_and_no_other_place` messages a place whose settle the fake claim store holds, and then lets the store answer
+- **THEN** the message is answered while the settle is held, and stands once at the place's address
+
 ### Requirement: A notice posted again is no hand-over
 
 The first notice that covers a delivery SHALL be its one hand-over by `notice`, an event of the delivery's store. A notice posted again SHALL hand over nothing and be no event of any store. `flume host` SHALL hold in memory alone when a recipient's last notice was posted, how often again, and when its agent last ended a turn since (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).

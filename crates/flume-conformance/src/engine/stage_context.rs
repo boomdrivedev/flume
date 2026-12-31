@@ -782,7 +782,7 @@ fn a_slow_command(_: &()) -> Outcome {
     let gate = world.place.hold_answers();
     let agents = || world.terminal.log.count("open");
     let pause = || std::thread::sleep(std::time::Duration::from_millis(5));
-    let (fix, during, plan) = std::thread::scope(|scope| {
+    let (fix, during, plan, status) = std::thread::scope(|scope| {
         let plan = scope.spawn(|| begins(&world, "plan", "one"));
         while gate.waiting() == 0 && !plan.is_finished() {
             pause();
@@ -795,13 +795,24 @@ fn a_slow_command(_: &()) -> Outcome {
             turns += 1;
         }
         let during = (gate.waiting(), agents(), fix.is_finished());
+        // What the plan's start asks shows while it is asked.
+        let status = world.status(&World::id("plan", "one"));
         gate.open();
-        (fix.join(), during, plan.join())
+        (fix.join(), during, plan.join(), status)
     });
     ensure_eq!(
         during,
         (1, 1, true),
         "the commands, the agents and the fix's launch while the command ran"
+    );
+    let waits = status?.stages.remove(0).waits;
+    ensure!(
+        matches!(
+            &waits,
+            Some(flume_core::StageWait::Host { wants: RoomWanted::Context { source, why }, since: Some(_) })
+                if source == "boom" && why.ends_with("has not answered yet")
+        ),
+        "what the plan's stage waits on while the command ran: {waits:?}"
     );
     fix.map_err(|_| "the fix's launch panicked")??;
     plan.map_err(|_| "the plan's launch panicked")??;

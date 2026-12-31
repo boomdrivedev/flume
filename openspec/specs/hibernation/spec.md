@@ -187,6 +187,15 @@ that does not begin is read (49, 146, 161, 179, 213).
 - **WHEN** a resumed agent stops before it says it started
 - **THEN** it is recorded so, and the stage starts afresh with flume's words and the resume's words, carrying nothing (146, 213)
 
+### Requirement: A message's resume starts behind the message
+
+Where a watch keeps the host, a message that resumes a hibernating stage SHALL be answered once the stage waits for room, and `flume host` SHALL start the resume as it starts each stage that waits. Where no watch keeps the host, the act SHALL start it itself (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: A message to a talk while the claim store stays silent
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_to_a_talk_and_no_other_start` messages a hibernating talk whose claim store holds every ask, has the waiting stages started, and then lets the store answer
+- **THEN** the message is answered while the store is silent, and the talk resumes once with a prompt that holds the words once
+
 ### Requirement: A refused resume keeps its session
 
 Where the start of a resume, or of a retry that carries a lost conversation, is refused, the place SHALL keep the session that it was to go on with and the words that it was to be given, also once flume host starts again. The next retry SHALL go on with that session, its prompt those words and then the retry's (`a-resume-goes-on-with-the-hibernating-stages-own-session`).

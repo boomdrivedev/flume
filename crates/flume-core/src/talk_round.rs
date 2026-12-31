@@ -905,7 +905,17 @@ impl Engine {
             return send(words);
         }
         let went = self.went(held)?;
-        let origin = self.round_named(held);
+        // The claim store is asked what names the round only where an act is to
+        // be told, so no other words wait for it.
+        let tells = {
+            let read = self.talk_read(id);
+            !read.untold.is_empty() || read.telling.is_some()
+        };
+        let origin = if tells {
+            self.round_named(held)
+        } else {
+            Default::default()
+        };
         let begin = self.change_talk_read(id, |read| {
             match (read.telling.take(), went) {
                 (Some(telling), Some(false)) => {
@@ -920,6 +930,11 @@ impl Engine {
             }
             let acts = std::mem::take(&mut read.untold);
             if acts.is_empty() {
+                return None;
+            }
+            if !tells {
+                // It came since, and the next words tell it.
+                read.untold = acts;
                 return None;
             }
             let begin = untold_words(&origin, &acts);

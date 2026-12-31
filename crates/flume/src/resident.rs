@@ -732,6 +732,8 @@ pub struct Watch {
     /// The queue of the host's seats, and the one of its messages.
     seats: Arc<Queue>,
     messages: Arc<Queue>,
+    /// The queue of the worktrees whose claim the merge queue refused.
+    refused: Arc<Queue>,
     /// What of the places' moves the lead of the stores hears.
     stirs: Arc<Stirs>,
     /// The calls that wait for files.
@@ -840,6 +842,7 @@ impl Watch {
             owed: Arc::default(),
             seats: Arc::default(),
             messages: Arc::default(),
+            refused: Arc::default(),
             stirs: Arc::default(),
             shortage: Arc::default(),
             claims: Arc::default(),
@@ -864,7 +867,7 @@ impl Watch {
     /// Runs `job`, a step of the host's that is no place's, in `queue`: beside
     /// every settle, one run of it at a time, and once more where it was asked
     /// for while it ran. It takes no turn of the places' settles.
-    fn run_in(&self, queue: &Arc<Queue>, what: &'static str, job: fn(&flume_core::Engine)) {
+    fn run_in(&self, queue: &Arc<Queue>, what: &'static str, job: fn(&flume_core::Engine, &Say)) {
         if !queue.asks() {
             return;
         }
@@ -874,8 +877,8 @@ impl Watch {
         self.tasks.spawn(move |stop| async move {
             while !stop.is_cancelled() {
                 queue.runs();
-                let build = build.clone();
-                let call = move || build().map(|core| job(&core));
+                let (build, says) = (build.clone(), say.clone());
+                let call = move || build().map(|core| job(&core, &says));
                 if let Err(words) = again(&tasks, &shortage, &say, call).await {
                     say(&format!("{what} was not asked: {words}"));
                 }
@@ -1073,20 +1076,26 @@ impl Settles for Watch {
                 self.wake(&id, &stepped);
             }
         }
-        let (build, say) = (self.build.clone(), self.say.clone());
+        let build = self.build.clone();
         core(&self.tasks, move || {
             let core = build()?;
             if let Some(begun) = &begun {
                 core.end_look(begun);
             }
-            // A worktree's claim the merge queue refused is asked again
-            // at each look, and each refusal said once
-            // (a-worktree-names-its-one-submitter).
-            core.claim_refused_worktrees();
-            say_refusals(&core, &say);
             Ok::<_, String>(())
         })
         .await??;
+        // A worktree's claim the merge queue refused is asked again at each
+        // look, and each refusal said once
+        // (a-worktree-names-its-one-submitter). It is asked beside the looks,
+        // so a merge queue that does not answer holds none of them, nor the
+        // settles that they begin
+        // (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+        let claims = |core: &flume_core::Engine, say: &Say| {
+            core.claim_refused_worktrees();
+            say_refusals(core, say);
+        };
+        self.run_in(&self.refused, "the claim of the worktrees refused", claims);
         Ok(())
     }
 
@@ -1184,12 +1193,12 @@ impl Settles for Watch {
     }
 
     fn seat(&self) {
-        let starts = flume_core::Engine::start_waiting;
+        let starts = |core: &flume_core::Engine, _: &Say| core.start_waiting();
         self.run_in(&self.seats, "the start of what waits for room", starts);
     }
 
     fn messages(&self) {
-        let tells = flume_core::Engine::settle_messages;
+        let tells = |core: &flume_core::Engine, _: &Say| core.settle_messages();
         self.run_in(&self.messages, "the round of the messages", tells);
     }
 
@@ -7305,11 +7314,16 @@ mod tests {
             let id = launched_refused(&kit, &world, &cores, NO_QUEUE).await;
             let (say, lines) = kept_lines();
             let watch = Watch::new(cores, 60, say, kit.tasks().clone());
-            for _ in 0..3 {
+            // Each look has the claims asked beside it.
+            let look = || async {
                 assert!(watch_once(&watch).await, "the watch's settle");
+                assert!(until(|| !watch.refused.held().0).await, "the claims");
+            };
+            for _ in 0..3 {
+                look().await;
             }
             world.queue.refuse_worktree_claims(Some(CLAIMED));
-            assert!(watch_once(&watch).await, "the watch's settle");
+            look().await;
             let refusals: Vec<String> = lines
                 .lock()
                 .unwrap()
@@ -7609,6 +7623,166 @@ mod tests {
             gate.0.open();
             assert!(until(|| world.queue.log.count("submit") == 1).await);
             let _ = a;
+        });
+    }
+
+    /// message-delivery's "A message while the claim store stays silent" and
+    /// settling's "A silent claim store holds no other place": a settle of a
+    /// place that delivers claims waits for a store that answers nothing. A
+    /// message to it is taken, the other place moves on, and the message
+    /// stands once when the store answers.
+    #[test]
+    fn a_silent_claim_store_holds_no_message_and_no_other_place() {
+        use flume_conformance::engine::proposing_stages::paper;
+        use flume_conformance::engine::world::{kind, stage, World, REPOSITORY};
+        use flume_seams::{Deliverable, StageState};
+        let world = Arc::new(World::new());
+        world.bind_claims();
+        let commits = || Some(Deliverable::Commits);
+        let stages = vec![
+            stage("one", commits(), "{{brief}}"),
+            stage("two", commits(), "{{brief}}"),
+        ];
+        let kinds = vec![paper(true), kind("beta", false, stages)];
+        world.kinds.set_kinds(REPOSITORY, kinds);
+        let a = launched_place(&world, "paper", "a", "draft");
+        let b = launched_place(&world, "beta", "b", "one");
+        world.keep_watch();
+        let gate = Opens(world.claim_store.hold_asks());
+        delivers(&world, "paper", "a", "a.md");
+        on_host(|tasks| async move {
+            let settling = {
+                let (world, a) = (world.clone(), a.clone());
+                let tasks = tasks.clone();
+                tokio::spawn(async move { core(&tasks, move || world.settle(&a)).await })
+            };
+            let waits = until(|| gate.0.waiting() == 1).await;
+            assert!(waits, "the settle asks the claim store nothing");
+            let message = {
+                let (world, a) = (world.clone(), a.clone());
+                core(&tasks, move || world.engine().message(&a, "go on"))
+            };
+            let answer = tokio::time::timeout(WITHIN, message).await;
+            let answer = answer
+                .expect("the message waits for the claim store")
+                .expect("a core");
+            assert!(answer.refusal().is_none(), "{answer:?}");
+            let settle = {
+                let (world, b) = (world.clone(), b.clone());
+                core(&tasks, move || {
+                    world.commit("beta/b", &["b.rs"]);
+                    world.settle(&b);
+                })
+            };
+            let settled = tokio::time::timeout(WITHIN, settle).await;
+            let settled = settled.expect("B's settle waits for the claim store");
+            settled.expect("a core");
+            assert_ne!(
+                world.stage_state(&b, "one"),
+                Some(StageState::Begun),
+                "B moved on"
+            );
+            assert!(!settling.is_finished(), "A's settle is held");
+            gate.0.open();
+            let settled = settling.await.expect("A's settle ends");
+            settled.expect("a core");
+            let owing = world.owing();
+            let stands = owing.in_order().filter(|of| of.message.ends_with("go on"));
+            assert_eq!(stands.count(), 1, "the message stands once");
+        });
+    }
+
+    /// hibernation's "A message while the claim store stays silent": the
+    /// message to a talk that hibernates is taken at once, the talk's resume
+    /// waits for the claim store beside every other start, and its one prompt
+    /// carries the words once.
+    #[test]
+    fn a_silent_claim_store_holds_no_message_to_a_talk_and_no_other_start() {
+        use flume_conformance::engine::proposing_stages::{conclude_of, talking_in};
+        use flume_conformance::engine::world::{kind, launch, launched, stage, World};
+        use flume_seams::{Binding, Deliverable, Identity, Launch, StageState};
+        const OTHER: &str = "/other";
+        const WORDS: &str = "go on with the second one";
+        let world = Arc::new(World::new());
+        let talk = talking_in(&world, true, None).expect("the talk");
+        world.host.advance(60);
+        let asleep = world.engine().hibernate(&talk, false);
+        assert!(asleep.refusal().is_none(), "{asleep:?}");
+        assert!(at(&world, &talk, "conclude", StageState::Hibernating));
+        // The other repository binds no claim store.
+        world.git.init(OTHER, "main");
+        let stages = vec![stage("one", Some(Deliverable::Commits), "{{brief}}")];
+        let kinds = vec![kind("beta", false, stages)];
+        world.kinds.set_kinds(OTHER, kinds);
+        let bound = world.held(&talk).expect("the talk").place.binding;
+        let none = Binding {
+            claims: None,
+            ..bound
+        };
+        world.kinds.set_binding(OTHER, none);
+        world.keep_watch();
+        let gate = Opens(world.claim_store.hold_asks());
+        on_host(|tasks| async move {
+            let message = {
+                let (world, talk) = (world.clone(), talk.clone());
+                core(&tasks, move || world.engine().message(&talk, WORDS))
+            };
+            let answer = tokio::time::timeout(WITHIN, message).await;
+            let answer = answer
+                .expect("the message waits for the claim store")
+                .expect("a core");
+            assert!(answer.refusal().is_none(), "{answer:?}");
+
+            // The queue of the seats starts the resume, which waits.
+            let starting = {
+                let (world, tasks) = (world.clone(), tasks.clone());
+                tokio::spawn(
+                    async move { core(&tasks, move || world.engine().start_waiting()).await },
+                )
+            };
+            let waits = until(|| gate.0.waiting() == 1).await;
+            assert!(waits, "the resume asks the claim store nothing");
+            // Status says what the resume waits on.
+            let status = {
+                let (world, talk) = (world.clone(), talk.clone());
+                core(&tasks, move || match world.engine().status(None) {
+                    flume_core::Answer::Status { host, .. } => {
+                        let mut queue = host.queue.into_iter();
+                        queue.find(|queued| queued.place == talk)
+                    }
+                    _ => None,
+                })
+            };
+            let status = tokio::time::timeout(WITHIN, status).await;
+            let words = status.expect("the status waits for the claim store");
+            let queued = words.expect("a core").expect("the talk waits");
+            let words = queued.wants.words();
+            assert!(words.contains("has not answered yet"), "{words}");
+            let other = {
+                let world = world.clone();
+                core(&tasks, move || {
+                    let given = Launch {
+                        repository: OTHER.into(),
+                        ..launch("beta", "b", Some("do it"))
+                    };
+                    launched(&world.engine().launch(&given))
+                })
+            };
+            let other = tokio::time::timeout(WITHIN, other).await;
+            let other = other.expect("the launch waits for the claim store");
+            let b = other.expect("a core").expect("the launch").place;
+            assert!(until(|| at(&world, &b, "one", StageState::Begun)).await);
+            assert!(!starting.is_finished(), "the resume is held");
+
+            gate.0.open();
+            let started = starting.await.expect("the starts end");
+            started.expect("a core");
+            let resumed = Identity {
+                resume: 1,
+                ..conclude_of(1)
+            };
+            let prompt = world.prompt(&talk, &resumed).expect("the talk resumed");
+            assert_eq!(prompt.matches(WORDS).count(), 1, "{prompt}");
         });
     }
 

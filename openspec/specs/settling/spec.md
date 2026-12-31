@@ -1887,6 +1887,38 @@ Each answer SHALL hold every change that `flume host` made or was told of before
 - **WHEN** the unit test `asks_at_once_share_one_read_and_a_change_reads_it_again` makes three asks at once after changes of two places, and a fourth after no change
 - **THEN** the two places are read once each for the three asks, and nothing is read for the fourth
 
+### Requirement: No read of the status stands on one place
+
+A read of the status that waits for another tool about one place for 5 seconds SHALL be given up and made again without that place, and without each other whose claims it would ask for. Such a place SHALL be given as read last until the read given up ends. What that read gave SHALL then be taken where no change named the place since, and the place read again otherwise (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: Ten statuses over a silent claim store
+
+- **WHEN** the unit test `a_status_answers_while_the_claim_store_stays_silent` has the fake claim store hold every ask, changes the priority of a place that delivers claims and of a fix, and asks status ten times, with the keeper's bounds a fraction of a second
+- **THEN** each answer comes in time with both priorities, the place that delivers claims says that a tool has not answered and the fix does not, one read alone waits for the store, a later change of the fix shows, and once the store answers the first place is given as read anew
+
+### Requirement: An ask's read of the status ends within 20 seconds
+
+An ask SHALL wait for one read of the status 20 seconds at most, whatever holds it. It SHALL then be answered from the parts as they stand, each place saying since when, or be refused where none was read yet. While that read runs on, no ask SHALL begin another (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: A silent merge queue holds the whole read
+
+- **WHEN** the unit test `a_status_answers_while_the_merge_queue_stays_silent` has the fake merge queue hold each read of a repository before anything was read, asks status, lets it answer, holds it again, changes a place and asks ten times
+- **THEN** the first ask is refused in time, each of the ten gives the place as read last, one read alone waits, and once the merge queue answers the status holds the change
+
+### Requirement: No wait on another tool about one place holds another place
+
+`flume host` SHALL ask the claim store for what a start is given before it takes the lock of the host's room. A stage that waits for room SHALL keep its turn for 2 seconds of that ask, or of its context's, and the others SHALL start meanwhile where it takes longer. `flume host` SHALL ask the merge queue again for the worktrees that it refused beside its looks, one such run at a time (`a-call-that-can-wait-never-holds-a-queue`).
+
+#### Scenario: A silent claim store holds no other place
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_and_no_other_place` holds the settle of a place that delivers claims at the fake claim store, and settles another place whose stage delivered
+- **THEN** the other place moves on while the first settle is held
+
+#### Scenario: A silent claim store holds no other start
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_to_a_talk_and_no_other_start` holds the resume of a talk at the fake claim store, and launches a place of a repository that binds none
+- **THEN** that place's first stage begins while the resume is held
+
 ### Requirement: One settle of one place costs the same whatever other places there are
 
 One settle of one place SHALL read from flume's stores only the events that it did not read before. It SHALL ask the terminal once, about its own place's agent, and the merge queue for its records at most once, where nothing changed that it must act on. While its place's submission is open, it SHALL ask the inbox once, for that place alone. The count of other places SHALL change none of this (`a-settle-reads-only-the-places-where-something-is-pending`).

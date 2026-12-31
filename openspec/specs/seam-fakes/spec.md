@@ -665,6 +665,15 @@ The fake host SHALL give, where a test scripts a scope, the hold words `/host/bi
 - **WHEN** the unit test `the_fake_host_scripts_a_hold_and_its_end` asks the fake host for a hold of `s1`, scripts `no user manager` for why it makes no scope and asks for a hold of `s1` again, scripts a scope and asks for a hold of `s2`, scripts `41 sleep` and what runs during the next end, then ends the hold of `s2` twice
 - **THEN** the first hold has no words, no scope and no why, the second has none of the first two and `no user manager`, the third has `/host/bin/hold s2 --` and `hold-s2` and no why, the first end left `41 sleep` and ran what was given during it, the second answered ended and ran nothing, and the log holds the three holds and both ends in order
 
+### Requirement: The fake claim store holds its asks
+
+The fake claim store SHALL hold each ask at a gate from when a test says so until the test opens the gate or halts it, as a store whose host takes the connection and stays silent does. The gate SHALL give how many asks wait at it.
+
+#### Scenario: An ask held
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_and_no_other_place` has the fake claim store hold its asks, settles a place that delivers claims, and opens the gate
+- **THEN** one ask waits at the gate and the settle with it, and the settle ends once the gate is open
+
 ### Requirement: The fake claim store scripts a person's notes
 
 The fake claim store SHALL hold a note on a version where a test gives it one that was not sent, or a send that notes the version. It SHALL give words while told that it cannot read, and SHALL record each read with its version and drive.

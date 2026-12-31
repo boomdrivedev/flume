@@ -93,8 +93,9 @@
 //!
 //! It starts its process as every profile of flume's does today, outside
 //! weir-resident's child call, and the process ends before the call
-//! returns (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+//! returns, within 30 seconds (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
+use crate::host::process::{run_bounded_read, Bounded};
 use crate::version::Version;
 use flume_seams::doors;
 use flume_seams::{
@@ -104,8 +105,9 @@ use flume_seams::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 /// Whether each build of boom that this process asked takes a correlation
 /// id, by [`BoomRuns::build`]. A profile is made for each use of it, so the
@@ -209,13 +211,28 @@ fn program_of(call: &BoomCall<'_>) -> Option<PathBuf> {
 /// boom run as a process of its program, its standard input closed, with
 /// the call's variables over the command's own environment, and neither a
 /// terminal session's variables nor a launcher's.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Process;
+///
+/// boom asks its host, which can take the connection and stay silent. So each
+/// run ends within `bound`, with its process group
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+#[derive(Clone, Copy, Debug)]
+pub struct Process {
+    pub bound: Duration,
+}
+
+impl Default for Process {
+    fn default() -> Process {
+        Process { bound: RUN_BOUND }
+    }
+}
+
+/// How long one run of boom has, as a command of a stage's context has.
+const RUN_BOUND: Duration = Duration::from_secs(30);
 
 impl BoomRuns for Process {
     fn run(&self, call: &BoomCall<'_>) -> Result<(Option<i32>, String, String), String> {
         let mut command = Command::new(call.program);
-        command.args(call.args).stdin(Stdio::null());
+        command.args(call.args);
         if let Some(dir) = call.dir {
             command.current_dir(dir);
         }
@@ -234,14 +251,17 @@ impl BoomRuns for Process {
                 command.env_remove(&name);
             }
         }
-        let output = command
-            .output()
+        let ran = run_bounded_read(command, self.bound)
             .map_err(|error| format!("boom could not be run: {error}"))?;
-        Ok((
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        ))
+        match ran {
+            (Bounded::Exited { code, errors, .. }, output) => {
+                Ok((code, output.unwrap_or_default(), errors))
+            }
+            (Bounded::Unanswered, _) => Err(format!(
+                "boom did not answer within {} s, and flume ended it",
+                self.bound.as_secs()
+            )),
+        }
     }
 
     /// The `boom.version` beside the program the call runs, resolved through
@@ -280,7 +300,7 @@ impl Boom {
         Boom {
             program: "boom".into(),
             env: vec![],
-            runs: Arc::new(Process),
+            runs: Arc::new(Process::default()),
         }
     }
 

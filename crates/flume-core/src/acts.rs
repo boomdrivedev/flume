@@ -203,6 +203,8 @@ impl Engine {
         let group = self.group_at(&held, index, &head);
         let listed = self.may_name(&held);
         let kinds = self.kinds_named(&held);
+        let tells = declared.proposes() || declared.talk();
+        let by = tells.then(|| self.proposed_by(&held).ok()).flatten();
         match self.fill(
             &held,
             index,
@@ -217,6 +219,7 @@ impl Engine {
             &listed,
             &kinds,
             None,
+            by.as_ref(),
         ) {
             Ok(text) => {
                 let takes =
@@ -2061,8 +2064,12 @@ impl Engine {
     /// hibernated, the answer resumes its session; and once the agent is
     /// let go it waits as any other, the retry that answers the stage named
     /// by the status answered. A message to a place whose stage hibernates
-    /// resumes it. It names no key and no one who gives it:
-    /// [`Engine::message_answering`] with neither.
+    /// resumes it. While flume host keeps watch, the message waits for no
+    /// settle of the place and for no store of claims: what is recorded is
+    /// answered, and a settle of the place, or the start of its resume, goes on
+    /// behind it
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). It names no
+    /// key and no one who gives it: [`Engine::message_answering`] with neither.
     pub fn message(&self, place: &PlaceId, words: &str) -> Answer {
         self.message_answering(place, words, &Answering::default())
     }
@@ -2082,7 +2089,11 @@ impl Engine {
         let over = |place: &PlaceId| {
             format!("the work of the place {place} is over; nothing was recorded")
         };
-        self.settle_acting(place);
+        match self.attended() {
+            true => drop(self.settle_acting(place)),
+            // A settle can stand on a tool that does not answer.
+            false => self.word_taken(place),
+        }
         let Some(read) = self.store.read(place) else {
             return Answer::refused(match tidied_in(&self.every_held(), place).next() {
                 Some(_) => over(place),
@@ -2141,7 +2152,7 @@ impl Engine {
     pub(crate) fn message_told(&self, held: &HeldState, key: &str) {
         let place = &held.place.id;
         if let Some(index) = hibernating(held) {
-            let resumed = self.resume_stage(place, index, ResumedBy::Message, None, Resuming::Any);
+            let resumed = self.resume_told(place, index, ResumedBy::Message, None, Resuming::Any);
             if let Err(why) = resumed {
                 self.log(&format!(
                     "the place {place} was not resumed by the message {key}: {why}"
@@ -2168,10 +2179,30 @@ impl Engine {
         }
     }
 
+    /// The answer to a message taken, whose status asks no store of claims
+    /// while flume host keeps watch.
+    pub(crate) fn message_status(&self, place: &PlaceId) -> Answer {
+        if self.attended() {
+            return self.acted(Act::Message, place);
+        }
+        let status = |held: &HeldState| {
+            let from = crate::under_way::FactsFrom::NoClaims;
+            self.place_status_from(held, merge_queue_by(), from)
+        };
+        Answer::Acted {
+            act: Act::Message,
+            place: place.clone(),
+            status: self.store.read(place).map(|read| status(&read.state)),
+            tidy: None,
+            key: None,
+            left: None,
+        }
+    }
+
     /// The answer to a message recorded under `key` for the agent of
     /// `place`: the place's status as it then stands, with the key.
     fn messaged(&self, place: &PlaceId, key: String) -> Answer {
-        match self.acted(Act::Message, place) {
+        match self.message_status(place) {
             Answer::Acted {
                 act,
                 place,

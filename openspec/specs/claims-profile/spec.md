@@ -142,6 +142,15 @@ The boom profile SHALL need boom 0.38.0 or later by SemVer precedence, the first
 - **WHEN** the stand-in boom answers `boom --version` with a line that names its revision, and no `boom.version` is beside it
 - **THEN** the profile refuses the place's origin, saying boom names no version and naming 0.38.0
 
+### Requirement: A run of boom ends within 30 seconds
+
+The boom profile SHALL give each run of boom 30 seconds, after which it ends the run with its process group. The read or the act that asked SHALL then be one that could not run, with words that say boom did not answer in that time (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: A boom that stays silent
+
+- **WHEN** the test `the_boom_profile_ends_a_boom_that_stays_silent` has the stand-in boom sleep, gives a run 1 second and reads the sends of a drive
+- **THEN** the read could not run, saying that boom did not answer within 1 s and that flume ended it
+
 ### Requirement: The kinds of claims Boom keeps
 
 The boom profile SHALL give the kinds of claims Boom keeps: invariant, decision, assumption, term, context, narrative and outline.
