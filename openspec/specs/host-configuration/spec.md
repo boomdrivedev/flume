@@ -397,6 +397,34 @@ The host's configuration SHALL read `[host] main_checkouts`, the folder that hol
 - **WHEN** the same test reads a local layer that gives `[host] main_checkouts = "/elsewhere"` over a managed layer that gives none
 - **THEN** the local layer is not taken, status naming the key, and the host names no root (C.7)
 
+### Requirement: The managed layer says which kinds the host takes
+
+The host's configuration SHALL read `[host] kinds` from the managed layer alone: a table of one list, `only` or `except`, of one kind at least, each a source and a name, `flume/fix`. Under `only` the host takes no kind that is not named, under `except` each one, and with no key every kind. Any other form SHALL be refused naming `host.kinds` (C.7; `a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: Each of the two forms
+
+- **WHEN** the unit test `the_kinds_the_host_takes_are_the_managed_layers` reads `kinds = { only = ["timber/apply"] }`, then `except` naming it and `flume/fix`, then no `kinds`
+- **THEN** a kind that no list names is refused under the first and taken under the second, the kinds named the other way about, the third takes every kind, and status gives `host.kinds.only` from the managed layer
+
+#### Scenario: Any other form
+
+- **WHEN** the unit test `kinds_taken_in_any_other_form_are_refused` reads both lists, neither, an empty one, another key, a value that is no list, a bare name, a version or a star
+- **THEN** the configuration is refused naming `host.kinds`
+
+#### Scenario: Kinds in the local layer
+
+- **WHEN** the unit test `kinds_taken_in_the_local_layer_are_not_taken` reads a local layer that gives `[host] kinds`, over a managed layer that gives them and over one that gives none
+- **THEN** the local layer is not taken, status naming the key, and the host takes what the managed layer says (C.7)
+
+### Requirement: A key of the host's table that flume does not know is refused
+
+A key of `[host]` that flume does not read SHALL refuse the configuration, naming the file, `[host]` and the key, and the closest key that flume reads there, where one is close (`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`).
+
+#### Scenario: A misspelled key
+
+- **WHEN** the unit test `a_key_of_the_hosts_table_that_flume_does_not_know_is_refused` reads a `[host]` that gives `kind`, one that gives `quarterdeck`, and one that gives every key that flume reads
+- **THEN** the first is refused naming `kind` and `kinds`, the second naming no other key, and the third is read
+
 ### Requirement: The managed layer's set table
 
 The managed layer MAY give `[set]`, the set of tools that the host runs together with flume, as the configurer that installed them names it: `version`, the set's version, and `[set.tools]`, each tool of the set by its name, with its version. A configuration that gives no `[set]` SHALL read no set. Status SHALL give each value with its layer (C.7; `flume-reads-the-sets-versions-from-its-managed-layers-set-table`).

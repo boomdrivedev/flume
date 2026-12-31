@@ -1834,6 +1834,7 @@ impl Engine {
             bases: terminals.bases,
             terminal_setup: self.terminal.setup(),
             configuration,
+            kinds_taken: self.host.kinds_taken().words(),
             sources: self.host_sources(&roles),
             expired: expired(&every.held, owing),
             undelivered: Self::undelivered(&every.held, owing),

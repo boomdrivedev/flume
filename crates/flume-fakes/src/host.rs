@@ -1,11 +1,11 @@
 use crate::{lock, Log};
 use flume_seams::{
     AttachedDrive, ConfigLayer, ConfigValue, ContextSource, HoldEnded, Host, HostConfiguration,
-    HostSettings, HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom,
-    LabelHeld, NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
-    RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, SetVersions,
-    Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld,
-    TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
+    HostSettings, HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, KindsTaken,
+    LabelFrom, LabelHeld, NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName,
+    RoleEntry, RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch,
+    SetVersions, Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom,
+    StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
 };
 use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
@@ -217,6 +217,8 @@ struct HostState {
     configuration: HostConfiguration,
     /// The sources the configuration declares, by name.
     sources: BTreeMap<String, HostSource>,
+    /// The kinds the configuration has the host take.
+    kinds_taken: KindsTaken,
     /// Whether a start's hold makes a scope, false until set.
     scope: bool,
     /// Why a start's hold makes no scope, in the host's words, none until
@@ -363,6 +365,7 @@ impl Default for FakeHost {
                 pools: BTreeMap::new(),
                 usage: BTreeMap::new(),
                 sources: BTreeMap::new(),
+                kinds_taken: KindsTaken::Every,
                 configuration: HostConfiguration::default(),
                 scope: false,
                 unscoped: None,
@@ -914,6 +917,11 @@ impl FakeHost {
         );
     }
 
+    /// The configuration has the host take the kinds `taken` alone.
+    pub fn set_kinds_taken(&self, taken: KindsTaken) {
+        lock(&self.state).kinds_taken = taken;
+    }
+
     /// The configuration declares no source `name`: its file is gone.
     pub fn remove_source(&self, name: &str) {
         lock(&self.state).sources.remove(name);
@@ -1234,6 +1242,10 @@ impl Host for FakeHost {
             unsaid(line.to_string());
         }
         self.logged.push(line);
+    }
+
+    fn kinds_taken(&self) -> KindsTaken {
+        lock(&self.state).kinds_taken.clone()
     }
 
     fn sources(&self) -> BTreeMap<String, HostSource> {

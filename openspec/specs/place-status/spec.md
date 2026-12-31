@@ -302,6 +302,15 @@ cannot, each read when asked (56, 159, 191; core.15).
 - **WHEN** the host's sources directory holds `acme.toml`, whose `kinds_dir` holds `review@1/` and `review@2/`, and `bad.toml` with no `kinds_dir`
 - **THEN** status's host part gives `acme` with its file, its `kinds_dir`, acme/review@1 and acme/review@2, and `bad` with the fault naming `kinds_dir` (S96, 56, 159, 191)
 
+### Requirement: Status says which kinds the host takes
+
+Status's host part SHALL say once which kinds the host's settings take, in the words that a refusal gives, and nothing where they take every kind. A repository's part SHALL give each kind that the settings do not take as refused, with those words (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: The kinds in status
+
+- **WHEN** the engine scenario `status_says_once_which_kinds_the_host_takes` and the unit test `the_kinds_the_host_takes_are_said_once` read status with no `[host] kinds`, with `only` and with `except`
+- **THEN** the first says nothing of it, the others say it once, and a repository's kind that is not taken is refused with the same words
+
 ### Requirement: Status gives an agent's own settings
 
 Status SHALL give the current agent's own settings, its program's entry

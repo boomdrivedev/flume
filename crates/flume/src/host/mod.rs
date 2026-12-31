@@ -55,8 +55,8 @@ use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
     ContextSource, HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource,
-    HostUsage, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret,
-    SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
+    HostUsage, KindsTaken, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds,
+    Secret, SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -499,6 +499,10 @@ impl Host for RealHost {
     /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     fn usage(&self, path: &str) -> Result<HostUsage, String> {
         usage::read(Path::new(path))
+    }
+
+    fn kinds_taken(&self) -> KindsTaken {
+        self.config.kinds_taken.clone()
     }
 
     /// The sources as this command read the configuration: each command

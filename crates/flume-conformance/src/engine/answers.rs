@@ -992,6 +992,7 @@ fn holding_start() -> HoldingStart {
 
 fn host_status() -> HostStatus {
     HostStatus {
+        kinds_taken: Some("this computer's settings take only timber/apply".into()),
         undelivered: vec![UndeliveredMessage {
             address: "place/fix--two/0a1b2c3d".into(),
             key: "message/place/fix--two/0a1b2c3d/2222bbbb".into(),

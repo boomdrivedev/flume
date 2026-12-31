@@ -830,8 +830,12 @@ impl Engine {
         let pool_room = queue
             .stream_pool(&place.stream.name)
             .and_then(|(_, room)| room);
+        // The host's settings may take the place's kind no more since its
+        // launch, or since its agent hibernated: its words refuse the start
+        // ahead of every other setting.
         let reading = match (
-            queue.stream(&place.stream.name).fault,
+            self.untaken_here(place)
+                .or(queue.stream(&place.stream.name).fault),
             self.stream_terminal(&place.stream.name),
         ) {
             (Some(fault), _) | (None, Err(fault)) => Err(fault),
@@ -1573,7 +1577,8 @@ impl Engine {
     /// It commits its `StageStarted` before the start is written, and marks
     /// the start a command's. A stream whose multiplexer names a terminal
     /// profile the resolver does not carry refuses it, as it refuses an
-    /// agent's start.
+    /// agent's start, and so do a host's settings that do not take the
+    /// place's kind.
     fn claim_run(
         &self,
         id: &PlaceId,
@@ -1586,7 +1591,8 @@ impl Engine {
         let place = &read.state.place;
         let stage_name = read.state.declared(index).name.clone();
         let terminal = self
-            .stream_terminal(&place.stream.name)
+            .untaken_here(place)
+            .map_or_else(|| self.stream_terminal(&place.stream.name), Err)
             .and_then(|terminal| {
                 let opens_in = queue.session_of(
                     &place.stream.name,

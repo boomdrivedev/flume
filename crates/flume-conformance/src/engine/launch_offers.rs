@@ -625,7 +625,7 @@ type Declined = (
 
 /// launch-offers' "Each cause of a decline".
 fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
-    let causes: [Declined; 13] = [
+    let causes: [Declined; 14] = [
         (
             "no clone",
             |_| Ok(()),
@@ -696,6 +696,23 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
             "kind",
             "",
             "acme/review@1",
+        ),
+        (
+            "a kind the settings do not take",
+            |world| {
+                let fix = KindNamed {
+                    source: Some("flume".into()),
+                    name: "fix".into(),
+                    version: None,
+                    spelled: "flume/fix".into(),
+                };
+                world.host.set_kinds_taken(KindsTaken::Except(vec![fix]));
+                Ok(())
+            },
+            |_| {},
+            "kind",
+            "this computer's settings take",
+            "no flume/fix",
         ),
         (
             "a change of the name on the base",

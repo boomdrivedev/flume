@@ -1149,6 +1149,8 @@ impl Engine {
     /// on unread, and no recipient
     /// (a-launch-carries-parameters-that-flume-never-reads,
     /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+    /// A kind named with its source that the host's settings do not take is
+    /// refused before the clone is looked for.
     /// No clone there is the lack `repository`. No base that the clone gives
     /// is `blocked`, and so is a saved commit that the offer names, since
     /// flume fetches none yet: the launch goes on from it on another host, and is
@@ -1164,6 +1166,7 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Launch, Lacking> {
         let offered = &offer.offer;
+        self.takes_named(&offered.kind)?;
         let folder = self.host.clone_of(&offered.repository).ok_or_else(|| {
             Lack::Repository.of(format!(
                 "this host keeps no clone of {} under the root of its clones",

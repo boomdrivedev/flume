@@ -8,9 +8,62 @@
 //! over the room, and a lock over each place's settle. The host is not one
 //! of the seams a repository or a stream binds to a profile.
 
-use crate::{KindSettings, PlaceId, Seconds, Secret, Settings};
+use crate::{KindNamed, KindSettings, PlaceId, Seconds, Secret, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// Which kinds the host's configuration has it take, `[host] kinds`, the
+/// managed layer's alone
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+/// Each is a source and a name, at any version, matched on the identity
+/// that a kind's name resolved to. A kind that no list names is refused
+/// under `Only` and taken under `Except`, and the default takes each.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum KindsTaken {
+    #[default]
+    Every,
+    Only(Vec<KindNamed>),
+    Except(Vec<KindNamed>),
+}
+
+/// How each text of [`KindsTaken`] opens.
+pub const KINDS_TAKEN: &str = "this computer's settings take";
+
+impl KindsTaken {
+    /// What the settings take, as status and each refusal say it; none
+    /// where they take every kind.
+    pub fn words(&self) -> Option<String> {
+        let listed = |kinds: &[KindNamed], last: &str| {
+            let kinds: Vec<&str> = kinds.iter().map(|kind| kind.spelled.as_str()).collect();
+            match kinds.as_slice() {
+                [rest @ .., end] if !rest.is_empty() => {
+                    format!("{} {last} {end}", rest.join(", "))
+                }
+                _ => kinds.concat(),
+            }
+        };
+        match self {
+            KindsTaken::Every => None,
+            KindsTaken::Only(kinds) => Some(format!("{KINDS_TAKEN} only {}", listed(kinds, "and"))),
+            KindsTaken::Except(kinds) => Some(format!("{KINDS_TAKEN} no {}", listed(kinds, "or"))),
+        }
+    }
+
+    /// Why the kind `name` of `source` is not taken, none where it is.
+    pub fn refuses(&self, source: &str, name: &str) -> Option<String> {
+        let names = |kinds: &[KindNamed]| {
+            kinds
+                .iter()
+                .any(|kind| kind.source.as_deref() == Some(source) && kind.name == name)
+        };
+        let taken = match self {
+            KindsTaken::Every => true,
+            KindsTaken::Only(kinds) => names(kinds),
+            KindsTaken::Except(kinds) => !names(kinds),
+        };
+        self.words().filter(|_| !taken)
+    }
+}
 
 /// The stream every place runs in that nothing names a stream for, which
 /// the host always declares (each-place-runs-in-one-stream-that-the-host-declares).
@@ -1330,6 +1383,12 @@ pub trait Host: Send + Sync {
     /// (workers-within-their-tools-limit). `MAX_SETTLES` by default.
     fn max_settles(&self) -> usize {
         MAX_SETTLES
+    }
+
+    /// The kinds that the host takes, `[host] kinds` as the host's
+    /// configuration stands now; every kind by default.
+    fn kinds_taken(&self) -> KindsTaken {
+        KindsTaken::Every
     }
 
     /// The sources the host's configuration declares, by name, as they
