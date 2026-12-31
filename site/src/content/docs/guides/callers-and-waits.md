@@ -942,7 +942,8 @@ that ended, and each start that its terminal failed, in the last 90
 seconds before flume host itself stopped. Where the system recorded a
 shutdown or your sign-out at that time, and nothing else explains the end,
 the same question now says what cut the agent off. An agent that you
-stopped, or that asked you something, keeps its own words.
+stopped, or that asked you something, keeps its own words, and one whose
+program exited with a code of its own ended by itself.
 
 Once flume host is asked to end, it starts no stage. A stage that is due
 then starts by itself when flume host runs again, and a retry is refused

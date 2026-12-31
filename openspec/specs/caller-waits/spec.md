@@ -98,6 +98,15 @@ flume host SHALL judge its last run's last moments only where the system recorde
 - **WHEN** the engine scenario `cut off: an agent that ended just before somebody ended flume host by hand was not cut off by the stop that came hours later, nor by one that the system recorded none of, and one is that ended as the computer stopped for a quarter of an hour` ends code's agent 30 seconds before flume host, and starts flume host after each
 - **THEN** only the last question says "The computer restarted while the agent was at work."
 
+### Requirement: A stop explains only an exit that it can have made
+
+A stop ends a program by a signal. Of the exits that its last run recorded with a code, flume host SHALL judge only those of SIGHUP, SIGKILL and SIGTERM, 129, 137 and 143. A program that exited with any other code ended by itself. An exit whose code nothing gives SHALL be judged as one that a stop can have made.
+
+#### Scenario: Codes just before a stop
+
+- **WHEN** the engine scenario `cut off: an agent whose program exited by itself just before the computer's stop, with 0 or a code of its own, was not cut off by it, and one that a stop's signal ended, or whose code nothing gives, was` ends code's agent with each code 30 seconds before flume host
+- **THEN** 0, 1, 130 and 139 leave the question "lost", and 129, 137, 143 and an exit with no code have it say the restart
+
 ### Requirement: A stop explains a terminal that fails a start
 
 A stop ends the terminals too. A start that never began in the last run's last moments SHALL be judged once more where its terminal refused the open or the prompt, gave no answer, or never brought the agent up, and the stop's words SHALL take the place of the terminal's in its question. One that flume failed itself, its files not written, SHALL stay as it is.

@@ -624,21 +624,31 @@ impl CutOffFound {
         let by_itself =
             end.words.is_none() && start.ended_quiet_at.is_none() && start.outlives_since.is_none();
         by_itself
-            && start.observed.as_ref().is_some_and(|of| {
-                let unexplained = matches!(
-                    of.observation,
-                    Observation::Exited {
-                        exit: Exit::Code { .. } | Exit::Ended | Exit::Gone
-                    }
-                );
-                unexplained && self.in_the_last_moments(of.at)
-            })
+            && start
+                .observed
+                .as_ref()
+                .is_some_and(|of| stop_can_end(&of.observation) && self.in_the_last_moments(of.at))
     }
 
     /// Whether `at` is at most [`STOP_TAKES`] before that run ended, and
     /// before the next one could begin.
     fn in_the_last_moments(&self, at: Seconds) -> bool {
         at.saturating_add(STOP_TAKES) >= self.ended && at < self.until
+    }
+}
+
+/// Whether a stop can have made the exit `of`: its program was ended by a
+/// signal that a stop sends, SIGHUP, SIGKILL or SIGTERM, whose code is 128 and
+/// the signal's number, or nothing gives its code. A program that exits with
+/// any other code ended by itself.
+fn stop_can_end(of: &Observation) -> bool {
+    match of {
+        Observation::Exited { exit } => match exit {
+            Exit::Code { code } => matches!(code, 129 | 137 | 143),
+            Exit::Ended | Exit::Gone => true,
+            _ => false,
+        },
+        _ => false,
     }
 }
 

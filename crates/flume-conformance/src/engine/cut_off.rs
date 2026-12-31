@@ -100,6 +100,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_that_the_system_recorded,
         },
         Scenario {
+            name: "cut off: an agent whose program exited by itself just before the computer's stop, with 0 or a code of its own, was not cut off by it, and one that a stop's signal ended, or whose code nothing gives, was",
+            cites: &["45", "77", "130"],
+            run: a_code_that_no_stop_gives,
+        },
+        Scenario {
             name: "cut off: a start that the ending terminal refused, did not answer, never brought up or gave no prompt in the last moments is said to be cut off by the stop, and one whose files were not written, or an hour before, is not",
             cites: &["45", "77", "130"],
             run: a_start_that_the_terminal_failed,
@@ -158,10 +163,19 @@ fn host_looks(world: &World) -> Outcome {
 /// Code's agent ends, `before` seconds before flume host, which hears it,
 /// closes its stage and stops.
 fn ends_before_the_host(world: &World, id: &PlaceId, before: Seconds) -> Outcome {
+    let code = World::identity("fix", "one", "code", 1);
+    ended_before_the_host(world, id, before, || world.terminal.kill(&code))
+}
+
+/// As [`ends_before_the_host`], code's agent ended as `ends` has it.
+fn ended_before_the_host(
+    world: &World,
+    id: &PlaceId,
+    before: Seconds,
+    ends: impl FnOnce(),
+) -> Outcome {
     host_looks(world)?;
-    world
-        .terminal
-        .kill(&World::identity("fix", "one", "code", 1));
+    ends();
     world.settle(id);
     // From when flume recorded the exit, whatever the settle took after it.
     let held = world.held(id).ok_or("no held state")?;
@@ -611,6 +625,32 @@ fn a_stop_that_the_system_recorded(_: &()) -> Outcome {
         host_starts(&world);
         waits_on(&world, &id, Waits::Lost, by, words).map_err(|why| format!("{named}: {why}"))?;
         ensure_eq!(opened(&world), 1, format!("the opens, {named}"));
+    }
+    Ok(())
+}
+
+fn a_code_that_no_stop_gives(_: &()) -> Outcome {
+    let by = Some(CutOff::ComputerStopped);
+    let coded = |code| Exit::Code { code };
+    for (exit, by, words) in [
+        (coded(0), None, "lost"),
+        (coded(1), None, "lost"),
+        (coded(130), None, "lost"),
+        (coded(139), None, "lost"),
+        (coded(129), by, RESTARTED),
+        (coded(137), by, RESTARTED),
+        (coded(143), by, RESTARTED),
+        (Exit::Ended, by, RESTARTED),
+        (Exit::Gone, by, RESTARTED),
+    ] {
+        let world = World::new();
+        let id = fix_begun(&world, "one")?;
+        let code = World::identity("fix", "one", "code", 1);
+        ended_before_the_host(&world, &id, 30, || {
+            world.terminal.send_exit(&code, exit.clone());
+        })?;
+        computer_restarts(&world);
+        waits_on(&world, &id, Waits::Lost, by, words).map_err(|why| format!("{exit:?}: {why}"))?;
     }
     Ok(())
 }
