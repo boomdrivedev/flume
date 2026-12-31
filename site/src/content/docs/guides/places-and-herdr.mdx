@@ -193,8 +193,11 @@ stream's agents in its own session ([seeing a stream's agents](#seeing-a-streams
 session=<name>` opens its place's agents in that session whatever their
 stream ([a stream's sessions](/guides/agent-settings/#a-streams-sessions)).
 flume starts a session's server, headless, the first time an agent
-opens in it. Where herdr does not take a session's name, the start is
-refused in herdr's words. In each session:
+opens in it. herdr takes ASCII letters, numbers, `.`, `_` and `-` in a
+session's name. For a stream of any other name, as a drive named
+`Test bakery`, flume gives herdr a name made from it,
+`Test-bakery-` and 12 more letters and numbers, and `flume status` says
+which. In each session:
 
 - **A workspace per repository and base**, labelled
   `<repository> <base>` from the repository's directory name, such as
@@ -644,6 +647,11 @@ Under herdr, flume names the herdr it runs by its full path, so the
 window runs the same release whatever its own `PATH`. A session not yet
 running is started headless first, before any of its places has an
 agent, and stays running as every session's server does.
+
+`flume open "Test bakery"` takes a drive's name as you know it, whatever
+herdr calls the session. When the drive gets another name, its running
+places stay in the session of the old one, and you open it by the old
+name until they are over.
 
 A name no stream's word gives is refused before the multiplexer or a
 window is asked anything, naming each stream's sessions, so a mistyped
