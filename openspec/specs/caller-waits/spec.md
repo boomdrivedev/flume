@@ -9,7 +9,7 @@ stalled place said once to each recipient (8, 47, 56, 130; record 0008; core.24)
 
 ### Requirement: A waiting place says which move and since when
 
-For a place whose next move is its caller's, a base place's submission, a stage that its kind has wait for its caller, a stage ended short needing an answer, a stage whose context could not be read, a stage lost, a prompt never begun, a readiness that failed, a non-landing kind's last stage delivered, a landing kind's manual last stage delivered, or a place past its kind's bound of goings-back, flume SHALL record the move and when it first read the place so, and status SHALL give both (38, 45, 56, 112, 130, 131).
+For a place whose next move is its caller's, a base place's submission, a stage that its kind has wait for its caller, a stage ended short needing an answer, a stage whose context could not be read, a stage lost, a prompt never begun, a readiness that failed, a non-landing kind's last stage delivered, or a place past its kind's bound of goings-back, flume SHALL record the move and when it first read the place so, and status SHALL give both (38, 45, 56, 112, 130, 131).
 
 #### Scenario: A lost stage waits on its caller
 
@@ -25,6 +25,10 @@ For a place whose next move is its caller's, a base place's submission, a stage 
 
 - **WHEN** the unit test `a_stage_that_its_kind_has_wait_is_a_question_to_the_caller` delivers the stage before one that its kind has wait
 - **THEN** the later stage starts nothing, status gives the place waiting on a retry of it for `kind_waits` since that delivery, the place stalls after five minutes, and the retry starts the stage
+
+### Requirement: A manual last stage of a kind that lands waits on a finish
+
+Where the manual last stage of a kind that lands delivered, flume SHALL record that the place waits on its caller's finish of that stage since that delivery, and status SHALL give it with the command (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 #### Scenario: A manual last stage of a kind that lands
 

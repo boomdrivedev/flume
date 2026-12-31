@@ -105,9 +105,18 @@ A place's line SHALL say `submitted` only while its submit is unanswered, or whi
 - **WHEN** the unit test `a_line_says_submitted_only_while_the_merge_queue_has_it` reads the line of a place being submitted, of one with an open entry, of one with an open request, of one with a verdict and of one the merge queue holds nothing of
 - **THEN** the first three say `submitted` and neither of the others does
 
+### Requirement: The line says that a place waits on a finish
+
+Where a place waits on its caller's finish of its manual last stage, its line's state SHALL be `waiting on finish`, in the order's place of `waiting on done` (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A manual last stage of a kind that lands
+
+- **WHEN** the manual last stage of a kind that lands delivers
+- **THEN** its line's state is `waiting on finish`, and no longer so after the finish
+
 ### Requirement: The line gives a place's state in one word
 
-The state SHALL be the first of: being made; landed, dropped, failed or done; stalled; hibernating; cut off; waiting for a retry; waiting on an answer; asking; lost; never begun; not ready; refused; stopped; past its bound; submission refused; landing refused; waiting on done; waiting on finish; waiting for room; starting; asking, as its profile reads; stuck; in conversation; agent unread; working; submitted; else the stage's state (12, 27, 34, 38, 42, 45, 47, 48, 51, 63, 70, 90, 112, 114, 75, 118, 130, 212).
+The state SHALL be the first of: being made; landed, dropped, failed or done; stalled; hibernating; cut off; waiting for a retry; waiting on an answer; asking; lost; never begun; not ready; refused; stopped; past its bound; submission refused; landing refused; waiting on done; waiting for room; starting; asking, as its profile reads; stuck; in conversation; agent unread; working; submitted; else the stage's state (12, 27, 34, 38, 42, 45, 47, 48, 51, 63, 70, 90, 112, 114, 75, 118, 130, 212).
 
 #### Scenario: A run that failed at its kind's end
 
