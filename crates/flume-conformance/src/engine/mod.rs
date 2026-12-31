@@ -51,6 +51,7 @@ pub mod launching;
 pub mod list;
 pub mod live_controls;
 pub mod made_things;
+pub mod manual_ends;
 pub mod memories;
 pub mod merge_requests;
 pub mod message_delivery;
@@ -170,6 +171,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(command_stages::scenarios());
     every.extend(conflict_commands::scenarios());
     every.extend(lands_nothing::scenarios());
+    every.extend(manual_ends::scenarios());
     every.extend(nothing_left::exits_read());
     every.extend(nothing_left::not_submitted());
     every.extend(nothing_left::quick_versions());

@@ -3,7 +3,7 @@
 use crate::amendments::holds_the_end;
 use crate::atoms;
 use crate::chart::{commands_delivered, conflict_told, passed};
-use crate::machine::asks::runs::{at_its_end, end_run};
+use crate::machine::asks::runs::{at_its_end, end_run, manual_at_the_end};
 use crate::machine::decide::{family, Decides, Step};
 use crate::round::{goes_on_alone, waits_on_round};
 use flume_seams::*;
@@ -89,6 +89,7 @@ impl Decides for ChartTicked {
         // only until an agent is given them.
         let conflict = conflict_told(held);
         let delivered = commands_delivered(held);
+        let owes_word = manual_at_the_end(held);
         let Some(chart) = held.chart.as_mut() else {
             return Step::Keep(None);
         };
@@ -107,8 +108,10 @@ impl Decides for ChartTicked {
         chart.decisions.clone_from(&self.decisions);
         let turned = over && !chart.over;
         chart.over = over;
-        if turned && held.place.kind.lands {
-            // Submitted once no session of it is live.
+        if turned && held.place.kind.lands && !owes_word {
+            // Submitted once no session of it is live. Where its last stage
+            // is manual, its caller's finish has it submitted instead
+            // (a-stages-end-takes-the-policy-auto-or-manual).
             held.submission.due = true;
             held.submission.cut_off = false;
             held.submission.unanswered = None;

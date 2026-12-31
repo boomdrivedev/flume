@@ -25,7 +25,10 @@ use crate::machine::asks::requests::{
     HandingMarked, HibernatedStopped, MoveTaken, RetryTaken, SessionStopped, StageFinished,
     WordsSent,
 };
-use crate::machine::asks::runs::{owes_nothing_words, Resuming, StageEnded, StartEnds};
+use crate::machine::asks::runs::{
+    manual_at_the_end, owes_nothing_words, refuses_before_word, waits_for_finish, Resuming,
+    StageEnded, StartEnds, WordGiven,
+};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
 use crate::reading::{tree_at, Facts};
@@ -824,6 +827,9 @@ impl Engine {
         if index.is_none() && words.is_some() {
             return Answer::refused(no_reader(place));
         }
+        if let Some(why) = refuses_before_word(&held).filter(|_| index.is_none()) {
+            return Answer::refused(why);
+        }
         // Work with an amendment that no agent has is not submitted, asked
         // or not: the refusal names the retry that gives it to one.
         if index.is_none() && !crate::amendments::queued(&held) {
@@ -1611,7 +1617,8 @@ impl Engine {
     /// already is refused, naming its origin
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). A stage
     /// that stopped short on a question is finished too, as
-    /// [`Engine::finish_asking`] finishes it.
+    /// [`Engine::finish_asking`] finishes it, and a manual last stage that
+    /// delivered in a kind that lands, as [`Engine::finish_delivered`] does.
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
         self.finish_with(place, force, false)
     }
@@ -1643,6 +1650,9 @@ impl Engine {
                     || state == StageState::Hibernating)
         });
         let Some(index) = current else {
+            if let Some(index) = waits_for_finish(&held) {
+                return self.finish_delivered(place, &held.stages[index].name, force);
+            }
             return self.finish_asking(place, force, owes_nothing);
         };
         let Some(start) = held.stages[index].start.clone() else {
@@ -1736,6 +1746,30 @@ impl Engine {
         let what = format!("the conversation {}", held.stages[index].name);
         if let Some(why) = unrecorded(&what, ended.err(), closed, true) {
             return Answer::refused(why);
+        }
+        self.settle_place(place);
+        self.acted(Act::Finish, place)
+    }
+
+    /// Gives the word that the manual last stage `stage` of a kind that lands
+    /// waits for: its deliverable stands and its agent ended, so the place is
+    /// submitted, at the head that its branch has then
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    fn finish_delivered(&self, place: &PlaceId, stage: &str, force: bool) -> Answer {
+        let given = WordGiven {
+            stage: stage.to_string(),
+            by: self.giver(None),
+            forced: force,
+        };
+        match self.ask_or_why(place, given) {
+            Ok(Some(true)) => {}
+            Ok(Some(false)) => {
+                return Answer::refused(format!(
+                    "the stage {stage} of {place} waits for no finish any more"
+                ))
+            }
+            Ok(None) => return Answer::refused(self.no_place(place)),
+            Err(why) => return Answer::refused(why),
         }
         self.settle_place(place);
         self.acted(Act::Finish, place)
@@ -2709,12 +2743,15 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
     };
     held.current = Some(index);
     if chart {
+        // One whose last stage is manual is submitted on its caller's finish
+        // of that stage (a-stages-end-takes-the-policy-auto-or-manual).
+        let owes_word = manual_at_the_end(held);
         let name = held.stages[index].name.clone();
         let over = held.chart.as_mut().filter(|chart| chart.over);
         if let Some(chart) = over {
             chart.again = Some(name);
             let submission = &mut held.submission;
-            submission.due = held.place.kind.lands;
+            submission.due = held.place.kind.lands && !owes_word;
             submission.cut_off = false;
             submission.waiting = None;
             submission.landing_refused = false;

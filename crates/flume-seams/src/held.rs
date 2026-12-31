@@ -913,6 +913,8 @@ impl WaitingOn {
     pub fn move_words(&self) -> String {
         match (self.act, &self.stage) {
             (Act::Done, _) => "done".into(),
+            (Act::Finish, Some(stage)) => format!("a finish of {stage}"),
+            (Act::Finish, None) => "a finish".into(),
             (Act::Answer, _) => "a person's answer to its agent's dialog".into(),
             (Act::Decide, Some(region)) => format!("an answer to the decision at {region}"),
             (Act::Decide, None) => "an answer to a decision".into(),
@@ -989,7 +991,9 @@ pub enum Waits {
     /// refused it, or its records hold nothing of it. The wait's words say
     /// which.
     Submission,
-    /// The last stage delivered, and the kind does not land.
+    /// The last stage delivered and is manual: a kind that does not land
+    /// waits for its caller's done, and one that lands for the finish that has
+    /// it submitted (a-stages-end-takes-the-policy-auto-or-manual).
     Delivered,
     /// The work is done but for an amendment that no agent of the place has:
     /// a retry of the newest stage that ran an agent gives it to one

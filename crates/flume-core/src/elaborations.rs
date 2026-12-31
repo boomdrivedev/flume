@@ -8,7 +8,7 @@ use crate::chart::{first_at, unstarted, works};
 use crate::held::waiting_now;
 use crate::line::SEPARATOR;
 use crate::machine::asks::merges::OverWith;
-use crate::machine::asks::runs::StageEnded;
+use crate::machine::asks::runs::{give_word, waits_for_finish, StageEnded};
 use crate::machine::decide::{Decides, Step};
 use crate::round::{idle_since, waits_on_round};
 use crate::talk_round::{open_talk, sleeping_claims};
@@ -85,6 +85,11 @@ pub(crate) fn close(held: &mut HeldState, closed: ClosedHeld) {
             stage.state = StageState::NotReached;
         }
     }
+    // The close is the word too that a statechart whose run is over waits for
+    // before it is submitted.
+    while let Some(index) = waits_for_finish(held) {
+        give_word(held, index);
+    }
 }
 
 /// Why a finish of the place `held` that gives no fact of a close is refused:
@@ -142,6 +147,7 @@ impl Decides for PlaceClosed {
             forced: self.forced,
             close: Some(self.close),
         });
+        let word = waits_for_finish(held).is_some();
         close(
             held,
             ClosedHeld {
@@ -178,7 +184,8 @@ impl Decides for PlaceClosed {
             next_stage(held, current).is_none()
                 && matches!(state, StageState::Finished | StageState::Delivered)
         });
-        if held.chart.is_none() && held.place.kind.lands && (nothing_more || done) {
+        let simple = held.chart.is_none() && held.place.kind.lands;
+        if word || (simple && (nothing_more || done)) {
             held.submission.due = !nothing_more;
             held.submission.cut_off = false;
             held.submission.unanswered = None;

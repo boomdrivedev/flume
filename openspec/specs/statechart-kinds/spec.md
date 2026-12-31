@@ -215,6 +215,9 @@ submitted as after a last stage's delivery, or end where it holds no
 change against its base, and one whose kind does not
 land SHALL end done with no caller's word, or wait for that word where
 the stage that a top region ran last is manual (111, 114, 130, 176).
+Where that stage is manual and the kind lands, the place SHALL be
+submitted only once its caller finished that stage
+(`a-stages-end-takes-the-policy-auto-or-manual`).
 Either SHALL first wait on its caller where an amendment has reached no agent.
 
 #### Scenario: Persona passes and is submitted
@@ -231,6 +234,11 @@ Either SHALL first wait on its caller where an amendment has reached no agent.
 
 - **WHEN** a statechart kind that does not land, its last stage manual, reaches a final state in each top region
 - **THEN** the place waits on its caller, whose done makes its work over (114, 130)
+
+#### Scenario: A run that lands and ends in a manual stage
+
+- **WHEN** a statechart kind that lands, its last stage manual, reaches a final state in each top region
+- **THEN** nothing is submitted and the place waits on its caller's finish, which submits it; where that submission's failure takes the run back, the place waits for a finish again once the stage passed again, and the earlier failure takes the run nowhere meanwhile (111, 130, 176)
 
 #### Scenario: A run that asks or fails
 

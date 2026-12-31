@@ -215,7 +215,9 @@ enum Command {
     Stop(Forced),
     /// End a conversation, or a stage that stopped short on a question and
     /// owes nothing more; either then counts as delivered. A stage whose
-    /// deliverable does not exist is refused without `--owes-nothing`.
+    /// deliverable does not exist is refused without `--owes-nothing`. Where
+    /// the manual last stage of a kind that lands delivered, submit the
+    /// place.
     Finish {
         #[command(flatten)]
         forced: Forced,

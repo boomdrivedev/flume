@@ -197,6 +197,15 @@ A finish of a manual stage that waits on its question SHALL be the word that the
 - **WHEN** the terminal does not end the agent at such a finish
 - **THEN** the place is live and nothing more starts, and the settle that ends the agent makes the place's work over
 
+### Requirement: A finish of a delivered manual last stage submits its place
+
+A finish of a place whose kind lands and whose manual last stage delivered SHALL end that stage finished and have the place submitted. A retry of its submission before that finish SHALL be refused, naming the finish (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A retry of the submission, then the finish
+
+- **WHEN** the one stage of a kind that lands, manual, of either format, delivers, and its caller retries the submission, and then finishes the place, and finishes it again
+- **THEN** the retry is refused with `flume finish` in its words and nothing is submitted, the first finish submits the place, and the second is refused
+
 ### Requirement: A finish of a question counts from the stage's entry
 
 A finish of a stage that waits on its question SHALL count its

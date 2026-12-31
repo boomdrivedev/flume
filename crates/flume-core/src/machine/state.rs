@@ -9,7 +9,7 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
-use super::asks::runs::says_it_owes_nothing;
+use super::asks::runs::{give_word, says_it_owes_nothing, waits_for_finish};
 use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, SettingsFile,
     StartFile,
@@ -1325,6 +1325,13 @@ impl PlaceState {
                             stage.since = Some(at);
                         }
                     }
+                } else if let Some(index) = waits_for_finish(&self.held).filter(|index| {
+                    let run = of.run_id.0.as_deref();
+                    run.is_none() || run == self.current_run(*index)
+                }) {
+                    // It gives the word that a manual last stage waits for.
+                    give_word(&mut self.held, index);
+                    self.held.stages[index].since = Some(at);
                 }
                 at
             }

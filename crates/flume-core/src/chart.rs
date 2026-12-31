@@ -18,7 +18,7 @@
 
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::charts::{ChartFailed, ChartTicked};
-use crate::machine::asks::runs::StartEnds;
+use crate::machine::asks::runs::{owed_before_submission, StartEnds};
 use crate::{atoms, Engine};
 use flume_seams::limits::Name;
 use flume_seams::*;
@@ -298,10 +298,12 @@ impl Engine {
         // merge queue's words. The tick that turns the run over holds the
         // outcome of the submission before it went back, which no
         // transition could take: that run is submitted again.
-        let untaken =
-            (over && chart.over && held.submission.waiting.is_none() && !held.submission.due)
-                .then(|| failure_words(&held.submission))
-                .flatten();
+        // So does the run over again whose manual last stage waits for its
+        // caller's finish.
+        let submits = held.submission.due || owed_before_submission(&held).is_some();
+        let untaken = (over && chart.over && held.submission.waiting.is_none() && !submits)
+            .then(|| failure_words(&held.submission))
+            .flatten();
         // A run over that the tick takes back into a stage, on its
         // submission's failure or conflict, is one going-back of the
         // submission, as the engine decided it
@@ -1317,6 +1319,9 @@ fn snapshot_of(
         // A submission due is one in flight: the outcome of the one before
         // it is no longer the newest.
         _ if submission.due => Some("open"),
+        // So it is once the run is over again and waits for its caller's
+        // finish to be submitted.
+        Some(_) if owed_before_submission(held).is_some() => Some("open"),
         Some(verdict) => Some(verdict_word(verdict)),
         None if submission.submits > 0 => Some("open"),
         None => None,

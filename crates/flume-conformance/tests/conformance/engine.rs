@@ -406,6 +406,17 @@ fn a_place_that_lands_nothing_is_over_at_its_end() {
     );
 }
 
+/// A place whose kind lands and whose last stage is manual, run alone as the
+/// drive store's scenarios are (a-stages-end-takes-the-policy-auto-or-manual).
+#[test]
+fn a_manual_last_stage_is_submitted_on_its_callers_finish() {
+    pass_all(
+        "a manual last stage that lands",
+        &engine::manual_ends::scenarios(),
+        || (),
+    );
+}
+
 /// A kind that reads its command's exit, run alone as the drive store's
 /// scenarios are
 /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).

@@ -35,7 +35,7 @@ use crate::held::waiting_now;
 use crate::joined::SharedState;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
-use crate::machine::asks::runs::at_its_end;
+use crate::machine::asks::runs::{at_its_end, finish_words, waits_for_finish};
 use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
@@ -1546,8 +1546,12 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     match stage.state {
         StageState::Delivered | StageState::Finished if index == last => {
             // A place whose kind lands nothing is over by itself here,
-            // unless its last stage is manual and still owes its word.
-            if place.kind.lands || at_its_end(held) {
+            // unless its last stage is manual and still owes its word. One
+            // whose kind lands is submitted, after its caller's finish where
+            // that stage is manual.
+            if place.kind.lands {
+                on_finish(held)
+            } else if at_its_end(held) {
                 None
             } else {
                 Some(waits_for_done(stage.since))
@@ -1717,13 +1721,36 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     }
     // A run over whose kind lands nothing is over by itself, unless its last
     // stage is manual and not finished, whose word is its caller's done; one
-    // that lands is submitted, and waits on the merge queue.
-    if held.place.kind.lands || at_its_end(held) {
+    // that lands is submitted, and waits on the merge queue, after its
+    // caller's finish where that stage is manual.
+    if held.place.kind.lands {
+        return on_finish(held);
+    }
+    if at_its_end(held) {
         return None;
     }
     let entered = chart.state.entered_at.iter();
     let regions = entered.filter(|(path, _)| !path.contains('.'));
     Some(waits_for_done(regions.map(|(_, at)| *at).max()))
+}
+
+/// The wait of a place whose kind lands on its caller's finish of its manual
+/// last stage, which delivered; none where it waits for none, and while the
+/// merge queue has a submission of it
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+fn on_finish(held: &HeldState) -> Option<WaitingOn> {
+    let index = waits_for_finish(held).filter(|_| !held.submission.in_merge_queue())?;
+    let stage = &held.stages[index];
+    Some(WaitingOn {
+        act: Act::Finish,
+        stage: Some(stage.name.clone()),
+        why: Waits::Delivered,
+        since: stage.since,
+        words: Some(finish_words(held, &stage.name)),
+        open_until: None,
+        closed: None,
+        cut_off_by: None,
+    })
 }
 
 /// The wait of a place at its kind's end, since `since`, on its caller's

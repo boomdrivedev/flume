@@ -140,9 +140,23 @@ Where the last stage of a kind that lands nothing is manual and delivers somethi
 - **WHEN** such a kind's last stage is manual and delivers
 - **THEN** the place waits on its caller, whose done makes its work over
 
+### Requirement: A manual last stage of a kind that lands waits for its caller's finish
+
+Where the last stage of a kind that lands is manual and delivers something, its place SHALL be submitted only once its caller finished that stage, at the head that its branch has then. A failed submission that sends the place back to that stage SHALL have it wait for a finish of its own. A manual stage with another after it SHALL wait on the retry that starts the next one (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: Submitted on the finish
+
+- **WHEN** such a stage delivers, settles and a restart of flume follow, its branch gains a commit, and its caller finishes the place
+- **THEN** nothing is submitted before the finish, and the finish submits the place once, at the newer commit
+
+#### Scenario: Sent back
+
+- **WHEN** the submission fails, and the stage it goes back to, the same one, delivers again
+- **THEN** nothing is submitted until the caller finishes it again
+
 ### Requirement: A landing kind's place is submitted at its head
 
-Once a landing kind's last stage has delivered and its agent has ended, a settle SHALL submit the place's own branch at its head to its base through the merge queue seam, holding no wait on the verdict, unless one of its amendments has reached no agent, the place holds no change against its base, or its work is over. A landed place SHALL be tidied by flume, the merge queue removing nothing of it. A kind that does not land SHALL never reach the merge queue (66, 111, 113).
+Once a landing kind's last stage has delivered and its agent has ended, a settle SHALL submit the place's own branch at its head to its base through the merge queue seam, holding no wait on the verdict, unless that stage is manual and its caller did not finish it, one of its amendments has reached no agent, the place holds no change against its base, or its work is over. A landed place SHALL be tidied by flume, the merge queue removing nothing of it. A kind that does not land SHALL never reach the merge queue (66, 111, 113).
 
 #### Scenario: A fix lands and the merge queue removes it
 

@@ -53,6 +53,16 @@ pub fn wait_word(why: Waits) -> &'static str {
     }
 }
 
+/// The word a place's line gives the move `on` that it waits on its caller
+/// for: [`wait_word`]'s, but a delivered stage that waits for its caller's
+/// finish says that.
+pub(crate) fn move_word(on: &WaitingOn) -> &'static str {
+    match (on.act, on.why) {
+        (Act::Finish, Waits::Delivered) => "waiting on finish",
+        (_, why) => wait_word(why),
+    }
+}
+
 impl Engine {
     /// The line of each place, of the place named or of every place on
     /// the host, a place tidied whose document stays for its pending ends
@@ -384,7 +394,7 @@ pub(crate) fn state_words(
         return "cut off".into();
     }
     if let Some(waiting) = &waiting {
-        return wait_word(waiting.on.why).into();
+        return move_word(&waiting.on).into();
     }
     if session_wait(held).is_some() {
         return "waiting on its session".into();
