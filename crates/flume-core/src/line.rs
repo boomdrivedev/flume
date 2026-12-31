@@ -115,6 +115,7 @@ impl Engine {
             self.asking(held),
             on_branch,
             identity,
+            self.elaboration_status(held, false).as_ref(),
         )
     }
 
@@ -172,8 +173,8 @@ impl Engine {
     /// The place's line from facts already read: its held state, the
     /// change at its head where it was read, whether the live agent's
     /// profile reads it asking a person, for a base place how many places
-    /// are live on its branch, and the identity of the session asking
-    /// where one asks. It reads nothing itself, so status and the line
+    /// are live on its branch, the identity of the session asking
+    /// where one asks, and how the elaboration that it runs stands. It reads nothing itself, so status and the line
     /// asked alone give one line from one place's facts.
     pub fn place_line(
         held: &HeldState,
@@ -181,6 +182,7 @@ impl Engine {
         asking: bool,
         on_branch: Option<usize>,
         identity: Option<&Identity>,
+        elaboration: Option<&crate::ElaborationStatus>,
     ) -> PlaceLine {
         let place = &held.place;
         let live = held.phase == Phase::Live;
@@ -209,6 +211,10 @@ impl Engine {
             format!("{ticked}/{}", facts.tasks.len())
         });
         let state = state_words(held, at, asking, on_branch);
+        let state = match live {
+            true => crate::elaborations::state_with(state, elaboration),
+            false => state,
+        };
         let short = [
             stage.clone(),
             run.map(|run| format!("run {run}")),
@@ -397,7 +403,9 @@ pub(crate) fn state_words(
             "asking"
         } else if state == StageState::Stuck {
             "stuck"
-        } else if held.declared(index).talk() {
+        } else if held.declared(index).talk()
+            || start.first_quiet.is_some() && crate::talk_round::open_claims(held, index)
+        {
             "in conversation"
         } else if start.unread_since.is_some() {
             // The last settle could not read the agent, which is then not
@@ -511,7 +519,7 @@ mod tests {
 
     /// The base place's line with `on_branch` places live on its branch.
     fn line(held: &HeldState, on_branch: usize) -> PlaceLine {
-        Engine::place_line(held, None, false, Some(on_branch), None)
+        Engine::place_line(held, None, false, Some(on_branch), None, None)
     }
 
     #[test]

@@ -1124,10 +1124,13 @@ A name flume holds no profile for refuses the launch, naming it.
 The `boom` profile runs the `boom` on the host's `PATH`, and needs boom
 0.38.0 or later, the first that gives `boom wait`. A launch with a boom
 older than that, or none, is refused, naming the version found and the
-one needed. It names a place's origin `elaboration:<repository>/<place>`,
-the repository as Boom finds it for the repository's folder and the
-place's folder name, and reads the person's round on it with
-`boom wait --origin <origin> --timeout 0s` on the place's drive
+one needed, and so is one of a repository that Boom does not serve. A
+Boom whose `boom wait --help` names `--correlation` gets the id of a
+place's claims in each agent's `BOOM_CORRELATION`, and flume reads the
+person's round with `boom wait --correlation <id> --timeout 0s` on the
+place's drive. It reads by `--origin elaboration:<repository>/<id>` too,
+the repository as Boom finds it for the repository's folder, which alone
+names the claims of an older Boom
 ([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). While a
 stage waits on a round, `flume host` watches the log of Boom's store of
 that drive, `boom/stores/boom_<drive>/eventlog.db` under
@@ -1269,9 +1272,12 @@ commit it on their base.
 ## The kind format
 
 Each kind is a table under `[kinds]`, its stages an array of tables in
-order. flume ignores every table and key it does not know, so a file
-can carry another tool's sections, and refuses a declaration whose
-known fields fail, naming every field that does.
+order. flume refuses a declaration whose fields fail, naming every field
+that does, and one that holds a key the form does not have, naming the key
+and the closest one. `doc` and `note` stand in each table of a kind, for
+words to a person, and a table for another tool is passed over, unless its
+name is close to one of the form's
+([a stage's fields](/guides/kinds/#a-stages-fields)).
 
 ### A kind
 
@@ -1295,7 +1301,7 @@ known fields fail, naming every field that does.
 | `standing` | a path | its standing instructions, read as its `prompt` is and given to each of its agents as written, with no part filled; one that asks for a part of a prompt refuses the launch | none |
 | `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `claims`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless `policy` is `manual`: the stage is then a conversation, ended by `flume finish` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `memories`, `programs`, `skills`, `tools`, `subagents`, `plugins`, of which `model` and `effort` are each a string or a table of programs and the last four each a list of names, and `context`, the ordered list of what it starts with ([what a stage starts with](/guides/kinds/#what-a-stage-starts-with)); an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
-| `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
+| `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; the talk of an open elaboration sleeps so whatever this says | `false` |
 | `makes` | a list of names | what it makes besides its deliverable, each recorded as a line of `made.jsonl` | none |
 | `policy` | `auto`, `manual` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for its caller's word, a retry that names the next stage, or `flume done` at the last stage of a kind that does not land. A stage with no deliverable, and one that delivers `claims`, is `manual`. The keys `conversation`, `proposes`, `wait` and `ending`, which `policy` stands in for, refuse the launch | `auto` |
 | `quiet` | a whole number then `s`, `m` or `h`, as `"45m"` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short | 30 minutes |

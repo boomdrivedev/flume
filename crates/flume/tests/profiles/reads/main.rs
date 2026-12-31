@@ -30,6 +30,7 @@ use flume::profiles::kinds::weir::{Weir, DECLARATION};
 use flume::profiles::merge_queue::sluice::{subscription, Sluice};
 use flume::profiles::place::git_worktree::{GitWorktree, Login, PlaceData};
 use flume_seams::*;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -167,6 +168,7 @@ struct Round {
     default: Option<String>,
     valid: (bool, bool),
     origin: (Option<String>, OriginBranch),
+    refs: Result<BTreeMap<String, BranchRefs>, String>,
     location: Result<String, String>,
     place: PlaceRead,
     change: ChangeRead,
@@ -240,6 +242,7 @@ impl World {
                 history.origin_url(&clone),
                 history.origin_held(&clone, "main"),
             ),
+            refs: history.refs_held(&clone, &BTreeSet::from(["main".to_string()])),
             location: self.profile.location(&clone, "fix--work"),
             place: self.profile.read(&self.place),
             change: self.openspec.read_change(&clone, &self.head, CHANGE),
@@ -436,6 +439,15 @@ fn main() {
             revision: remote("main")
         },
         "main at origin as the copy holds it"
+    );
+    let refs = BTreeMap::from([
+        ("refs/heads/main".to_string(), Ok(world.start.clone())),
+        ("refs/remotes/origin/main".to_string(), Ok(remote("main"))),
+    ]);
+    assert_eq!(
+        first.refs,
+        Ok(BTreeMap::from([("main".to_string(), refs)])),
+        "main's own ref and origin's"
     );
     assert_eq!(
         first.heads,

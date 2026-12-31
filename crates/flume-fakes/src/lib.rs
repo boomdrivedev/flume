@@ -33,7 +33,7 @@ mod window;
 
 pub use agent::FakeAgent;
 pub use change::FakeChange;
-pub use claim_store::{FakeClaimStore, CLAIMS_REPOSITORY, KEPT_KINDS};
+pub use claim_store::{FakeClaimStore, CLAIMS_VARIABLE, KEPT_KINDS};
 pub use claims::FakeClaims;
 pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores, StopAt, STOPS};
 pub use fetcher::FakeFetcher;

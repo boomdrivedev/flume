@@ -356,6 +356,7 @@ fn each_event_of_a_leased_place_names_its_lease() {
                 launch: "lch-1".into(),
                 number: 1,
             };
+            held.place.launch_id = Some(lease.launch.clone());
             let writes = cases::writes(&real);
             let launched = cases::joined(&real).launch(&held, Some(&lease), writes);
             launched.expect("the launch");

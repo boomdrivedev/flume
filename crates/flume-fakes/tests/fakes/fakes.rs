@@ -4701,13 +4701,15 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
 #[test]
 fn the_fake_claim_store_scripts_rounds_in_turn() {
     let claims = FakeClaimStore::new();
-    let origin = "elaboration:acme/study--cache";
+    let origin = "elb-1";
     let accepted = FakeClaimStore::accepted("ada", 12, 100, &["a@1"]);
     claims.script(
         origin,
         vec![FakeClaimStore::waiting(&["a@1"]), accepted.clone()],
     );
-    let reads: Vec<RoundRead> = (0..3).map(|_| claims.round(origin, "local")).collect();
+    let reads: Vec<RoundRead> = (0..3)
+        .map(|_| claims.round(origin, None, "local"))
+        .collect();
     assert_eq!(
         reads,
         vec![
@@ -4725,7 +4727,7 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
 
     claims.cannot_read(Some("the store cannot be opened"));
     assert_eq!(
-        claims.round(origin, "local"),
+        claims.round(origin, None, "local"),
         RoundRead::CouldNotRead {
             reason: "the store cannot be opened".into()
         },
@@ -4733,41 +4735,53 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
     );
     claims.cannot_read(None);
     assert_eq!(
-        claims.round(origin, "local"),
+        claims.round(origin, None, "local"),
         accepted,
         "the scripted round once it reads again"
     );
 
-    // An origin it holds no round of waits on no version; an origin it is
-    // given for a place, and a refusal, are named as given.
+    // An origin it holds no round of waits on no version. It serves each
+    // repository but one it is told to refuse, with the words given.
     assert_eq!(
-        claims.round("elaboration:acme/other", "local"),
+        claims.round("elb-2", None, "local"),
         FakeClaimStore::waiting(&[])
     );
+    claims.refuse("/elsewhere", "no repository for this folder");
+    assert_eq!(claims.serves("/r", "local"), Ok(()));
     assert_eq!(
-        claims.origin("/r", "local", "study--cache"),
-        OriginNamed::Named(origin.into())
-    );
-    claims.name_origin("study--cache", "elaboration:acme/kept");
-    assert_eq!(
-        claims.origin("/r", "dev", "study--cache"),
-        OriginNamed::Named("elaboration:acme/kept".into())
-    );
-    claims.refuse_origin("study--cache", "no repository for this folder");
-    assert_eq!(
-        claims.origin("/r", "dev", "study--cache"),
-        OriginNamed::Refused {
-            reason: "no repository for this folder".into()
-        }
+        claims.serves("/elsewhere", "dev"),
+        Err("no repository for this folder".into())
     );
     assert_eq!(
-        claims.log.of("origin"),
-        vec![
-            "origin /r local study--cache",
-            "origin /r dev study--cache",
-            "origin /r dev study--cache"
-        ]
+        claims.log.of("serves"),
+        vec!["serves /r local", "serves /elsewhere dev"]
     );
+    assert_eq!(
+        claims.variables(origin),
+        BTreeMap::from([(CLAIMS_VARIABLE.to_string(), origin.to_string())])
+    );
+
+    // A round scripted under the id answers, else the origin's. An older
+    // store gives no variable, and reads by the origin alone.
+    let named = FakeClaimStore::origin_of(origin);
+    assert_eq!(
+        claims.origin("/r", "local", origin),
+        Ok(Some(named.clone()))
+    );
+    assert_eq!(claims.origin("/elsewhere", "dev", origin), Ok(None));
+    assert_eq!(claims.round(&named, Some(origin), "local"), accepted);
+    claims.answer(&named, FakeClaimStore::waiting(&["b@1"]));
+    assert_eq!(
+        claims.round(&named, Some("elb-3"), "local"),
+        FakeClaimStore::waiting(&["b@1"])
+    );
+    claims.take_no_correlation();
+    assert_eq!(claims.variables(origin), BTreeMap::new());
+    assert_eq!(
+        claims.round(&named, Some(origin), "local"),
+        FakeClaimStore::waiting(&["b@1"])
+    );
+
     claims.keep_kinds(&["decision", "narrative"]);
     assert_eq!(claims.kinds(), vec!["decision", "narrative"]);
 }
@@ -4843,7 +4857,7 @@ fn the_fake_claim_store_scripts_the_sends_of_each_drive() {
         "say why",
         "ada",
         None,
-        Some("elaboration:acme/study--cache"),
+        Some("elb-1"),
     );
     let first = FakeClaimStore::sent("ada", 3712, 100, vec![note.clone()]);
     let second = FakeClaimStore::sent("ada", 3800, 200, vec![note]);

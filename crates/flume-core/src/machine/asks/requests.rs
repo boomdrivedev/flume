@@ -7,6 +7,7 @@ use crate::amendments::{
 };
 use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::chart::{decision_at, unapplied};
+use crate::elaborations::PlaceClosed;
 use crate::hibernate::hibernating;
 use crate::launch::and_list;
 use crate::live_controls::place_named;
@@ -42,6 +43,7 @@ family!(Requests:
     AnswerClaimed,
     ClaimLetGo,
     StageFinished,
+    PlaceClosed,
     HandingMarked,
     WordsSent,
     HandingEnded,
@@ -575,10 +577,18 @@ impl Decides for RetryTaken {
 /// stands.
 pub(crate) fn answered(end: &mut EndHeld, answer: &AnswerHeld) {
     let at = end.claim.take().map_or(answer.at, |claim| claim.at);
-    end.answer = Some(AnswerHeld {
+    let mut answer = AnswerHeld {
         at,
         ..answer.clone()
-    });
+    };
+    // The event of an asking back holds one time, and names its question.
+    if answer.asks_back() {
+        answer.key = Some(end.of.end_key());
+        if let Some(handed) = &mut answer.session {
+            handed.sent_at = handed.received_at;
+        }
+    }
+    end.answer = Some(answer);
 }
 
 /// The place was set up again, and its stage waits on readiness where that

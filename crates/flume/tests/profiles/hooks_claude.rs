@@ -45,8 +45,6 @@ struct Agent {
     /// The place's own address, which the agent's commands act as
     /// (`FLUME_RECIPIENT`).
     recipient: String,
-    /// The correlation id of what the agent proposes (`BOOM_CORRELATION`).
-    correlation: String,
     /// The file of the start's record (`FLUME_RECORD`).
     record_file: String,
     plugin: PathBuf,
@@ -311,7 +309,6 @@ impl Host {
             secret: word("FLUME_SECRET"),
             stage,
             recipient: word("FLUME_RECIPIENT"),
-            correlation: word("BOOM_CORRELATION"),
             record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
@@ -484,7 +481,7 @@ fn files_under(dir: PathBuf) -> Vec<(PathBuf, Vec<u8>)> {
 impl Agent {
     /// The environment Claude Code gives the agent's hooks: the four
     /// FLUME_* words, the plugin's root, its `PATH`, `FLUME_RECORD`,
-    /// `FLUME_RECIPIENT` and `BOOM_CORRELATION`.
+    /// `FLUME_RECIPIENT`.
     fn env(&self) -> Vec<(String, String)> {
         vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -498,7 +495,6 @@ impl Agent {
             ("PATH".into(), self.path.clone()),
             ("FLUME_RECORD".into(), self.record_file.clone()),
             ("FLUME_RECIPIENT".into(), self.recipient.clone()),
-            ("BOOM_CORRELATION".into(), self.correlation.clone()),
         ]
     }
 }

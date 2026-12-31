@@ -23,6 +23,7 @@ mod base;
 mod batch;
 mod chart;
 mod clones;
+mod close_requests;
 mod clues;
 pub mod command;
 mod context;
@@ -31,6 +32,7 @@ pub mod deliveries;
 pub mod doors;
 mod drafts;
 pub mod drive;
+mod elaborations;
 mod end;
 mod ends;
 mod fixes;
@@ -49,6 +51,7 @@ mod list;
 mod live;
 mod live_controls;
 pub mod machine;
+mod member_messages;
 mod merge_requests;
 pub mod message;
 mod notes;
@@ -60,6 +63,7 @@ mod own;
 mod parts;
 mod pending;
 mod prompt;
+mod proposed;
 mod question_moves;
 mod reading;
 mod readings;
@@ -69,6 +73,7 @@ mod repository;
 mod requests;
 mod room;
 mod round;
+mod said;
 mod settings;
 mod settle;
 mod spent;
@@ -100,6 +105,7 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
+pub use close_requests::{close_cause, ClosesDone};
 pub use context::ContextsUnread;
 pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
@@ -110,11 +116,14 @@ pub use kinds_lock::{HeldKind, KindsHeld, KindsLock, LockOf};
 pub use launch::{Cause, Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use live_controls::ControlsDone;
+pub use member_messages::{MemberMessagesDone, Signature};
 pub use merge_requests::{MergeAsk, MergesDone};
 pub use observe::{HostStarted, Look, Watches};
 pub use offers::{looks_again, LeaseLapses, OffersDecided, LOOKS_AGAIN};
 pub use own::shaped_as_credential;
-pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
+pub use parts::{
+    FinishedAsked, Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts,
+};
 pub use prompt::{
     group_name, standing_prompt, way_to_stop_short, AMENDED, INTENT_AGAIN, KINDS_WORDS,
     LAYERS_APART, ONE_WAY_TO_ASK, WORDS_GIVEN,
@@ -124,11 +133,11 @@ pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
 pub use repository::{KindLands, MergeQueueBound, RepositoryPart, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
-pub use settle::WatchBegun;
+pub use settle::{Settled, WatchBegun};
 pub use start_record::{
     read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
-    CORRELATION_VARIABLE, OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE,
-    RECORD_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
+    OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
+    STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use turned::TAKE_GONE;
 pub use typed::question_notes;

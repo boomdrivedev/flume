@@ -14,7 +14,7 @@ sidebar:
 | `flume prompt <place> <stage>` | The standing prompt and the exact prompt a stage would be sent at its next start, starting nothing. |
 | `flume intent [<place>]` | The words of the intent a place serves, and the claims accepted under it. |
 | `flume message <target> <words>` | Leave words at the address of a place's agent, or at a role's, `<stream>/<role>`: a notice tells the agent, and it reads them by `flume inbox`; to an agent kept open for its answer, the answer, `--answers <key>` naming the stop-short it answers. `flume tell` runs it too. |
-| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
+| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer, and `--ask-back` asks back in place of an answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
 | `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
@@ -122,6 +122,7 @@ flume launch --kind <kind> --name <name> [--title <title>] [--brief <text> | --b
 | `--intent <name>` | The intent the place serves, by name, which status gives. It chooses no stream and no account: each start takes its conversation's account, else the pool's strategy's pick. Where none is named, the repository and base name the intent. |
 | `--intent-brief <text>` | The words of the intent that `--intent` names, for each stage whose `context` lists `intent`. Where none are given they are those of the claims store the repository binds, where it holds the intent. Words with no `--intent` refuse the launch. |
 | `--intent-brief-file <file>` | The intent's words, read from a file once at the launch. |
+| `--elaboration <id>` | The elaboration that the place runs, by its id, 32 lowercase hexadecimal digits, for a tool that starts elaborations. The place keeps it to its end, and status gives it. Each claim that the place proposes then carries that id ([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). A launch that names none makes a place of no elaboration. |
 | `--drive <id>` | The drive whose store holds the place, by its id. The place takes it where an attachment of the host names it, and the host's own drive, `local`, otherwise, as where none is named. Fixed at the launch: status gives it as the place's `drive`. |
 | `--take-up <head>` | The head of the branch that the launch's kind and name give, which the launch takes up, whoever made it: a commit's full id, the branch's head now, as the refusal of a launch over a branch that stands names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
 | `--id <id>` | An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id ([a launch asked again](#a-launch-asked-again)). |
@@ -302,6 +303,20 @@ seconds since 1970, `age`, how many seconds ago that was, and `words`,
 why there is none newer. It is left out where the merge queue answered.
 Where flume host has read nothing since it started, the part could not
 be read, and says why.
+
+A place whose work is over, landed, dropped or done, is not read again
+while nobody asks for it by name. Its status says when it was read, in the
+computer's own time zone:
+
+```text
+as read at 2:10 PM
+```
+
+`flume status <place>` reads that place anew. With `--json` the place
+carries `read_at`, in seconds since 1970. Before flume removes a worktree or
+a branch, it reads git again, whatever the status says. A commit made on the
+branch of a landed place after its landing keeps the place until the base
+holds its change.
 
 The host part gives the agents running, the bound, the room and the
 queue, with the starts behind each count, `holding` with `--json`: each
@@ -678,15 +693,18 @@ waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)).
 ```sh
 flume retry <place> [--stage <stage>] [--words <words>] [--answers <key>] [--force]
 flume retry <place> --submission
+flume retry <place> [<stage>] --ask-back --words <words> [--picked <json>]
 ```
 
 | Flag | |
 |---|---|
-| `--stage <stage>` | The stage to start again; the current one where none is named. The stages after it run again in order. |
+| `--stage <stage>`, or `<stage>` after the place | The stage to start again; the current one where none is named. The stages after it run again in order. |
 | `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
 | `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). |
 | `--force` | End an agent of the place that is not quiet. |
 | `--submission` | Submit the place's head again, starting no agent. |
+| `--ask-back` | Ask back on the question that the stage's agent stopped short with, in place of an answer: `--words` says what you ask. |
+| `--picked <json>` | What you had picked in the set before you asked back, in the form of its answers (`flume answered --help`). It is kept beside your words, and is no answer. |
 
 A place runs the agents of one stage entry at a time. A retry ends each
 agent that runs in the place first, as `flume stop` ends one, each
@@ -714,7 +732,18 @@ agent's prompt.
 A retry with `--words` naming a stage whose agent hibernated waiting on
 its answer is that answer: it resumes the agent's session with the
 question and the words, its starts unchanged. A retry of any other
-hibernating stage starts it afresh, carrying no conversation.
+hibernating stage starts it afresh, carrying no conversation. Where that
+stage is a talk, or its resume waited for room, the answer names the session
+that was left, which `flume resume` would have gone on with, and the
+transcript of that session is kept.
+
+A retry with `--ask-back` ends the question with no answer and gives your
+words to the agent, in its session as an answer goes. The agent is told
+that nothing is answered, and how it asks the same set again with a reply.
+What the stage made before you asked back still counts. It is refused
+where no agent asked anything, as where flume ended the stage itself, and
+where `--picked` names an option or a question that the set does not have
+([asking back](/guides/callers-and-waits/#asking-back)).
 
 On a place of a statechart kind, `--stage` names one session by its
 name, as `stages.test#1/2`, and starts that session again alone: the
@@ -776,6 +805,7 @@ answer is refused.
 ```sh
 flume stop <place> [--force]
 flume finish <place> [--owes-nothing] [--force]
+flume finish <place> --later-stages <run|skip> --boom-entry <number> [--by <name>] [--force]
 flume drop <place> [--force]
 flume done <place> [--force]
 ```
@@ -787,8 +817,14 @@ flume done <place> [--force]
 | `drop` | starts nothing more and tidies the place |
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
 
-`drop` also withdraws each claim that the place proposed and nobody
-answered yet, in the name that proposed it. Where Boom cannot be read,
+`drop` also withdraws each claim that the place proposed under its own id
+and that a person did nothing on yet, in the name that proposed it. It says
+so first: "Its 2 rules that wait are taken back." A claim that a person
+answered, or wrote a note on, sent or not, stays. An open elaboration goes
+on after a drop of its place, so what waits for you there stays, and only its
+drafts are withdrawn: what its agent proposed and the place never waited with.
+Where Boom
+cannot be read,
 the drop still stands: flume keeps the place, `flume status` says that
 the withdrawal is still owed and why, and each settle asks it again. A
 place that a newer try of its launch replaces keeps its drafts for the
@@ -829,6 +865,22 @@ next stage starts, or the place is submitted. Where its branch holds
 nothing that its base lacks, the place is over as `done` and nothing is
 submitted. A stage whose deliverable exists counts as delivered all the
 same.
+
+A place of an elaboration is refused a `finish` that gives no facts of a
+close, with `--force` too, since the end of a place ends no elaboration.
+Close the elaboration on its page or with Rollway's command. On a drive
+with no cloud, Rollway's command runs `finish` with both facts:
+
+| Option | What it gives |
+|---|---|
+| `--later-stages <run\|skip>` | whether the stages after the talk run; `skip` ends the place at once, as dropped |
+| `--boom-entry <number>` | the newest entry of Boom's log as the elaboration closed, or `0`; a note sent in a later entry opens the elaboration again |
+| `--by <name>` | who closed it |
+
+One of the first two alone is refused, and so are both on a place of no
+elaboration. The first close of a place counts, and a second one changes
+nothing. [What a close does](/guides/callers-and-waits/#closing-an-elaboration)
+is the same from the page and by `finish`.
 
 `drop` first withdraws what the merge queue holds of the place
 ([A dropped place leaves the queue](/guides/merge-queue/#a-dropped-place-leaves-the-queue)).
@@ -1095,14 +1147,21 @@ flume host [--every <bound>]
 flume's resident, which the host's service manager runs and keeps
 running, one on a host. What happens to one place settles that place at
 once and no other: a change in the merge queue the places on the branch
-that changed, and an agent's end the agent's place. A place that waits
+that changed, and an agent's end the agent's place. While flume host can't reach
+the merge queue, it tries again once a minute, and no place is settled for it.
+Once the queue is back, each place that waits on it is settled once. A place that waits
 for a time, as one whose agent works waits a minute, is settled as that
 time comes. A place whose settle still runs is passed over then. A stage
-that waits for room starts as room comes free.
+that waits for room starts as room comes free. A place whose work is over
+and that is kept for files nobody committed is settled once a minute.
+That settle first reads the place's folder. While something there keeps
+the place, it ends at that read. Once nothing does, it goes on and
+removes the place. Your `flume tidy` settles it at once.
 
 Every `<bound>`, a minute by default, flume host looks over all places in
 its memory. A look finds what moved and nobody announced, and flume's log
-then names the place and what was missed.
+then names the place and what was missed. A look also settles each base
+place whose branch or base was moved by hand, which no event tells of.
 
 Each settle of a place runs in the place's own task, so a place whose
 settle waits on the merge queue or another tool holds no other place and

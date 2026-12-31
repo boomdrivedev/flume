@@ -33,7 +33,7 @@ A settle SHALL hibernate the running conversation of a stage whose kind hibernat
 
 #### Scenario: A stage whose kind does not hibernate it
 
-- **WHEN** a conversation of a kind that does not declare it hibernates is quiet for a day
+- **WHEN** a conversation of a kind that does not declare it hibernates, of no open elaboration, is quiet for a day
 - **THEN** it is never hibernated, and runs as a conversation does (109, 212)
 
 #### Scenario: Two settles at once
@@ -186,6 +186,15 @@ that does not begin is read (49, 146, 161, 179, 213).
 
 - **WHEN** a resumed agent stops before it says it started
 - **THEN** it is recorded so, and the stage starts afresh with flume's words and the resume's words, carrying nothing (146, 213)
+
+### Requirement: A refused resume keeps its session
+
+Where the start of a resume, or of a retry that carries a lost conversation, is refused, the place SHALL keep the session that it was to go on with and the words that it was to be given, also once flume host starts again. The next retry SHALL go on with that session, its prompt those words and then the retry's (`a-resume-goes-on-with-the-hibernating-stages-own-session`).
+
+#### Scenario: A send back whose resume was refused
+
+- **WHEN** ada sends `a@1` back while the terminal refuses the program, flume host starts again, and draft is retried with words once the terminal starts it
+- **THEN** draft's own session resumes, and its prompt gives ada's notes and then the retry's words
 
 ### Requirement: A resumed stage is a running stage
 

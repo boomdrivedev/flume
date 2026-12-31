@@ -9,16 +9,23 @@
 //! (a-reader-keeps-its-own-position). A read that could not run keeps its
 //! words and holds back no other drive
 //! (no-drive-delays-another-drives-work). Each send's notes are grouped by
-//! the origin of the version each is on, and each origin kept owes one
-//! launch, written in one compare-and-set with the read's last entry as the
-//! position before any launch is made. Each owed launch is made once, as
-//! its earlier place's, and taken out once its place stands or flume's
-//! store holds it launched (every-act-of-flume-is-safe-to-repeat). A launch
-//! whose brief cannot be filled stays owed, and one refused otherwise is
-//! held with its words and never launched again.
+//! the origin of the version each is on, and each origin kept owes them once,
+//! written in one compare-and-set with the read's last entry as the position
+//! before anything is done with them. Where a live place of the origin stands
+//! here, and an agent of it can still read them, it gets them as one message. Else
+//! the kind is launched again, as the earlier place's launch was, under the
+//! same id. An elaboration is opened again by a send above its close's entry
+//! alone, on the one computer that made its newest place. What is done is
+//! taken out (every-act-of-flume-is-safe-to-repeat). Notes whose place or
+//! round cannot be read stay owed, and a launch refused otherwise is held
+//! with its words and never made again.
 
+use crate::elaborations::next_stage;
 use crate::joined::SharedState;
+use crate::launch::sha256;
 use crate::machine::words;
+use crate::message::{message_key, FLUME};
+use crate::proposed::{is_id, origin_of, proposed_by, round_of, same, ProposedBy};
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
 use flume_seams::limits::PlaceName;
 use flume_seams::*;
@@ -134,25 +141,23 @@ pub(crate) fn owed_by(
 
 /// A note as the brief gives it: its claim and version, its paragraph,
 /// its selected words between the words before and after them, its
-/// person and its words.
+/// person and its words, [`quoted`].
 fn note_words(note: &SentNote) -> String {
-    let on = match &note.selected {
-        Some(selected) => format!(
-            ", on the words \"{}\" in \"{}{}{}\"",
-            selected.words, selected.before, selected.words, selected.after
-        ),
-        None => String::new(),
-    };
     format!(
-        "- {}@{}, paragraph {}{on}, by {}: {}",
-        note.claim, note.version, note.paragraph, note.person, note.words
+        "- {}@{}, paragraph {}{}, by {}, quoted:\n{}",
+        note.claim,
+        note.version,
+        note.paragraph,
+        on_the_words(note.selected.as_ref()),
+        note.person,
+        quoted(&note.words)
     )
 }
 
 /// Each version of `round` as the brief gives it: with the act that
 /// closed it and who made it, or waiting on the person's round; none
 /// where the round gives no version.
-fn proposed_words(round: &RoundRead) -> Vec<String> {
+pub(crate) fn proposed_words(round: &RoundRead) -> Vec<String> {
     match round {
         RoundRead::Waiting { versions } => versions
             .iter()
@@ -168,7 +173,7 @@ fn proposed_words(round: &RoundRead) -> Vec<String> {
                 let reason = act
                     .reason
                     .as_deref()
-                    .map(|reason| format!(" ({reason})"))
+                    .map(|reason| format!(" ({})", one_line(reason)))
                     .unwrap_or_default();
                 act.versions.iter().map(move |version| {
                     format!(
@@ -183,19 +188,122 @@ fn proposed_words(round: &RoundRead) -> Vec<String> {
     }
 }
 
+/// The published `launch_id` of the launch that `act` gives the elaboration
+/// `elaboration` of the drive `drive`, so that one act gives one launch on
+/// every computer. The act is `send:<entry>` for a member's send,
+/// `yes:<sha256>` for a yes and `intent:<name>@<version>` for an intent.
+pub(crate) fn elaborations_launch_id(drive: &str, elaboration: &str, act: &str) -> String {
+    let text = format!("elaboration:{drive}:{elaboration}:{act}");
+    format!("lch-{}", &sha256(&text)[..32])
+}
+
 /// The brief of the place launched for `owed`, the notes sent on what the
 /// earlier place `earlier` proposed under `origin`, which proposed
 /// `proposed`: one line asking for new versions that answer each note
-/// under the new place's own origin, then each note, then the earlier
-/// place and its origin with what it proposed, each written whole.
-fn brief_of(earlier: &str, origin: &str, owed: &NotesLaunch, proposed: &[String]) -> String {
+/// under the same name, then each note, then what was `said` before, then
+/// the earlier place with what it proposed, each written whole.
+fn brief_of(
+    earlier: &str,
+    by: &ProposedBy,
+    owed: &NotesLaunch,
+    said: Option<String>,
+    proposed: &[String],
+) -> String {
+    let (origin, under) = (by.named(), same(by));
     let notes: Vec<String> = owed.notes.iter().map(note_words).collect();
+    let said = said.map_or(String::new(), |said| format!("{said}\n\n"));
     format!(
-        "{} sent notes on what {earlier} proposed under {origin}: propose new versions of the claims that answer each note, under this place's own origin.\n\n{}\n\n{earlier} proposed under {origin}, as the claim store's last round on it gives:\n{}",
+        "{} sent notes on what {earlier} proposed under {origin}: propose new versions of the claims that answer each note, {under}.\n\n{}\n\n{said}{earlier} proposed under {origin}, as the claim store's last round on it gives:\n{}",
         owed.person,
         notes.join("\n"),
         proposed.join("\n")
     )
+}
+
+/// The message that gives the notes `owed` to the agent of a place that
+/// proposed as `by` names and stands.
+fn notes_message(by: &ProposedBy, owed: &NotesLaunch) -> String {
+    let notes: Vec<String> = owed.notes.iter().map(note_words).collect();
+    format!(
+        "{} sent notes on what was proposed under {}: propose new versions of the claims that answer each note, {}.\n\n{}",
+        owed.person,
+        by.named(),
+        same(by),
+        notes.join("\n")
+    )
+}
+
+/// Each character that a reader can take for the end of a line.
+const LINE_ENDS: [char; 7] = [
+    '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// The words `words` that came from outside, a note's or a signal's, as an
+/// agent reads them: each line of them, an empty one too, indented behind a
+/// `>`, so that none of them reads as flume's own voice.
+pub(crate) fn quoted(words: &str) -> String {
+    let words = words.replace("\r\n", "\n");
+    let lines = words.split(LINE_ENDS).map(|line| format!("  > {line}"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The words `words` from outside that stand within a line of flume's own, so
+/// that they begin no line.
+pub(crate) fn one_line(words: &str) -> String {
+    words.replace("\r\n", " ").replace(LINE_ENDS, " ")
+}
+
+/// Which words of its paragraph a note is on, between the words before and
+/// after them; nothing where it is on the whole paragraph.
+pub(crate) fn on_the_words(selected: Option<&SelectedWords>) -> String {
+    selected.map_or(String::new(), |selected| {
+        let words = one_line(&selected.words);
+        let (before, after) = (one_line(&selected.before), one_line(&selected.after));
+        format!(", on the words \"{words}\" in \"{before}{words}{after}\"")
+    })
+}
+
+/// The new words `said` as an agent reads them, each [`quoted`] under the
+/// signal that holds it.
+pub(crate) fn said_words(said: &[SaidFacts]) -> String {
+    let each = said.iter().map(|said| {
+        let signal = one_line(&said.signal);
+        format!("Signal {signal}, quoted:\n{}", quoted(&said.words))
+    });
+    each.collect::<Vec<_>>().join("\n\n")
+}
+
+/// Where the notes of a send on one origin go.
+enum SentTo {
+    /// The live place of the origin that stands here, whose agent gets them.
+    Place(SharedState),
+    /// A new place of the kind, in the elaboration that the origin is; none
+    /// where the origin is that of a place that no elaboration started.
+    NewPlace(Option<String>),
+    /// Nowhere yet, with what they wait for: a place of a newer launch that
+    /// does not stand yet, or the next launch of an elaboration whose place
+    /// was dropped.
+    Later(String),
+    /// Nobody here, with why where this computer is the one to say it.
+    Nobody(Option<String>),
+}
+
+/// Whether an agent of the live place `held` can still read a message: its
+/// elaboration was not closed, and a stage of it runs or comes yet. One whose
+/// work waits in the merge queue has none left.
+fn reads_messages(held: &HeldState) -> bool {
+    let over = match &held.chart {
+        Some(chart) => chart.over,
+        None => held.current.is_some_and(|current| {
+            let state = held.stages[current].state;
+            matches!(state, StageState::Delivered | StageState::Finished)
+                && next_stage(held, current).is_none()
+        }),
+    };
+    matches!(held.phase, Phase::Making { .. } | Phase::Live)
+        && held.closed.is_none()
+        && Engine::address_of(held).is_some()
+        && (held.role.is_some() || !over)
 }
 
 impl Engine {
@@ -366,7 +474,13 @@ impl Engine {
             .and_then(|read| read.position)
             .unwrap_or(0);
         let read = match self.resolver.claims(profile) {
-            Some(claims) => claims.sends(drive, after),
+            Some(claims) => match claims.sends(drive, after) {
+                SendsRead::Read { last, sends } => self
+                    .with_origins_kept(claims.as_ref(), drive, notes, sends)
+                    .map(|sends| SendsRead::Read { last, sends })
+                    .unwrap_or_else(|reason| SendsRead::CouldNotRead { reason }),
+                unread => unread,
+            },
             None => SendsRead::CouldNotRead {
                 reason: format!("no claims profile is named {profile}"),
             },
@@ -405,6 +519,84 @@ impl Engine {
         }
     }
 
+    /// `sends` with each note on what `notes` keep of the place that proposed
+    /// its version, since a launch owed is kept by that. An older store gives
+    /// the note the origin that the id of a place makes. One that takes an id
+    /// gives the id, which a place that an earlier flume launched is not kept
+    /// by. Or why flume's store of `drive` cannot be read, and then nothing of
+    /// the read counts.
+    fn with_origins_kept(
+        &self,
+        claims: &dyn ClaimStore,
+        drive: &str,
+        notes: &DriveNotes,
+        mut sends: Vec<NotesSent>,
+    ) -> Result<Vec<NotesSent>, String> {
+        let mut unknown: Vec<&mut String> = sends
+            .iter_mut()
+            .flat_map(|sent| &mut sent.notes)
+            .filter_map(|note| note.origin.as_mut())
+            .filter(|origin| !notes.origins.contains_key(*origin))
+            .collect();
+        if unknown.is_empty() {
+            return Ok(sends);
+        }
+        let places = self.drives.store(drive).places()?;
+        // Whether the store gave some note an origin, which it is asked for of
+        // each kept place then alone.
+        let older = unknown.iter().any(|named| !is_id(named));
+        for (origin, kept) in &notes.origins {
+            if older && is_id(origin) {
+                let made = origin_of(claims, &kept.repository, drive, origin)?;
+                for named in unknown.iter_mut().filter(|named| ***named == made) {
+                    (**named).clone_from(origin);
+                }
+            }
+            let Some(id) = self.correlation_kept(drive, &places, origin, kept)? else {
+                continue;
+            };
+            for named in unknown.iter_mut().filter(|named| ***named == id) {
+                (**named).clone_from(origin);
+            }
+        }
+        Ok(sends)
+    }
+
+    /// The correlation id of what the place that `kept` holds proposed: the
+    /// `origin` that it is kept by where that is an id, else as its launch in flume's store of `drive` gives it, whose
+    /// places are `places`, the newest launch of that origin; none where the
+    /// store holds none. Or why
+    /// the store cannot be read. The place's document can be gone
+    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    fn correlation_kept(
+        &self,
+        drive: &str,
+        places: &[PlaceFacts],
+        origin: &str,
+        kept: &OriginKept,
+    ) -> Result<Option<String>, String> {
+        if is_id(origin) {
+            return Ok(Some(origin.to_string()));
+        }
+        let store = self.drives.store(drive);
+        let of_the_name = |facts: &&PlaceFacts| {
+            facts.launch.name == kept.name && facts.launch.repository == kept.address
+        };
+        let mut places: Vec<&PlaceFacts> = places.iter().filter(of_the_name).collect();
+        places.sort_by(|one, other| other.launch.launched_at.cmp(&one.launch.launched_at));
+        for facts in places {
+            let events = store.events_of(&facts.id)?;
+            let launched = events.iter().find_map(|event| match event {
+                Event::V10PlaceLaunched(of) => Some(of),
+                _ => None,
+            });
+            if let Some(of) = launched.filter(|of| of.claims_origin.0.as_deref() == Some(origin)) {
+                return Ok(Some(of.elaboration.clone().unwrap_or(facts.id.clone())));
+            }
+        }
+        Ok(None)
+    }
+
     /// Makes each launch owed on `drive`, a refused one aside.
     fn launch_owed(&self, drive: &str) {
         let Some(notes) = self.drive_notes(drive) else {
@@ -415,14 +607,91 @@ impl Engine {
         }
     }
 
+    /// Where the notes `owed` on `origin` go, on the drive `drive`. A live
+    /// place of the origin that stands here gets them, where an agent of it can
+    /// still read them. Of an elaboration, a later launch that is offered and whose
+    /// place does not stand yet gets them once it stands. Else only the
+    /// computer that made the elaboration's newest place acts: it launches a new
+    /// place, where the elaboration was closed only for a send whose entry is
+    /// above that of the close. Where that newest place was dropped and nobody
+    /// closed the elaboration, they wait for its next launch. No time is compared, since
+    /// two computers' clocks differ
+    /// (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it). Or
+    /// why a store cannot be read.
+    fn sent_to(&self, drive: &str, origin: &str, owed: &NotesLaunch) -> Result<SentTo, String> {
+        let live = self.known().into_iter().find(|held| {
+            held.place.drive == drive
+                && held.place.claims_origin.as_deref() == Some(origin)
+                && reads_messages(held)
+        });
+        let store = self.drives.store(drive);
+        let mut places = store.places()?;
+        let runs = |place: &PlaceFacts| place.launch.elaboration.as_deref() == Some(origin);
+        if !places.iter().any(runs) {
+            return Ok(live.map_or(SentTo::NewPlace(None), SentTo::Place));
+        }
+        if self.later_launch(drive, origin, &places)? {
+            return Ok(SentTo::Later(
+                "the place of the elaboration's later launch".into(),
+            ));
+        }
+        if let Some(held) = live {
+            return Ok(SentTo::Place(held));
+        }
+        // The store's own order says which is the newest. One that no cloud
+        // confirmed yet comes after each that has a number.
+        let mut numbers = BTreeMap::new();
+        for numbered in store.launches(0)? {
+            if let (Some(place), Some(_)) = (numbered.event.place(), numbered.event.launch()) {
+                numbers.insert(place.to_string(), numbered.number);
+            }
+        }
+        places.retain(runs);
+        let newest = places
+            .iter()
+            .max_by_key(|place| numbers.get(&place.id).copied().unwrap_or(u64::MAX));
+        let Some(newest) = newest else {
+            return Ok(SentTo::Nobody(None));
+        };
+        let records = self.drives.host_records().records_of(&newest.id)?;
+        let made_here =
+            |event: &host_store::Event| matches!(event, host_store::Event::PlaceRegistered(_));
+        if !records.iter().any(made_here) {
+            return Ok(SentTo::Nobody(Some(format!(
+                "another computer made the newest place of the elaboration {origin}, and that one acts on them"
+            ))));
+        }
+        let stands_no_more = |ended: &EndedFacts| ["dropped", "refused"].contains(&&*ended.outcome);
+        Ok(match &newest.closed {
+            Some(closed)
+                if i64::try_from(owed.entry).is_ok_and(|of| of > closed.close.boom_entry) =>
+            {
+                SentTo::NewPlace(Some(origin.to_string()))
+            }
+            Some(closed) => SentTo::Nobody(Some(format!(
+                "the elaboration {origin} was closed at entry {}, and the send came before that",
+                closed.close.boom_entry
+            ))),
+            None if newest.ended.as_ref().is_some_and(stands_no_more) => {
+                SentTo::Later(format!(
+                    "the next launch of the elaboration {origin}, whose place was dropped and which nobody closed"
+                ))
+            }
+            None => SentTo::NewPlace(Some(origin.to_string())),
+        })
+    }
+
     /// Launches the place owed on `drive` for the notes sent in `entry` on
-    /// what the place of `origin` proposed, as that earlier place's: its
+    /// what the place of `origin` proposed, or gives them to the agent of the
+    /// origin's place that stands, as [`Engine::sent_to`] says. A new place is
+    /// launched as that earlier place's: its
     /// kind again by `<source>/<name>`, so it resolves at its base's
     /// revision now, or the declaration its launch carried; in its
     /// repository and drive, on its base, at its priority, with its
     /// recipients and the intent its launch named, and no settings, holds,
     /// mark, stall bound or parameters of its own; named
-    /// `<stem>-notes-<entry>`; and keeping the notes it answers. Its launch
+    /// `<stem>-notes-<entry>`; in the same elaboration, by the published id of
+    /// this launch; and keeping the notes it answers. Its launch
     /// names no stream, so the new place takes its stream by the host's
     /// order for its repository, its kind and its drive, never the earlier
     /// place's (each-place-runs-in-one-stream-that-the-host-declares). Its brief
@@ -465,7 +734,7 @@ impl Engine {
         let Some(kept) = notes.origins.get(origin).cloned() else {
             return;
         };
-        let launch = Launch {
+        let mut launch = Launch {
             repository: kept.repository.clone(),
             kind: format!("{}/{}", kept.source, kept.kind),
             name: owed.name.clone(),
@@ -480,8 +749,11 @@ impl Engine {
         };
         let id = self.notes_place(&kept, &owed.name);
         let on = self.drive_named(&launch);
+        let by_id = elaborations_launch_id(&on, origin, &format!("send:{entry}"));
         let made = || {
-            let made = self.launch_made(&on, id.as_ref(), &kept, &owed.name).ok();
+            let made = self
+                .launch_made(&on, id.as_ref(), &kept, &owed.name, &by_id)
+                .ok();
             if made.is_none() {
                 self.log(&format!(
                     "the launch of {}--{} for the notes sent in entry {entry} stays owed: whether it was made cannot be read from flume's store of the drive {on}",
@@ -494,6 +766,41 @@ impl Engine {
             None => return,
             Some(true) => return self.owed_taken(drive, entry, origin, None),
             Some(false) => {}
+        }
+        let sent = format!("the notes sent in entry {entry} on the origin {origin}");
+        match self.sent_to(&on, origin, &owed) {
+            Err(_) => {
+                if self.store.newly_waits(&sent) {
+                    self.log(&format!(
+                        "{sent} stay owed: where they go cannot be read from flume's store of the drive {on}"
+                    ));
+                }
+                return;
+            }
+            Ok(SentTo::Later(what)) => {
+                if self.store.newly_waits(&sent) {
+                    self.log(&format!("{sent} stay owed, and wait for {what}"));
+                }
+                return;
+            }
+            Ok(SentTo::Nobody(why)) => {
+                self.owed_taken(drive, entry, origin, None);
+                if let Some(why) = why {
+                    self.log(&format!("{sent} launch nothing: {why}"));
+                }
+                return;
+            }
+            Ok(SentTo::Place(held)) => {
+                return match self.tell_notes(&held, &owed) {
+                    Ok(()) => self.owed_taken(drive, entry, origin, None),
+                    Err(why) => self.log(&format!("{sent} stay owed: {why}")),
+                };
+            }
+            Ok(SentTo::NewPlace(None)) => {}
+            Ok(SentTo::NewPlace(elaboration)) => {
+                launch.elaboration = elaboration;
+                launch.id = Some(by_id.clone());
+            }
         }
         let Some(brief) = self.notes_brief(drive, origin, &kept, &owed) else {
             return;
@@ -537,6 +844,34 @@ impl Engine {
         }
     }
 
+    /// Records the notes `owed` as one message at the address of
+    /// the agent of `held`, once. Or why it was not recorded.
+    fn tell_notes(&self, held: &HeldState, owed: &NotesLaunch) -> Result<(), String> {
+        let by = self.proposed_by(held)?;
+        let words = notes_message(&by, owed);
+        self.tell_once(held, &format!("notes-{}", owed.entry), Some(FLUME), &words)
+    }
+
+    /// Records `words` of `by` as one message at the address of the agent of
+    /// `held`, under the key of `of` there, once. Or why it was not recorded.
+    pub(crate) fn tell_once(
+        &self,
+        held: &HeldState,
+        of: &str,
+        by: Option<&str>,
+        words: &str,
+    ) -> Result<(), String> {
+        let place = &held.place.id;
+        let address = Self::address_of(held)
+            .ok_or_else(|| format!("the place {place} has no agent that takes a message"))?;
+        let key = message_key(&address, of);
+        if self.read_store(HOST_STORE)?.holds(&key) {
+            return Ok(());
+        }
+        self.record_for_agent(held, key, &address, by, words)
+            .map(|_| ())
+    }
+
     /// Where the place for notes named `name` of the earlier place `kept`
     /// is made, as its repository's place profile gives the location of
     /// `<kind>--<name>`; none where the binding cannot be read or bound.
@@ -554,7 +889,8 @@ impl Engine {
     }
 
     /// Whether the launch of the place for notes named `name` of the
-    /// earlier place `kept` was made: a place stands at `id`, or
+    /// earlier place `kept` was made: a place stands at `id`, or flume's store
+    /// of `drive` holds a place of the launch `launch`, of any computer, or
     /// flume's store of `drive` holds a place launched by that name on
     /// `kept`'s base in its repository with no refused end. flume's store
     /// holds a place by its trace, so it is found by its launch
@@ -566,6 +902,7 @@ impl Engine {
         id: Option<&PlaceId>,
         kept: &OriginKept,
         name: &str,
+        launch: &str,
     ) -> Result<bool, String> {
         if let Some(id) = id {
             if self.store.read_or_why(id)?.is_some() {
@@ -574,9 +911,10 @@ impl Engine {
         }
         let places = self.drives.store(drive).places()?;
         Ok(places.iter().any(|facts| {
-            facts.launch.name == name
+            let named = facts.launch.name == name
                 && facts.launch.base == kept.base
-                && facts.launch.repository == kept.address
+                && facts.launch.repository == kept.address;
+            (named || facts.launch.launch_id.as_deref() == Some(launch))
                 && facts
                     .ended
                     .as_ref()
@@ -654,8 +992,8 @@ impl Engine {
 
     /// The brief of the place owed for `owed`, on what the earlier place
     /// `kept` proposed under `origin`, with the claim store's last round on
-    /// `origin` read once through its profile on `drive`; none where that
-    /// read could not run or gives no version.
+    /// `origin` read once through its profile on `drive`, and what was said
+    /// before; none where a read could not run or the round gives no version.
     fn notes_brief(
         &self,
         drive: &str,
@@ -664,12 +1002,29 @@ impl Engine {
         owed: &NotesLaunch,
     ) -> Option<String> {
         let claims = self.resolver.claims(&kept.profile)?;
-        let proposed = proposed_words(&claims.round(origin, drive));
+        let places = self.drives.store(drive).places().ok()?;
+        let correlation = self.correlation_kept(drive, &places, origin, kept).ok()?;
+        let proposed = proposed_words(&round_of(
+            claims.as_ref(),
+            &kept.repository,
+            drive,
+            origin,
+            correlation.as_deref(),
+        ));
         if proposed.is_empty() {
             return None;
         }
         let earlier = format!("{}--{}", kept.kind, kept.name);
-        Some(brief_of(&earlier, origin, owed, &proposed))
+        let said = self.said_before(drive, origin).ok()?;
+        let by = proposed_by(
+            claims.as_ref(),
+            &kept.repository,
+            drive,
+            origin,
+            correlation,
+        )
+        .ok()?;
+        Some(brief_of(&earlier, &by, owed, said, &proposed))
     }
 }
 

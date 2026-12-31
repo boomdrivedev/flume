@@ -99,8 +99,8 @@ const SAYS_ITS_LAUNCH: [&str; 2] = ["PlaceEnded", "PlaceLaunched"];
 
 /// The events of a launch or of a member's message, which are of no place: the
 /// cloud writes an offer, a request to close and a message, a decline is of an
-/// offer that made none (flume-core's offers), and flume answers no message
-/// yet.
+/// offer that made none (flume-core's offers), and flume's answer to a message
+/// names the message alone (flume-core's member_messages).
 const OF_A_LAUNCH: [&str; 5] = [
     "ElaborationCloseRequested",
     "LaunchDeclined",

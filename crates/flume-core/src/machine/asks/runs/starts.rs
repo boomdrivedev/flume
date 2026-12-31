@@ -840,10 +840,11 @@ impl Decides for NextStage {
         if ended.state == StageState::Repeating {
             return Step::Keep(Some(index));
         }
-        let next = index + 1;
-        if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
+        let next = crate::elaborations::next_stage(held, index);
+        let Some(next) = next.filter(|next| held.stages[*next].state == StageState::NotReached)
+        else {
             return Step::Keep(None);
-        }
+        };
         if owes_word(held, index) {
             held.stages[next].state = StageState::WaitingOnCaller;
             return Step::Write(None);
@@ -1311,6 +1312,47 @@ impl Decides for UncarriedRead {
     }
 }
 
+/// The session of the talk at `index`, which waits for room to go on after
+/// `after`, does not go on: it ends short as `end` says
+/// (a-lost-stage-waits-for-its-caller). It answers whether it was ended now.
+#[derive(Clone, Debug)]
+pub(crate) struct SessionGone {
+    pub index: usize,
+    pub after: CarryFrom,
+    pub end: StageEnd,
+}
+
+impl Decides for SessionGone {
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let ends: Vec<EndKey> = held.ends.iter().map(|end| end.of.end_key()).collect();
+        let stage = &mut held.stages[self.index];
+        let carry = stage.room.as_ref().and_then(|room| room.carry.as_ref());
+        if stage.state != StageState::WaitingForRoom || carry != Some(&self.after) {
+            return Step::Keep(false);
+        }
+        // An end of its own beside the question that the same start stopped with.
+        if let Some(start) = stage.start.as_mut() {
+            let key = |answered| EndKey::Stage {
+                stage: stage.name.clone(),
+                start: start.n,
+                state: StageState::EndedShort,
+                answered,
+            };
+            while ends.contains(&key(start.answered)) {
+                start.answered += 1;
+            }
+        }
+        stage.room = None;
+        stage.wait_recorded = None;
+        stage.untaken = None;
+        stage.state = StageState::EndedShort;
+        stage.end = Some(self.end.clone());
+        Step::Write(true)
+    }
+}
+
 /// The agent of the start numbered `start`, of the stage at `index`, was
 /// read begun without its settings, as `unsettled` says. It is recorded
 /// once. The answer is the place's state then, and whether the stage's
@@ -1357,6 +1399,8 @@ pub(crate) enum Resuming {
     Any,
     /// Nothing, only while the stage hibernates.
     Hibernating,
+    /// The member's move that asked for it.
+    Moved(MemberMove),
     /// The answer to the stop-short that the hibernated agent waits on.
     Answered(Box<HibernatedAnswer>),
     /// The person's round that sent the stage back, taken at `entry`, its
@@ -1383,13 +1427,17 @@ pub(crate) struct HibernatedAnswer {
 
 impl Resuming {
     /// Records it for the stage at `index`; false where it does not stand.
-    fn record(&self, held: &mut HeldState, index: usize) -> bool {
+    fn record(&self, held: &mut HeldState, index: usize, now: Seconds) -> bool {
         match self {
             Resuming::Any => true,
             Resuming::Hibernating => held.stages[index].state == StageState::Hibernating,
+            Resuming::Moved(made) => {
+                take_move(held, Some(made));
+                true
+            }
             Resuming::Answered(answered) => answered.record(held, index),
             Resuming::Round { entry } | Resuming::CutOff { entry, .. } => {
-                crate::round::take(held, index, *entry)
+                crate::round::take(held, index, *entry, now)
             }
         }
     }
@@ -1406,6 +1454,8 @@ impl Resuming {
 
 impl HibernatedAnswer {
     fn record(&self, held: &mut HeldState, index: usize) -> bool {
+        let AnswerHeld { act, words, .. } = &self.answer;
+        let words = crate::acts::given_words(held, &self.key, *act, words);
         let Some(end) = held
             .ends
             .iter_mut()
@@ -1417,12 +1467,14 @@ impl HibernatedAnswer {
         take_move(held, self.made.as_ref());
         if let Some(start) = held.stages[index].start.as_mut() {
             start.answered += 1;
-            start.asked = Some(self.ask.clone());
+            if !self.answer.asks_back() {
+                start.asked = Some(self.ask.clone());
+            }
         }
         // Kept until an agent has read it, as any retry's words are.
         held.stages[index].untaken = Some(Untaken {
             question: Some(self.question.clone()),
-            words: Some(self.answer.words.clone()),
+            words: Some(words),
         });
         true
     }
@@ -1444,7 +1496,7 @@ pub(crate) struct ResumeWaits {
 impl Decides for ResumeWaits {
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let index = self.index;
         if held.phase != Phase::Live
             || !is_at(held, index)
@@ -1455,7 +1507,7 @@ impl Decides for ResumeWaits {
         {
             return Step::Keep(false);
         }
-        if !self.with.record(held, index) {
+        if !self.with.record(held, index, now) {
             return Step::Keep(false);
         }
         let stage = &mut held.stages[index];

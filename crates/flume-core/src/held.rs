@@ -68,7 +68,9 @@ impl Engine {
     }
 
     /// `state` with the trace that names its place in the stores, where it has
-    /// none yet.
+    /// none yet, and with that id as the origin of its claims where its
+    /// repository binds a claims profile and its launch names no other
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
     pub(crate) fn named(&self, mut state: HeldState) -> HeldState {
         if state.trace.is_none() {
             let trace = self.id_of_new(&state.place);
@@ -78,6 +80,10 @@ impl Engine {
                 from: self.host.now(),
                 ended: None,
             });
+        }
+        let place = &mut state.place;
+        if place.claims_origin.is_none() && place.binding.claims.is_some() {
+            place.claims_origin = crate::drive::store_id(state.trace.as_ref());
         }
         state
     }
@@ -268,12 +274,18 @@ impl Engine {
         self.told_of(place, &self.new_id(32), ask)
     }
 
-    /// [`Engine::told`], whose events name `cause` as what caused them.
+    /// [`Engine::told`], whose events name `cause` as what caused them. Where
+    /// nothing could be decided or written, the place is settled again, since
+    /// whatever asked is not served.
     fn told_of(&self, place: &PlaceId, cause: &str, ask: Asks) -> Result<Option<Told>, String> {
-        match &self.turns {
+        let told = match &self.turns {
             Some(turns) => self.queued(&**turns, place, cause, ask),
             None => self.turn(place, |standing| standing.asked(cause, &ask)),
+        };
+        if !matches!(told, Ok(Some(_))) {
+            self.settles_again(place);
         }
+        told
     }
 
     /// Changes the place by a closure, for a test that needs it in a state

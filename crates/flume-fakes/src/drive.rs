@@ -1,11 +1,13 @@
 use crate::{lock, Log};
 use flume_events::v10::CallType;
+use flume_events::{Checker, Checkers, Refused};
 use flume_seams::host_store as host;
 use flume_seams::{
-    delivery_of, unanswered_of, CommittedDeliveries, ControlFacts, Controls, DriveStore,
-    DriveStores, Event, Halted, HostRecords, MergeRequestFacts, MergeRequests, MoveFacts,
-    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE,
-    LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
+    close_requests_of, delivery_of, member_messages_of, unanswered_of, CloseRequestFacts,
+    CommittedDeliveries, ControlFacts, Controls, DriveStore, DriveStores, Event, Halted,
+    HostRecords, MemberMessageFacts, MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent,
+    OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE, LAUNCH_AND_END_EVENTS,
+    LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::discriminant;
@@ -87,18 +89,167 @@ pub struct FakeDriveStore {
     pub log: Log,
 }
 
+/// The checkers of the events that the fake stores were given so far, each
+/// built once in a run of tests, as a real store's are while it is open.
+struct Held {
+    build: fn(&str) -> Result<Checker, Refused>,
+    by_name: Mutex<BTreeMap<String, Arc<Checker>>>,
+}
+
+static OF_A_DRIVE: Held = Held::by(flume_events::checker);
+static OF_THE_HOST: Held = Held::by(flume_events::host::checker);
+
+impl Held {
+    const fn by(build: fn(&str) -> Result<Checker, Refused>) -> Held {
+        Held {
+            build,
+            by_name: Mutex::new(BTreeMap::new()),
+        }
+    }
+}
+
+impl Checkers for Held {
+    fn checker(&self, name: &str) -> Result<Arc<Checker>, Refused> {
+        let mut held = lock(&self.by_name);
+        if let Some(checker) = held.get(name) {
+            return Ok(checker.clone());
+        }
+        let checker = Arc::new((self.build)(name)?);
+        held.insert(name.to_string(), checker.clone());
+        Ok(checker)
+    }
+}
+
+/// An event that the reads of one place's events look up by that place.
+trait OfPlace {
+    /// The place whose reads give the event; none for one that they give by
+    /// another event, or never.
+    fn of_place(&self) -> Option<&str>;
+
+    /// Whether the reads of any place may give the event.
+    fn of_any(&self) -> bool {
+        false
+    }
+}
+
+impl OfPlace for Event {
+    fn of_place(&self) -> Option<&str> {
+        match self {
+            Event::MoveAnswered(answered) => Some(&answered.place),
+            event if event.version() == DECIDED => event.place(),
+            _ => None,
+        }
+    }
+
+    /// An answer of a live control names its place only by its ask.
+    fn of_any(&self) -> bool {
+        matches!(
+            self,
+            Event::LiveControlAsked(_) | Event::LiveControlAnswered(_)
+        )
+    }
+}
+
+impl OfPlace for host::Event {
+    fn of_place(&self) -> Option<&str> {
+        self.place()
+    }
+}
+
+/// Events in their order, with where those of each place stand, so a read of
+/// one place looks at no other's, as the real store's does. They change by
+/// its own calls alone, each of which keeps that index.
+struct InOrder<E> {
+    events: Vec<E>,
+    by_place: BTreeMap<String, Vec<usize>>,
+    of_any: Vec<usize>,
+}
+
+impl<E> Default for InOrder<E> {
+    fn default() -> Self {
+        InOrder {
+            events: vec![],
+            by_place: BTreeMap::new(),
+            of_any: vec![],
+        }
+    }
+}
+
+impl<E> std::ops::Deref for InOrder<E> {
+    type Target = [E];
+
+    fn deref(&self) -> &[E] {
+        &self.events
+    }
+}
+
+impl<E: OfPlace> InOrder<E> {
+    fn push(&mut self, event: E) {
+        let at = self.events.len();
+        if event.of_any() {
+            self.of_any.push(at);
+        } else if let Some(place) = event.of_place() {
+            match self.by_place.get_mut(place) {
+                Some(of) => of.push(at),
+                None => {
+                    self.by_place.insert(place.to_string(), vec![at]);
+                }
+            }
+        }
+        self.events.push(event);
+    }
+
+    fn extend(&mut self, events: impl IntoIterator<Item = E>) {
+        events.into_iter().for_each(|event| self.push(event));
+    }
+
+    /// Takes every event, and leaves none.
+    fn take(&mut self) -> Vec<E> {
+        std::mem::take(self).events
+    }
+
+    /// Puts `events` in the place of those that stand.
+    fn put(&mut self, events: impl IntoIterator<Item = E>) {
+        *self = InOrder::default();
+        self.extend(events);
+    }
+
+    /// Keeps each event that `keeps` is true of, asked in their order.
+    fn retain(&mut self, mut keeps: impl FnMut(&E) -> bool) {
+        let events = self.take();
+        self.put(events.into_iter().filter(|event| keeps(event)));
+    }
+
+    /// How many events a read of `place` gives; none where one that the read
+    /// of any place may give stands, since only the read itself tells then.
+    fn count(&self, place: &str) -> Option<usize> {
+        let of = self.by_place.get(place).map_or(0, Vec::len);
+        self.of_any.is_empty().then_some(of)
+    }
+
+    /// Each event that a read of `place` may give, in order.
+    fn near(&self, place: &str) -> impl Iterator<Item = &E> {
+        let of = self.by_place.get(place).into_iter().flatten();
+        let mut at: Vec<usize> = of.chain(&self.of_any).copied().collect();
+        at.sort_unstable();
+        at.into_iter().map(|at| &self.events[at])
+    }
+}
+
 #[derive(Default)]
 struct DriveState {
     /// Every event taken, in order; an event's number is its place here,
     /// from 1.
-    events: Vec<Event>,
+    events: InOrder<Event>,
     /// The words that every commit with an event of a place is refused in,
     /// by the place's id, until a test lets them be taken again.
     refuse_place: BTreeMap<String, String>,
     /// Whether the refusal of a place's events ends once it was made.
     refuse_once: bool,
     /// Every event of the computer's own that the store took, in order.
-    records: Vec<host::Event>,
+    records: InOrder<host::Event>,
+    /// The path of each place that `records` leave registered, by its id.
+    standing: BTreeMap<String, String>,
     /// The words the next write of the computer's own events is refused in,
     /// where a test scripted it.
     refuse_records: Option<String>,
@@ -110,7 +261,7 @@ struct DriveState {
     others: BTreeSet<usize>,
     /// The store's own commits that are not settled yet, in order, while a
     /// test holds its settling.
-    unsettled: Vec<Event>,
+    unsettled: InOrder<Event>,
     /// Whether a test holds the store's settling.
     holding: bool,
     /// The versions of flume's store the store speaks, where a test gave
@@ -307,7 +458,7 @@ impl FakeDriveStore {
 
     /// Every event of the computer's own that the store took, in order.
     pub fn records(&self) -> Vec<host::Event> {
-        lock(&self.state).records.clone()
+        lock(&self.state).records.to_vec()
     }
 
     /// The next commit's events stand, and it is answered as refused in
@@ -389,13 +540,13 @@ impl FakeDriveStore {
     pub fn settle(&self) {
         let mut state = lock(&self.state);
         state.holding = false;
-        let unsettled = std::mem::take(&mut state.unsettled);
+        let unsettled = state.unsettled.take();
         state.events.extend(unsettled);
     }
 
     /// The store's own commits that are not settled yet, in order.
     pub fn unsettled(&self) -> Vec<Event> {
-        lock(&self.state).unsettled.clone()
+        lock(&self.state).unsettled.to_vec()
     }
 
     /// Commits `events` as a place's act would have, so a test's place
@@ -413,9 +564,8 @@ impl FakeDriveStore {
     /// gives it, as an earlier flume wrote it, its number kept.
     pub fn write_as_earlier(&self, earlier: impl Fn(&Event) -> Event) {
         let mut state = lock(&self.state);
-        for event in &mut state.events {
-            *event = earlier(event);
-        }
+        let events = state.events.take();
+        state.events.put(events.iter().map(earlier));
     }
 
     /// Takes away each settled event that `lost` is true of, asked in the
@@ -428,7 +578,9 @@ impl FakeDriveStore {
     /// Takes away each record of the computer's own that `lost` is true of, as
     /// one of a computer that was replaced.
     pub fn lose_records(&self, lost: impl Fn(&host::Event) -> bool) {
-        lock(&self.state).records.retain(|event| !lost(event));
+        let mut state = lock(&self.state);
+        state.records.retain(|event| !lost(event));
+        state.stand_again();
     }
 
     /// Commits `events` as another writer's copy of the store committed
@@ -579,16 +731,21 @@ fn named(event: &Event) -> Option<&str> {
 }
 
 impl FakeDriveStore {
-    /// The events that the state of the place `place` is built from. Then
-    /// what a test runs after such a read runs, as after a count of them.
-    fn read_events(&self, place: &str) -> Result<Vec<Event>, String> {
+    /// What `gives` makes of the events that the state of the place `place`
+    /// is built from. Then what a test runs after such a read runs, as after
+    /// a count of them.
+    fn read_events<T>(
+        &self,
+        place: &str,
+        gives: impl FnOnce(Vec<&Event>) -> T,
+    ) -> Result<T, String> {
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
         let mut controls = BTreeSet::new();
-        let events = state
-            .copy()
+        let near = state.events.near(place).chain(state.unsettled.near(place));
+        let events: Vec<&Event> = near
             .filter(|event| match event {
                 Event::LiveControlAsked(asked) => {
                     if let flume_seams::v1::ControlAct::Move { place: of, .. }
@@ -603,23 +760,33 @@ impl FakeDriveStore {
                 }
                 Event::LiveControlAnswered(answered) => controls.contains(&*answered.id.0),
                 Event::MoveAnswered(answered) => *answered.place == *place,
-                event => event.version() == 10 && event.place() == Some(place),
+                event => event.of_place() == Some(place),
             })
-            .cloned()
             .collect();
+        let events = gives(events);
         drop(state);
+        self.events_read();
+        Ok(events)
+    }
+
+    /// Runs what a test runs after a read of a place's events.
+    fn events_read(&self) {
         let act = lock(&self.after_events).take();
         if let Some(mut act) = act {
             if !act() {
                 *lock(&self.after_events) = Some(act);
             }
         }
-        Ok(events)
     }
 
-    /// The records of the place `place` of the computer's own. Then what a
-    /// test runs after such a read runs, as after a count of them.
-    fn read_records(&self, place: &str) -> Result<Vec<host::Event>, String> {
+    /// What `gives` makes of the records of the place `place` of the
+    /// computer's own. Then what a test runs after such a read runs, as after
+    /// a count of them.
+    fn read_records<T>(
+        &self,
+        place: &str,
+        gives: impl FnOnce(Vec<&host::Event>) -> T,
+    ) -> Result<T, String> {
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
@@ -627,11 +794,7 @@ impl FakeDriveStore {
         if let Some(reason) = state.unreadable_places.get(place) {
             return Err(reason.clone());
         }
-        let of_place = state
-            .records
-            .iter()
-            .filter(|event| event.place() == Some(place));
-        let records = of_place.cloned().collect();
+        let records = gives(state.records.near(place).collect());
         drop(state);
         let act = lock(&self.after_records).take();
         if let Some(mut act) = act {
@@ -682,12 +845,20 @@ impl DriveStore for FakeDriveStore {
 
     fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
         self.log.push(format!("events_of {place}"));
-        self.read_events(place)
+        self.read_events(place, |events| events.into_iter().cloned().collect())
     }
 
     fn event_count(&self, place: &str) -> Result<u64, String> {
         self.log.push(format!("event_count {place}"));
-        Ok(self.read_events(place)?.len() as u64)
+        let state = lock(&self.state);
+        let counts = (state.events.count(place), state.unsettled.count(place));
+        if let (None, (Some(settled), Some(own))) = (&state.unreadable, counts) {
+            drop(state);
+            self.events_read();
+            return Ok((settled + own) as u64);
+        }
+        drop(state);
+        self.read_events(place, |events| events.len() as u64)
     }
 
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
@@ -708,7 +879,7 @@ impl DriveStore for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        Ok(Controls::of(&state.events, state.copy()).controls())
+        Ok(Controls::of(state.events.iter(), state.copy()).controls())
     }
 
     /// Each request to merge of the settled log, with each status of it
@@ -724,6 +895,29 @@ impl DriveStore for FakeDriveStore {
             .iter()
             .filter(|event| matches!(event, Event::MergeStatusChanged(_)));
         Ok(MergeRequests::of(state.events.iter().chain(statuses)).requests())
+    }
+
+    /// The requests to close of the settled log.
+    fn close_requests(&self) -> Result<Vec<CloseRequestFacts>, String> {
+        self.log.push("close_requests");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(close_requests_of(state.events.iter()))
+    }
+
+    /// The members' messages of the settled log, each with an answer that the
+    /// store's copy holds, its own unsettled answers among them.
+    fn member_messages(&self) -> Result<Vec<MemberMessageFacts>, String> {
+        self.log.push("member_messages");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let answers = state.unsettled.iter();
+        let answers = answers.filter(|event| matches!(event, Event::MemberMessageAnswered(_)));
+        Ok(member_messages_of(state.events.iter().chain(answers)))
     }
 
     fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
@@ -768,7 +962,7 @@ impl DriveStore for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        Ok(Offers::of(&state.events).offers())
+        Ok(Offers::of(state.events.iter()).offers())
     }
 
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
@@ -824,7 +1018,11 @@ impl DriveStore for FakeDriveStore {
             .or(delivery);
         let refused = scripted
             .or_else(|| state.unspoken(&self.id, events))
-            .or_else(|| events.iter().find_map(|event| event.fits().err()));
+            .or_else(|| {
+                events
+                    .iter()
+                    .find_map(|event| event.fits_by(&OF_A_DRIVE).err())
+            });
         let admitted = match refused {
             Some(words) => Err(words),
             None => state.admit(events),
@@ -872,24 +1070,13 @@ impl HostRecords for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        let mut standing = BTreeSet::new();
-        for event in &state.records {
-            match event {
-                host::Event::PlaceRegistered(of) => {
-                    standing.insert(of.place.to_string());
-                }
-                host::Event::PlaceUnregistered(of) => {
-                    standing.remove(&*of.place.0);
-                }
-                _ => {}
-            }
-        }
+        let standing = state.standing.keys().cloned().collect();
         drop(state);
         let acts: Vec<Box<dyn FnOnce() + Send>> = lock(&self.after_registered).drain(..).collect();
         for act in acts {
             act();
         }
-        Ok(standing.into_iter().collect())
+        Ok(standing)
     }
 
     fn registered_at(&self, path: &str) -> Result<Option<String>, String> {
@@ -898,30 +1085,20 @@ impl HostRecords for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        let mut standing = BTreeMap::new();
-        for event in &state.records {
-            match event {
-                host::Event::PlaceRegistered(of) => {
-                    standing.insert(of.place.to_string(), of.path.to_string());
-                }
-                host::Event::PlaceUnregistered(of) => {
-                    standing.remove(&*of.place.0);
-                }
-                _ => {}
-            }
-        }
-        let mut each = standing.into_iter();
-        Ok(each.find(|(_, at)| at == path).map(|(id, _)| id))
+        let mut each = state.standing.iter();
+        Ok(each
+            .find(|(_, at)| **at == path)
+            .map(|(id, _)| id.to_string()))
     }
 
     fn records_of(&self, place: &str) -> Result<Vec<host::Event>, String> {
         self.log.push(format!("records_of {place}"));
-        self.read_records(place)
+        self.read_records(place, |records| records.into_iter().cloned().collect())
     }
 
     fn record_count(&self, place: &str) -> Result<u64, String> {
         self.log.push(format!("record_count {place}"));
-        Ok(self.read_records(place)?.len() as u64)
+        self.read_records(place, |records| records.len() as u64)
     }
 
     fn own_records(&self, after: u64) -> Result<Vec<(u64, host::Event)>, String> {
@@ -963,18 +1140,47 @@ impl HostRecords for FakeDriveStore {
             return Err(words);
         }
         for event in events {
-            event.check().map_err(|refused| refused.to_string())?;
+            event
+                .check_by(&OF_THE_HOST)
+                .map_err(|refused| refused.to_string())?;
         }
         state.records.extend(events.iter().cloned());
+        for event in events {
+            state.stand(event);
+        }
         Ok(())
     }
 }
 
 impl DriveState {
+    /// Takes what `event` registers, or lets go of.
+    fn stand(&mut self, event: &host::Event) {
+        match event {
+            host::Event::PlaceRegistered(of) => {
+                let (place, path) = (of.place.to_string(), of.path.to_string());
+                self.standing.insert(place, path);
+            }
+            host::Event::PlaceUnregistered(of) => {
+                self.standing.remove(&*of.place.0);
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes what the records register, once some of them went.
+    fn stand_again(&mut self) {
+        self.standing.clear();
+        let records = std::mem::take(&mut self.records);
+        for event in records.iter() {
+            self.stand(event);
+        }
+        self.records = records;
+    }
+
     /// Every event of the store's copy: each settled event, then its own
     /// unsettled commits.
     fn copy(&self) -> impl Iterator<Item = &Event> {
-        self.events.iter().chain(&self.unsettled)
+        self.events.iter().chain(self.unsettled.iter())
     }
 
     /// The events of `events` that the guards of a repeated commit take,
@@ -1147,6 +1353,7 @@ impl FakeDriveStores {
             let state = &mut lock(&store.state);
             state.events.retain(|event| event.place() != Some(place));
             state.records.retain(|event| event.place() != Some(place));
+            state.stand_again();
         }
     }
 
@@ -1380,6 +1587,72 @@ mod tests {
         let fresh = FakeDriveStore::default();
         fresh.commit(&[take(own, "c")]).expect("taken");
         assert_eq!(fresh.numbered().len(), 1);
+    }
+
+    /// The fake gives and counts each place's own events after each way that
+    /// a test changes what it holds, the answer of a live control that names
+    /// the place among them.
+    #[test]
+    fn the_fake_drive_store_finds_a_places_events_after_each_change() {
+        const ONE: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+        const OTHER: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
+        let answered = |place: &str, id: u32| {
+            event(
+                "v1.MoveAnswered",
+                json!({
+                    "id": format!("019ad3b0-1a00-7b11-8c22-{id:012}"),
+                    "place": place,
+                    "lease": null,
+                    "done": true,
+                    "words": null,
+                    "host": null,
+                    "at": "2026-11-30T09:30:02Z"
+                }),
+            )
+        };
+        let store = FakeDriveStore::default();
+        let holds = |one: &[&Event], other: &[&Event]| {
+            for (place, holds) in [(ONE, one), (OTHER, other)] {
+                let given = store.events_of(place).expect("read");
+                assert_eq!(given.iter().collect::<Vec<_>>(), holds, "{place}");
+                assert_eq!(store.event_count(place), Ok(holds.len() as u64), "{place}");
+            }
+        };
+        let (a, b, c) = (answered(ONE, 1), answered(OTHER, 2), answered(ONE, 3));
+        lock(&store.state).events.extend([a.clone(), b.clone()]);
+        holds(&[&a], &[&b]);
+        store.hold_settling();
+        lock(&store.state).unsettled.push(c.clone());
+        holds(&[&a, &c], &[&b]);
+        store.settle();
+        holds(&[&a, &c], &[&b]);
+
+        store.lose(|event| *event == a);
+        holds(&[&c], &[&b]);
+        let moved = answered(ONE, 2);
+        store.write_as_earlier(|event| if *event == b { &moved } else { event }.clone());
+        holds(&[&moved, &c], &[]);
+
+        let asked = event(
+            "v1.LiveControlAsked",
+            json!({
+                "id": "ctl-0001",
+                "control": {"act": "move", "place": OTHER, "stream": "fast"},
+                "at": "2026-11-30T09:02:00Z"
+            }),
+        );
+        let done = event(
+            "v1.LiveControlAnswered",
+            json!({
+                "id": "ctl-0001",
+                "done": true,
+                "words": null,
+                "host": null,
+                "at": "2026-11-30T09:02:05Z"
+            }),
+        );
+        lock(&store.state).events.extend([asked, done.clone()]);
+        holds(&[&moved, &c], &[&done]);
     }
 
     /// seam-fakes' "Numbers among every event": the fake numbers each

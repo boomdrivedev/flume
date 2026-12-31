@@ -1388,12 +1388,12 @@ The drive store seam SHALL give the events of version 4 that the host's copy of 
 
 ### Requirement: The claim store names an origin and reads a round
 
-The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL name a place's origin from its repository's folder, its drive and the place's name, or refuse with its words. It SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
+The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL say whether it serves a repository's folder on a drive, or refuse with its words, and SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
 
 #### Scenario: An origin named and refused
 
-- **WHEN** the claim store scenarios `an origin is named` and `an origin is refused` run
-- **THEN** the first names the place's origin, and the second gives the store's words and names no origin
+- **WHEN** the claim store scenarios `a repository is served` and `a repository is refused` run
+- **THEN** the first is served, and the second gives the store's words
 
 #### Scenario: A round read once
 
@@ -1404,6 +1404,15 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
+
+### Requirement: The claim store says whether a person noted a version
+
+The claims seam SHALL say whether a person wrote a note on a version, sent or not, on a drive, or give the words of a read that could not run. A store that says nothing of notes SHALL count as one that holds a note on the version.
+
+#### Scenario: A version noted, and one that is not
+
+- **WHEN** the claim store scenario `whether a person noted a version` reads a version that waits with no note, one that ada noted, and then one where the store cannot be read
+- **THEN** the first has none, the second has one, and the third gives the words
 
 ### Requirement: The claim store reads the round on one version
 
@@ -1967,6 +1976,20 @@ The held state SHALL hold an end `of` `outlives`, with its stage, its start's nu
 - **WHEN** the unit test `an_outlives_end_reads_back` writes and reads such an end of `code`'s start 2 and one of the stage `talk/ease`, and the unit test `a_key_in_another_form_is_refused` reads `outlives/construct`, `outlives//1` and `outlives/construct/01`
 - **THEN** each end reads back unchanged, the first keys as `outlives/code/2`, the second key names the stage `talk/ease`, and each of the three other keys is refused naming the forms a key takes
 
+### Requirement: Git's history gives the refs of many branches in one read
+
+Git's history SHALL give, for each branch asked, the repository's own ref and each remote's as the host's copy holds them, with their commits, from one read of the repository. A branch with no ref SHALL have none, and a ref that cannot be read SHALL say why beside those that can. The read SHALL call no remote and start no git process (`flumes-reads-start-no-git-process`).
+
+#### Scenario: The refs of three branches
+
+- **WHEN** a repository holds a branch that its fetched `origin` holds two commits on, and another cut from it, and both and a branch that it lacks are asked
+- **THEN** the first has its own ref and origin's, each at its commit, the second its own alone, and the third none
+
+#### Scenario: A torn ref
+
+- **WHEN** the unit test `the_refs_of_each_branch_from_one_read` asks a clone for a branch whose own ref names no commit and whose ref of origin's reads, beside a branch that reads
+- **THEN** the torn ref says why it does not read, and each other ref is given with its commit
+
 ### Requirement: Git's history compares two revisions' files
 
 Git's history SHALL give the newest commit that two revisions both hold, and whether two revisions hold the same files, each file's path, content and mode. Each SHALL answer none where it cannot be read, call no remote and start no git process (`flumes-reads-start-no-git-process`).
@@ -2360,3 +2383,12 @@ The agent seam's command SHALL take the start's standing prompt apart from its s
 
 - **WHEN** the agent seam's scenario `the command carries the standing prompt whole` gives a profile that builds the part a standing prompt of many lines, beside settings with other instructions, and then none
 - **THEN** the first command carries the standing prompt as given and not the settings' instructions, and the second carries neither
+
+### Requirement: The claim store says what names the versions of an id
+
+The claim store SHALL give the variables of an agent whose claims carry an id, and none where it takes no such id. It SHALL make the origin that names a version of that id in a store that takes none: none where it does not serve the repository, or words where it could not be asked. A round SHALL be read by both (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: The variable and the origin of an id
+
+- **WHEN** the claim store scenarios `a repository is served` and `a repository is refused` ask for both, of `elb-1`
+- **THEN** each variable holds `elb-1`, the origin that the served repository gives ends with it, and the refused one gives no origin

@@ -639,11 +639,11 @@ The fakes SHALL give the claims seam over a list in memory, shared by every engi
 
 ### Requirement: The fake claim store scripts origins and rounds
 
-The fake claim store SHALL name the origin a test gives it for a place, or refuse with words it is given. It SHALL answer each origin's reads in turn with the rounds a test scripts, the last answered again, and could not read while told. It SHALL give the entry a test gives a version, else one past every entry. It SHALL keep the kinds of claims a test gives it, and SHALL record each call with its origin and drive, in order.
+The fake claim store SHALL serve each repository, or refuse one with words it is given. It SHALL answer each origin's reads in turn with the rounds a test scripts, the last answered again, and could not read while told. It SHALL give the entry a test gives a version, else one past every entry. It SHALL keep the kinds of claims a test gives it, and SHALL record each call with its origin and drive, in order.
 
 #### Scenario: Rounds in turn
 
-- **WHEN** a test scripts the fake claim store to answer `elaboration:acme/study--cache` waiting on `a@1`, then ended accepted, and reads it three times on the drive `local`
+- **WHEN** a test scripts the fake claim store to answer the origin `elb-1` waiting on `a@1`, then ended accepted, and reads it three times on the drive `local`
 - **THEN** the reads give waiting on `a@1`, ended accepted, and ended accepted again, and the fake's log holds the three reads with that origin and `local`
 
 #### Scenario: A read that cannot run while told
@@ -664,6 +664,15 @@ The fake host SHALL give, where a test scripts a scope, the hold words `/host/bi
 
 - **WHEN** the unit test `the_fake_host_scripts_a_hold_and_its_end` asks the fake host for a hold of `s1`, scripts `no user manager` for why it makes no scope and asks for a hold of `s1` again, scripts a scope and asks for a hold of `s2`, scripts `41 sleep` and what runs during the next end, then ends the hold of `s2` twice
 - **THEN** the first hold has no words, no scope and no why, the second has none of the first two and `no user manager`, the third has `/host/bin/hold s2 --` and `hold-s2` and no why, the first end left `41 sleep` and ran what was given during it, the second answered ended and ran nothing, and the log holds the three holds and both ends in order
+
+### Requirement: The fake claim store scripts a person's notes
+
+The fake claim store SHALL hold a note on a version where a test gives it one that was not sent, or a send that notes the version. It SHALL give words while told that it cannot read, and SHALL record each read with its version and drive.
+
+#### Scenario: Notes on the fake
+
+- **WHEN** the claim store scenario `whether a person noted a version` runs against the fake claim store
+- **THEN** it passes
 
 ### Requirement: The fake claim store scripts the round on one version
 
@@ -954,3 +963,12 @@ The fake merge queue SHALL hear each repository's records as they stand, unless 
 
 - **WHEN** the unit test `the_fake_queue_counts_what_it_is_asked` reads what was heard of an open entry twice, moves its base's records, reads it again, reads a branch submitted nowhere, and has the fake hear nothing
 - **THEN** the count of asks is one after the first two reads, two after the third and after the fourth, and the last read says that nothing is heard
+
+### Requirement: The fake claim store is made an older one
+
+The fake claim store SHALL give an agent the variable of its id, and answer a read with the round scripted under that id, else under its origin. Once a test makes it an older store, it SHALL give no variable and read by the origin alone.
+
+#### Scenario: Before and after
+
+- **WHEN** the test `the_fake_claim_store_scripts_rounds_in_turn` scripts one round under `elb-1` and another under its origin, reads both, and then makes the fake an older store and reads again
+- **THEN** the first read gives the round of `elb-1`, and the second that of its origin

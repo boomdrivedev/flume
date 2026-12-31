@@ -243,9 +243,10 @@ fn an_act_past_its_limit_ends_timed_out_and_the_next_try_is_an_act_of_its_own() 
         let again = queued.core(|of, engine| {
             let id = World::id("fix", "one");
             of.queue.hold_none();
+            // flume asks again a minute after a submit that got no answer.
             for _ in 0..3 {
                 engine().settle(Some(&id));
-                of.host.advance(1);
+                of.host.advance(60);
             }
         });
         again.await;

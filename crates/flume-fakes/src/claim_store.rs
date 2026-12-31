@@ -1,15 +1,17 @@
 use crate::{lock, Log};
 use flume_seams::{
-    ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
-    RoundRead, Seconds, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
+    ClaimStore, IntentRead, IntentWords, NotesSent, RoundAct, RoundEnd, RoundNote, RoundRead,
+    Seconds, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// The repository the fake names every origin under where a test names
-/// none for the place.
+/// The repository that the fake makes every origin under.
 pub const CLAIMS_REPOSITORY: &str = "acme";
+
+/// The variable that the fake gives an agent, holding the id of its claims.
+pub const CLAIMS_VARIABLE: &str = "CLAIMS_ORIGIN";
 
 /// The kinds of claims the fake keeps where a test gives none.
 pub const KEPT_KINDS: [&str; 7] = [
@@ -23,9 +25,13 @@ pub const KEPT_KINDS: [&str; 7] = [
 ];
 
 /// The claim store seam as a test scripts it
-/// (a-fake-is-proved-by-its-seams-suite-alone). It names the origin a
-/// test gives for a place, else `elaboration:acme/<place>`, or refuses
-/// with the words it is given. It answers each origin's reads in turn
+/// (a-fake-is-proved-by-its-seams-suite-alone). It serves each repository,
+/// or refuses one with the words it is given, and gives an agent
+/// [`CLAIMS_VARIABLE`] with its id. Told that it is an older store, it gives
+/// none. The origin of an id is `elaboration:acme/<id>`, or as a test gives
+/// it. A round scripted under a read's id answers the read of a store that
+/// takes one, which is logged by the id, else the round of its origin does.
+/// It answers each origin's reads in turn
 /// with the rounds a test scripts, the last answered again, and an origin
 /// with none scripted as waiting on no version, as a store that holds no
 /// version of it answers. It answers a read of the round on one version with
@@ -39,10 +45,11 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// each read of that drive could not run, with its words. It keeps the
 /// kinds of claims a test gives, else [`KEPT_KINDS`]. It holds each intent a
 /// test gives, and no other. While told it cannot read, a read of an
-/// intent could not run either. Each call is logged in order: `origin
-/// <repository> <drive> <place>`, `round <origin> <drive>`, `round_on
+/// intent could not run either. Each call but `variables`
+/// and `origin` is logged in order: `serves
+/// <repository> <drive>`, `round <origin> <drive>`, `round_on
 /// <version> <drive>`, `sends <drive>
-/// <after>`, `proposed_in <version> <drive>`, `withdraw <version> <drive>
+/// <after>`, `proposed_in <version> <drive>`, `noted <version> <drive>`, `withdraw <version> <drive>
 /// <reason>`, `intent <name> <drive>` and `kinds`. A version was proposed in the entry a test gives it, else past
 /// every entry. It withdraws a version that a scripted round waits on, and
 /// a round left with none ends withdrawn by its author; it withdraws
@@ -58,8 +65,7 @@ pub struct FakeClaimStore {
 
 #[derive(Default)]
 struct ClaimsState {
-    origins: BTreeMap<String, OriginNamed>,
-    refused: Option<String>,
+    refused: BTreeMap<String, String>,
     rounds: BTreeMap<String, VecDeque<RoundRead>>,
     versions: BTreeMap<String, RoundRead>,
     unreadable: Option<String>,
@@ -70,6 +76,9 @@ struct ClaimsState {
     files: BTreeMap<String, Vec<PathBuf>>,
     proposed: BTreeMap<String, u64>,
     persons: BTreeSet<String>,
+    noted: BTreeSet<String>,
+    older: bool,
+    origins: BTreeMap<String, String>,
 }
 
 impl Default for FakeClaimStore {
@@ -106,32 +115,27 @@ impl FakeClaimStore {
         *lock(&self.after_sends) = Some(Box::new(act));
     }
 
-    /// The origin the fake names for `place` where a test names none.
-    pub fn origin_of(place: &str) -> String {
-        format!("elaboration:{CLAIMS_REPOSITORY}/{place}")
+    /// The origin the fake makes of `id` where a test gives none.
+    pub fn origin_of(id: &str) -> String {
+        format!("elaboration:{CLAIMS_REPOSITORY}/{id}")
     }
 
-    /// The fake names `origin` for `place` from now.
-    pub fn name_origin(&self, place: &str, origin: &str) {
+    /// The fake takes no correlation id from now, as an older store does:
+    /// it reads by the origin alone.
+    pub fn take_no_correlation(&self) {
+        lock(&self.state).older = true;
+    }
+
+    /// The fake makes `origin` of `id` from now.
+    pub fn name_origin(&self, id: &str, origin: &str) {
+        lock(&self.state).origins.insert(id.into(), origin.into());
+    }
+
+    /// The fake refuses `repository` with `reason` from now.
+    pub fn refuse(&self, repository: &str, reason: &str) {
         lock(&self.state)
-            .origins
-            .insert(place.into(), OriginNamed::Named(origin.into()));
-    }
-
-    /// The fake refuses the origin of `place` with `reason` from now.
-    pub fn refuse_origin(&self, place: &str, reason: &str) {
-        lock(&self.state).origins.insert(
-            place.into(),
-            OriginNamed::Refused {
-                reason: reason.into(),
-            },
-        );
-    }
-
-    /// The fake refuses the origin of every place with `reason` until a
-    /// test clears it with `None`.
-    pub fn refuse_every_origin(&self, reason: Option<&str>) {
-        lock(&self.state).refused = reason.map(Into::into);
+            .refused
+            .insert(repository.into(), reason.into());
     }
 
     /// The reads of `origin` answer `rounds` in turn from now, the last
@@ -161,6 +165,11 @@ impl FakeClaimStore {
     /// A person proposed `version`, and no agent.
     pub fn propose_by_person(&self, version: &str) {
         lock(&self.state).persons.insert(version.into());
+    }
+
+    /// A person wrote a note on `version` and did not send it.
+    pub fn note_on(&self, version: &str) {
+        lock(&self.state).noted.insert(version.into());
     }
 
     /// Each read could not run with `reason` until a test lets it read
@@ -359,25 +368,40 @@ impl ClaimStore for FakeClaimStore {
         self.plugin.get().map(String::as_str)
     }
 
-    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
-        self.log
-            .push(format!("origin {repository} {drive} {place}"));
-        let state = lock(&self.state);
-        if let Some(reason) = &state.refused {
-            return OriginNamed::Refused {
-                reason: reason.clone(),
-            };
+    fn serves(&self, repository: &str, drive: &str) -> Result<(), String> {
+        self.log.push(format!("serves {repository} {drive}"));
+        match lock(&self.state).refused.get(repository) {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(()),
         }
-        state
-            .origins
-            .get(place)
-            .cloned()
-            .unwrap_or_else(|| OriginNamed::Named(FakeClaimStore::origin_of(place)))
     }
 
-    fn round(&self, origin: &str, drive: &str) -> RoundRead {
-        self.log.push(format!("round {origin} {drive}"));
+    fn variables(&self, id: &str) -> BTreeMap<String, String> {
+        match lock(&self.state).older {
+            true => BTreeMap::new(),
+            false => BTreeMap::from([(CLAIMS_VARIABLE.to_string(), id.to_string())]),
+        }
+    }
+
+    fn origin(&self, repository: &str, _drive: &str, id: &str) -> Result<Option<String>, String> {
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let named = state.origins.get(id).cloned();
+        let served = !state.refused.contains_key(repository);
+        Ok(served.then(|| named.unwrap_or_else(|| FakeClaimStore::origin_of(id))))
+    }
+
+    fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead {
         let mut state = lock(&self.state);
+        let origin = correlation
+            .filter(|id| {
+                let scripted = |of: &str| state.rounds.contains_key(of);
+                !state.older && (scripted(id) || !scripted(origin))
+            })
+            .unwrap_or(origin);
+        self.log.push(format!("round {origin} {drive}"));
         if let Some(reason) = &state.unreadable {
             return RoundRead::CouldNotRead {
                 reason: reason.clone(),
@@ -473,6 +497,18 @@ impl ClaimStore for FakeClaimStore {
             }
         }
         VersionWithdrawal::Withdrawn
+    }
+
+    fn noted(&self, version: &str, drive: &str) -> Result<bool, String> {
+        self.log.push(format!("noted {version} {drive}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let sends = state.sends.get(drive).map(|(sends, _)| sends.as_slice());
+        let mut sent = sends.into_iter().flatten().flat_map(|sent| &sent.notes);
+        let of = |note: &SentNote| format!("{}@{}", note.claim, note.version) == version;
+        Ok(state.noted.contains(version) || sent.any(of))
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {

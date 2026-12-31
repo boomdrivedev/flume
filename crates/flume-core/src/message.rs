@@ -619,21 +619,26 @@ impl Engine {
         from: Option<&str>,
         words: &str,
     ) -> Result<String, String> {
+        let key = self.new_message_key(address)?;
+        self.record_under(key, address, from, words)
+    }
+
+    /// A key that no message holds, for one to `address`.
+    pub(crate) fn new_message_key(&self, address: &str) -> Result<String, String> {
         let refused = |why: &str| format!("the message to {address} was not recorded: {why}");
         // A token another message holds is drawn again, so two messages
         // never share a key
         // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
-        let key = loop {
+        loop {
             let key = message_key(address, &token(&self.host.secret()));
             if !self
                 .read_store(HOST_STORE)
                 .map_err(|why| refused(&why))?
                 .holds(&key)
             {
-                break key;
+                return Ok(key);
             }
-        };
-        self.record_under(key, address, from, words)
+        }
     }
 
     /// Records the message `words` to `address` from `from` under `key`, as

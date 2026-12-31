@@ -60,6 +60,7 @@ fn a_rounds_claims_of_long_names_read_back() {
             waiting: claims.clone(),
             unread: None,
             taken: None,
+            ended: None,
         });
     });
     let round = read.stages[0].round.as_ref().expect("the round");
@@ -614,10 +615,11 @@ fn a_finish_names_who_asked() {
     let world = World::new();
     reads_back(&world, &at_work(&world), |next| {
         next.asks.push(CallerAsk::Finish {
-            stage: 0,
+            stage: Some(0),
             words: None,
             by: Some("ops".into()),
             forced: false,
+            close: None,
         });
         next.asks.push(CallerAsk::Retry {
             stage: None,
@@ -991,7 +993,7 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
         (StageState::EndedShort, Some(end))
     };
     for (on, (state, end)) in [
-        ("agent", asks(Some("ops"))),
+        ("answering_agent", asks(Some("ops"))),
         ("person", asks(None)),
         ("restart_after_stop", (StageState::Stopped, None)),
     ] {

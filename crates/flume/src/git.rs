@@ -26,7 +26,7 @@
 
 use gix::bstr::{BString, ByteSlice as _};
 use gix::ObjectId;
-use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
@@ -755,23 +755,34 @@ impl Reader {
     /// is no commit. What it names that cannot be read is refused, so a ref
     /// that stands is never taken for one that is gone.
     pub fn reference(&self, name: &str) -> Result<Option<String>, String> {
+        reference_of(&self.open()?, name)
+    }
+
+    /// The refs of each of `branches`, the repository's own and each remote's,
+    /// by the branch and then by the ref's name, each with its commit or why it
+    /// cannot be read, the repository opened once for all of them.
+    pub fn refs_of(
+        &self,
+        branches: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, RefsRead>, String> {
         let repo = self.open()?;
-        let found = repo
-            .try_find_reference(name)
-            .map_err(|error| format!("the ref {name} could not be read: {error}"))?;
-        let Some(mut found) = found else {
-            return Ok(None);
+        let remotes = remotes(&repo);
+        let refs = |branch: &String| -> RefsRead {
+            let of_remotes = remotes
+                .iter()
+                .map(|remote| format!("refs/remotes/{remote}/{branch}"));
+            std::iter::once(format!("refs/heads/{branch}"))
+                .chain(of_remotes)
+                .filter_map(|name| {
+                    let read = reference_of(&repo, &name).transpose()?;
+                    Some((name, read))
+                })
+                .collect()
         };
-        let unread =
-            |error: String| format!("what the ref {name} names could not be read: {error}");
-        let id = found
-            .peel_to_id()
-            .map_err(|error| unread(error.to_string()))?
-            .detach();
-        let object = repo
-            .find_object(id)
-            .map_err(|error| unread(error.to_string()))?;
-        Ok((object.kind == gix::object::Kind::Commit).then(|| id.to_string()))
+        Ok(branches
+            .iter()
+            .map(|branch| (branch.clone(), refs(branch)))
+            .collect())
     }
 
     /// The repository's default branch: where it has the remote, the
@@ -1081,6 +1092,30 @@ pub fn valid_branch(name: &str) -> bool {
         && !name.starts_with('-')
         && name != "HEAD"
         && gix::refs::FullName::try_from(format!("refs/heads/{name}")).is_ok()
+}
+
+/// The refs of one branch by their names, each with its commit or why it cannot
+/// be read.
+type RefsRead = BTreeMap<String, Result<String, String>>;
+
+/// The commit the ref `name` names in `repo`, as [`Reader::reference`] gives
+/// it.
+fn reference_of(repo: &gix::Repository, name: &str) -> Result<Option<String>, String> {
+    let found = repo
+        .try_find_reference(name)
+        .map_err(|error| format!("the ref {name} could not be read: {error}"))?;
+    let Some(mut found) = found else {
+        return Ok(None);
+    };
+    let unread = |error: String| format!("what the ref {name} names could not be read: {error}");
+    let id = found
+        .peel_to_id()
+        .map_err(|error| unread(error.to_string()))?
+        .detach();
+    let object = repo
+        .find_object(id)
+        .map_err(|error| unread(error.to_string()))?;
+    Ok((object.kind == gix::object::Kind::Commit).then(|| id.to_string()))
 }
 
 /// The commit `revision` names in `repo`, or why it names none.
@@ -1905,6 +1940,37 @@ pub(crate) mod tests {
         assert_eq!(counted, "1", "git counts as the reader does");
         let lacked = reader.origin_lacks("refs/heads/none");
         assert_eq!(lacked, Err("refs/heads/none names no commit".to_string()));
+    }
+
+    /// One read of a clone gives its own ref and origin's of each branch asked,
+    /// none of a branch that it lacks, and says why one cannot be read beside
+    /// the other refs of its branch.
+    #[test]
+    fn the_refs_of_each_branch_from_one_read() {
+        let scratch = Scratch::new("refs-of");
+        let (clone, tip) = cloned(&scratch, "");
+        let at = Path::new(&clone);
+        let branch = git(at, &["symbolic-ref", "--short", "HEAD"]);
+        git(at, &["commit", "--quiet", "--allow-empty", "-m", "by hand"]);
+        let own = git(at, &["rev-parse", "HEAD"]);
+        std::fs::write(at.join(".git/refs/heads/torn"), "no commit").expect("a torn ref");
+        let of_origin = at.join(".git/refs/remotes/origin");
+        std::fs::create_dir_all(&of_origin).expect("origin's refs");
+        std::fs::write(of_origin.join("torn"), format!("{tip}\n")).expect("origin's ref");
+        let asked = [branch.as_str(), "lacking", "torn"].map(str::to_string);
+        let read = Reader::at(&clone).refs_of(&BTreeSet::from(asked));
+        let mut read = read.expect("the clone reads");
+        let refs = BTreeMap::from([
+            (format!("refs/heads/{branch}"), Ok(own)),
+            (format!("refs/remotes/origin/{branch}"), Ok(tip.clone())),
+        ]);
+        assert_eq!(read.remove(&branch), Some(refs));
+        assert_eq!(read.remove("lacking"), Some(BTreeMap::new()));
+        let mut torn = read.remove("torn").expect("the branch with a torn ref");
+        assert_eq!(torn.remove("refs/remotes/origin/torn"), Some(Ok(tip)));
+        let why = torn.remove("refs/heads/torn").expect("the torn ref");
+        let why = why.expect_err("it names no commit");
+        assert!(why.contains("refs/heads/torn"), "{why}");
     }
 
     /// main-checkouts' acts: each write a keep makes, through the child

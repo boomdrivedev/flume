@@ -285,7 +285,9 @@ impl Index {
         }
         self.unread_offers |= entry.unread.is_some();
         if OFFER_EVENTS.contains(&entry.name) {
-            if let Some(launch) = field("launch") {
+            // Version 10 names the launch in `launch_id`, each earlier one in
+            // `launch`.
+            if let Some(launch) = field("launch_id").or_else(|| field("launch")) {
                 self.launches.entry(launch).or_default().push(at);
             }
         }

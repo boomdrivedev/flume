@@ -55,6 +55,17 @@ pub struct WatchBegun {
     pub at_once: usize,
 }
 
+/// How far a settle of a place in its own task went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// It took each step that the place allowed.
+    Whole,
+    /// It ended at its first step, the read of the folder of a place that is
+    /// over and kept for what lies there, since something still keeps it.
+    /// `changed` where what keeps it is not what was held.
+    AtFirstStep { changed: bool },
+}
+
 /// An engine's hold on one place's settle, which lets go of the host's
 /// lock over it once dropped, where it took one.
 pub(crate) struct Settling<'a> {
@@ -156,8 +167,9 @@ impl Engine {
     /// reads every place once, and from then on only those that did not read,
     /// and works out from memory when each place wakes ([`Engine::ring`]).
     /// It says first what moved a place and nobody announced, as a fault.
-    /// So it names no place to settle: flume host settles each place that its
-    /// clock rings for in the place's own task, [`Engine::settle_beside`], no
+    /// It names one kind of place to settle: a base place whose branch or base
+    /// a hand moved ([`Engine::moved_by_hand`]). flume host settles those, and
+    /// each place that its clock rings for, in the place's own task, [`Engine::settle_beside`], no
     /// more at once than the host's settings give, so a place whose settle
     /// waits on another tool holds no other place and not the watch. It ends
     /// the look with [`Engine::end_look`] (places-are-independent,
@@ -169,7 +181,7 @@ impl Engine {
             self.know_every();
             self.times_again();
             self.wake_the_hosts_queues();
-            (vec![], vec![])
+            (self.moved_by_hand(), vec![])
         })
     }
 
@@ -226,9 +238,19 @@ impl Engine {
     /// over (flume-host-decides-each-places-events-in-turn).
     /// The room that it frees wakes the seats' own queue, which starts what
     /// waits, so it looks over no other place for that.
-    pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
+    /// The first step for a place that is over and kept for what lies in its
+    /// folder is one read of that folder. Where something still keeps the
+    /// place, the settle ends there and reads nothing else; where nothing does,
+    /// it goes on to the tidy ([`Engine::still_kept`]).
+    pub fn settle_beside(&self, id: &PlaceId) -> Option<Settled> {
         let settling = self.settling(id, false)?;
-        Some(self.settle_held(id, Some(settling), Tells::Everyone))
+        // Before the first read, so what moves the place meanwhile wakes it.
+        self.store.wakes().settles(id, self.host.now());
+        if let Some(changed) = self.still_kept(id) {
+            return Some(Settled::AtFirstStep { changed });
+        }
+        self.settle_held(id, Some(settling), Tells::Everyone);
+        Some(Settled::Whole)
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is
@@ -608,6 +630,9 @@ impl Engine {
     ) -> Tidied {
         self.store.wakes().settles(id, self.host.now());
         let read = self.store.read(id);
+        if read.is_none() {
+            self.settles_again(id);
+        }
         let _pass = read
             .as_ref()
             .map(|read| self.history.pass([&read.state.place]));
@@ -640,6 +665,10 @@ impl Engine {
         // Before any step, so a talk with a send back to read is not
         // hibernated in this settle.
         self.read_talks_rounds(id);
+        // What waited as the elaboration was closed is withdrawn once its
+        // agent ended, before the next stage starts, which waits for none of
+        // it.
+        let withdrew = self.withdraw_closed(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
@@ -652,6 +681,9 @@ impl Engine {
         }
         self.record(id);
         self.end_live_holds(id, &mut asked);
+        if !withdrew {
+            self.withdraw_closed(id);
+        }
         self.collect_take(id);
         self.contested(id);
         self.forecast_base(id);
@@ -835,6 +867,9 @@ impl Engine {
             Phase::Tidied { .. } => return self.settle_tidied(id, tidied),
             Phase::Live => {}
         }
+        if crate::elaborations::runs_nothing_more(&held) {
+            return self.end_closed(id, &held);
+        }
         if self.submission(&held) {
             return true;
         }
@@ -940,12 +975,14 @@ impl Engine {
     /// nothing. True once its exit is heard
     /// (a-conversation-ends-only-on-its-callers-finish,
     /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
-    fn end_finished(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+    pub(crate) fn end_finished(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let Some(start) = left_by_finish(held, index) else {
             return false;
         };
+        // A close ends it whatever it does (an-elaboration-stays-open-until-it-is-closed).
+        let forced = held.closed.is_some() && held.stages[index].state == StageState::Finished;
         if self.observe(id, start, crate::Look::Life).exited()
-            || !self.read_agent(id, start).quiet()
+            || !(forced || self.read_agent(id, start).quiet())
             || self.close_agent(id, start).is_err()
         {
             return false;
@@ -1241,8 +1278,8 @@ pub(crate) fn left_by_finish(held: &HeldState, index: usize) -> Option<&StartHel
         answered: start.answered,
     };
     let mut ends = held.ends.iter();
-    ends.any(|end| end.answer.is_none() && end.of.end_key() == asked)
-        .then_some(start)
+    let closed = held.closed.is_some() && stage.state == StageState::Finished;
+    (closed || ends.any(|end| end.answer.is_none() && end.of.end_key() == asked)).then_some(start)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
-//! The claim store seam: the store of claims a stage proposes to. It
-//! names a place's origin, reads the person's round on an origin once,
+//! The claim store seam: the store of claims a stage proposes to. It says
+//! whether it serves a repository, gives the variables of an agent whose
+//! claims carry an origin, reads the person's round on an origin once,
 //! reads the person's sends of notes after a reader's position, withdraws
 //! a version for the agent that proposed it, reads an intent with the claims accepted
 //! under it, gives the kinds of claims its store keeps, and names the files
@@ -17,6 +18,7 @@
 
 use crate::Seconds;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// The store of claims a repository's stages propose to. Each call
@@ -30,17 +32,34 @@ pub trait ClaimStore: Send + Sync {
         None
     }
 
-    /// The origin each claim a stage of the place `place` proposes names,
-    /// for the repository at `repository` on the drive `drive`, or the
-    /// store's words where it cannot name one. `place` is the place's
-    /// folder name, `<kind>--<name>`
+    /// Whether the store serves the repository at `repository` on the drive
+    /// `drive`, or its words where it does not
     /// (a-places-drive-is-the-one-its-launch-names).
-    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed;
+    fn serves(&self, repository: &str, drive: &str) -> Result<(), String>;
 
-    /// The person's round on `origin`, read once on the drive `drive`,
-    /// with no wait on its end
+    /// The variables of an agent whose claims carry the correlation id `id`,
+    /// by which the store writes it on each version that the agent proposes,
+    /// and takes no origin of an elaboration beside it. None for an older
+    /// store, which knows no such id, and for one that cannot be asked, since
+    /// a store that takes the id takes an origin alone too. A store is asked
+    /// with nothing written
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+    fn variables(&self, id: &str) -> BTreeMap<String, String>;
+
+    /// The origin by which an agent of a place whose claims carry the id
+    /// `id` names a version in an older store, for the repository at
+    /// `repository` on the drive `drive`. None where the store does not serve
+    /// that repository, so no version of it has one; or the words of a store
+    /// that could not be asked.
+    fn origin(&self, repository: &str, drive: &str, id: &str) -> Result<Option<String>, String>;
+
+    /// The person's round on what one place proposed, read once on the drive
+    /// `drive`, with no wait on its end: the versions of `correlation`, where
+    /// one is given and the store takes one, and those of `origin`, which a
+    /// place that began under an older store named. An `origin` that is the id
+    /// itself names none
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
-    fn round(&self, origin: &str, drive: &str) -> RoundRead;
+    fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead;
 
     /// The person's round on `version` alone, a `<name>@<version>` as a round
     /// names it, or on the newer draft that took its place, read once on the drive
@@ -60,6 +79,12 @@ pub trait ClaimStore: Send + Sync {
     /// proposed, stay as they are, so a repeat withdraws nothing twice
     /// (the-author-of-a-proposal-withdraws-it).
     fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal;
+
+    /// Whether a person wrote a note on `version`, a `<name>@<version>` as a
+    /// round names it, on the drive `drive`, sent or not, or the words of a
+    /// read that could not run. A store that keeps no such notes to read says
+    /// that one did, so what a person may have written on is left alone.
+    fn noted(&self, version: &str, drive: &str) -> Result<bool, String>;
 
     /// Each send of the person's notes on the drive `drive` after the
     /// entry `after` of the store's log, the oldest first, with the
@@ -123,14 +148,6 @@ pub enum IntentRead {
 pub struct IntentWords {
     pub text: String,
     pub version: String,
-}
-
-/// origin: the origin a place's claims name, or why the store names none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OriginNamed {
-    Named(String),
-    Refused { reason: String },
 }
 
 /// round: the person's round on an origin as one read found it. Waiting
@@ -261,7 +278,8 @@ pub struct SentNote {
     /// The words selected in the paragraph, none where it is on the
     /// whole paragraph.
     pub selected: Option<SelectedWords>,
-    /// The origin of the version it is on, as the store names origins,
-    /// none where that version names none.
+    /// The origin of the version it is on, as the store names origins, else
+    /// the correlation id that the version carries; none where that version
+    /// names neither.
     pub origin: Option<String>,
 }

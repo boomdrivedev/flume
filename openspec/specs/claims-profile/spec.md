@@ -1,28 +1,9 @@
 # claims-profile Specification
 
 ## Purpose
-The claims seam's `boom` profile: how flume names a place's origin in Boom, reads the person's round on it with `boom wait`, and which boom it needs (`boom-wait-returns-when-the-persons-round-ends`, `a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+The claims seam's `boom` profile: what names a place's claims in Boom, how flume reads the person's round on it with `boom wait`, and which boom it needs (`boom-wait-returns-when-the-persons-round-ends`, `a-stage-that-proposes-waits-on-the-persons-round-in-boom`). In an elaboration, the origin is the elaboration's id in each of its places, and the profile withdraws what still waits once it is closed.
 
 ## Requirements
-
-### Requirement: The origin is Boom's repository and the place's name
-
-The boom profile SHALL name a place's origin `elaboration:<repository>/<place>`. `<repository>` SHALL be the name of the repository Boom finds for the repository's folder, as `boom query` finds it there on the place's drive, and `<place>` the place's folder name, `<kind>--<name>`. Where Boom finds no repository, the profile SHALL refuse with boom's words; where the place's name is not of the form an elaboration's name takes, it SHALL refuse naming the name.
-
-#### Scenario: An origin named
-
-- **WHEN** the stand-in boom finds the repository `acme` for a scratch repository's folder, and the profile names the origin of the place `study--cache`
-- **THEN** the origin is `elaboration:acme/study--cache`, and the stand-in recorded `boom query` run in the repository's folder with `--drive` and the place's drive
-
-#### Scenario: A repository Boom does not serve
-
-- **WHEN** the stand-in boom refuses the folder with "boom query answers for a repository: name it with --repository, or register its remote with boom repo add"
-- **THEN** the origin is refused with those words
-
-#### Scenario: A name an elaboration cannot take
-
-- **WHEN** the profile names the origin of the place `study--cache_1`
-- **THEN** it is refused naming `study--cache_1` and the form of an elaboration's name, lowercase letters, digits and hyphens
 
 ### Requirement: The round is boom wait's answer
 
@@ -58,6 +39,30 @@ The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s
 - **WHEN** the stand-in boom exits 3 with a `boom-not-run/1` answer, and then boom is on no folder of `PATH`
 - **THEN** each read is one that could not run, the first with boom's words and the second naming boom
 
+### Requirement: A round is found by the place's correlation id where boom takes one
+
+The boom profile SHALL read from `boom wait --help`, once for each build of boom, whether boom takes `--correlation`. A round SHALL be read from one that does by the place's correlation id and by its origin too, and from an older boom by the origin alone. It SHALL go on while a version of either waits, and else be the last that ended, with the acts of both where they were one round (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: A boom that takes a correlation id
+
+- **WHEN** the help of the stand-in boom names `--correlation`, a version of the place's id was accepted, none names its origin, and the round is read twice
+- **THEN** each read ended accepted, and the stand-in recorded `wait --help` once, and at each read `wait` with `--correlation` and then with `--origin`
+
+#### Scenario: An older boom's round
+
+- **WHEN** the help of the stand-in boom names no `--correlation`, and the round is read with a correlation id
+- **THEN** the stand-in recorded `wait` with `--origin` alone
+
+#### Scenario: A place that began under an older boom
+
+- **WHEN** a boom that takes a correlation id gives, in turn, an accept under the origin and nothing under the id, a version that waits under the id, one that waits under each, and a send back under the id after the accept under the origin
+- **THEN** the round ended accepted, then waits on the one, then on both, and then ended sent back, with the accept too only where the version sent back was proposed before it
+
+#### Scenario: A boom that cannot be asked
+
+- **WHEN** `boom wait --help` exits 1, and then 0
+- **THEN** the round is a read that could not run and the profile says that boom takes no id, and then boom is asked again
+
 ### Requirement: The round on one version is boom wait's answer too
 
 The boom profile SHALL read the round on one version by `boom wait --timeout 0s --json -- <version>` on the place's drive, as it reads the round on an origin. The tools layer SHALL hold that read to the pinned boom too, on a version sent back while another of its origin waits.
@@ -80,6 +85,15 @@ The boom profile SHALL read a version by `boom show --json` on the drive, named 
 
 - **WHEN** the stand-in boom shows `a@1` accepted, and then proposed by ada
 - **THEN** the first is closed and the second a person's, and the stand-in recorded no `withdraw` for either
+
+### Requirement: Whether a person noted a version is boom show's answer
+
+The boom profile SHALL read whether a person wrote a note on a version, sent or not, from the `notes` of `boom show --json` on the drive. An answer with no such field SHALL count as one with a note, so the version is left alone. Any other exit or answer SHALL be a read that could not run, with boom's words.
+
+#### Scenario: A version with a note
+
+- **WHEN** the stand-in boom shows `a@1` with no note, then with one, then with no field of notes, and then exits 3 with a `boom-not-run/1` answer
+- **THEN** the first has no note, the next two count as noted, and the last could not run, with boom's words
 
 ### Requirement: A withdrawal that boom does not take is read again
 
@@ -148,12 +162,17 @@ The tree SHALL pin boom 0.51.0, and the tools layer SHALL hold the boom profile 
 
 ### Requirement: The sends are boom sends' answer
 
-The boom profile SHALL read the sends by `boom sends --after <entry> --json` on the drive, named with `--drive`. Exit 0 with a `boom-sends/1` answer SHALL give its `head` as the last entry and each send with its entry, person, time and notes, a note's origin the `reference` of its `elaboration`, or none where that is null. Any other exit or answer SHALL be a read that could not run, with boom's words.
+The boom profile SHALL read the sends by `boom sends --after <entry> --json` on the drive, named with `--drive`. Exit 0 with a `boom-sends/1` answer SHALL give its `head` as the last entry and each send with its entry, person, time and notes, a note's origin the `reference` of its `elaboration`, else its `correlation`, or none where it has neither. Any other exit or answer SHALL be a read that could not run, with boom's words.
 
 #### Scenario: A send of two notes
 
 - **WHEN** the stand-in boom exits 0 with a `boom-sends/1` answer whose `head` is 3720, holding ada's send in entry 3712 of a note on paragraph 2 of `a@1`, whose `elaboration` gives the reference `elaboration:acme/study--cache`, and a note with selected words whose `elaboration` is null
 - **THEN** the read gives the last entry 3720 and the send with entry 3712, ada, its time and both notes, the first with the origin `elaboration:acme/study--cache`, the second with no origin and its selected words, the words before them and after them; and the stand-in recorded `sends`, `--after` with the position, `--json` and `--drive` with the drive
+
+#### Scenario: A note on a version of a correlation id
+
+- **WHEN** the stand-in boom gives a note whose `elaboration` is null and whose `correlation` is `8582483ba23ccfa3592caa6cab768bee`
+- **THEN** the note's origin is that id
 
 #### Scenario: No send after the position
 
@@ -187,3 +206,40 @@ The words that the boom profile gives of an intent SHALL be the accepted version
 
 - **WHEN** the test `the_boom_profile_reads_an_intent` has the stand-in boom list `checkout-is-quick` and show it with an accepted version, a newer one that waits, and two claims, one accepted and one proposed
 - **THEN** the read gives the accepted version, its subject and body, and the accepted claim with its version
+
+### Requirement: The boom profile gives the variable of an id
+
+Where `boom wait --help` names `--correlation`, the boom profile SHALL give `BOOM_CORRELATION` with the id as the one variable of an agent whose place keeps it. Where it does not, or boom cannot be asked, the profile SHALL give none. It SHALL take that variable out of the environment of each `boom` that it runs itself (`a-version-carries-the-correlation-id-of-the-place-that-proposed-it`).
+
+#### Scenario: The variable
+
+- **WHEN** the test `the_boom_profile_gives_the_variable_of_an_id` asks a boom that takes a correlation id for the variables of `elb-1`, and then reads a round with the variable set in flume's own environment
+- **THEN** the profile gives `BOOM_CORRELATION=elb-1` alone, and the stand-in ran without it
+
+### Requirement: The origin of an id
+
+The boom profile SHALL make the origin `elaboration:<repository>/<id>` of an id, by which a version is named in a boom that takes no correlation id. `<repository>` SHALL be the repository that `boom query` finds for the repository's folder on the place's drive, asked once of each build of boom. It SHALL make none where Boom does not serve the folder, and SHALL say why where boom could not be asked or the id is not of the form that an elaboration's name takes.
+
+#### Scenario: An origin of an id
+
+- **WHEN** the test `the_boom_profile_makes_the_origin_of_an_id` has the stand-in find `acme` for a folder, and asks for the origin of one id twice
+- **THEN** each is `elaboration:acme/<id>`, and boom was asked once
+
+#### Scenario: No origin
+
+- **WHEN** the same test has the stand-in refuse the folder with exit 2, and then exit 3
+- **THEN** the first makes no origin, the second is a read that could not run, and boom is asked again
+
+#### Scenario: A name that an elaboration cannot take
+
+- **WHEN** the same test asks for the origin of `study--cache_1`
+- **THEN** it is refused naming `study--cache_1` and the form of an elaboration's name, and boom is not asked
+
+### Requirement: A repository that Boom does not serve
+
+The boom profile SHALL say whether Boom serves the repository's folder, as `boom query` finds it there on the place's drive, and SHALL refuse with boom's words where it does not.
+
+#### Scenario: Served, and not
+
+- **WHEN** the test `the_boom_profile_says_whether_boom_serves_a_repository` has the stand-in find `acme` for a folder, and then refuse it with "boom query answers for a repository: name it with --repository, or register its remote with boom repo add"
+- **THEN** the first is served, the second is refused with those words, and the stand-in recorded `boom query` run in the folder with `--drive` and the place's drive each time

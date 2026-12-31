@@ -8,6 +8,17 @@ pub use flume_seams::{Act, WaitingOn, Waits};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The session that a retry left as it started its stage anew: the stage, the
+/// id of the session where its program's record gives one, and whether its
+/// resume waited for room, else it slept. Its transcript is kept.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionLeft {
+    pub stage: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    pub waited_for_room: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(clippy::large_enum_variant)] // One answer lives at a time.
@@ -74,6 +85,10 @@ pub enum Answer {
         tidy: Option<Tidied>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
+        /// The session of a sleeping conversation that a retry left, none
+        /// where it left none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<SessionLeft>,
     },
     /// The places a settle read, and what its tidies did.
     Settled { places: Vec<PlaceId>, tidy: Tidied },
@@ -574,10 +589,15 @@ pub struct PlaceStatus {
     pub messages: Vec<PendingMessage>,
     /// The origin each claim its stages that propose names, as its launch
     /// kept it, apart from the clone's git origin; none for a place whose
-    /// kind proposes nothing
+    /// repository binds no claims profile
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims_origin: Option<String>,
+    /// The elaboration that the place runs, and how it stands; none for a
+    /// place of no elaboration
+    /// (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<ElaborationStatus>,
     /// The id that the caller gave the launch, or that of the offer it came
     /// from; none where the caller gave none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -695,6 +715,12 @@ pub struct PlaceStatus {
     /// and since when it waits; none where no stage waits so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_on_session: Option<SessionWait>,
+    /// Since when flume host cannot reach the merge queue, for a place that
+    /// waits on it; none where the place waits on anything else or on nobody,
+    /// and while the merge queue is reached
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_queue_unreached_since: Option<Seconds>,
     /// The place's priority, its caller's.
     #[serde(default)]
     pub priority: i64,
@@ -839,6 +865,12 @@ pub struct PlaceStatus {
     /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_read: Option<LastReadStatus>,
+    /// When the facts of a place whose work is over were read, in seconds
+    /// since 1970: they stand as read then until something names the place.
+    /// None for every other place, whose facts are read again within the
+    /// minute (flume-host-answers-status-from-the-status-it-keeps).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<Seconds>,
 }
 
 /// A base place's newest take of its base as status gives it: its number
@@ -2491,11 +2523,12 @@ pub struct StageStatus {
     /// order it took them, each with the question it answered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<SessionAnswer>,
-    /// Whether its kind hibernates the stage; false, written by no field,
+    /// Whether flume hibernates the stage, as its kind says or as the talk of
+    /// an open elaboration; false, written by no field,
     /// where it does not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hibernates: bool,
-    /// For a stage whose kind hibernates it, its current start's
+    /// For a stage that flume hibernates, its current start's
     /// `hibernate_after` as written, with the layer it came from, flume's
     /// own hour named `default`; none before its first start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2563,6 +2596,79 @@ impl StageWait {
     }
 }
 
+/// The elaboration that a place runs, as status gives it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElaborationStatus {
+    pub id: String,
+    pub stands: ElaborationStands,
+    /// Since when it stands so, none while its agent works and where flume
+    /// does not know it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Seconds>,
+    /// The versions that wait on the person.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
+    /// Each answer that its agent was not told of yet, which its next words
+    /// begin with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untold: Vec<RoundAct>,
+    /// The versions that were sent back with notes that its agent, quiet now,
+    /// did not answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unanswered: Vec<String>,
+    /// Why the last read of its rounds could not run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    /// Who closed it, none where nobody gave a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_by: Option<String>,
+    /// Each stage that the close passed over, since it talks or delivers
+    /// claims and nobody is there to answer it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passed_over: Vec<String>,
+    /// What the close still owes the claim store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owed: Option<String>,
+}
+
+impl ElaborationStatus {
+    /// How it stands, in words
+    /// (an-elaboration-stays-open-until-it-is-closed).
+    pub fn words(&self) -> String {
+        let since = |words: &str| match self.since {
+            Some(since) => format!("{words} since {}", rfc3339_of(since)),
+            None => words.to_string(),
+        };
+        match self.stands {
+            ElaborationStands::Works => "its agent works".into(),
+            ElaborationStands::Waits => "waits on the person".into(),
+            ElaborationStands::Idle if !self.unanswered.is_empty() => {
+                format!("{}, your notes aren't answered", since("open and idle"))
+            }
+            ElaborationStands::Idle => since("open and idle"),
+            ElaborationStands::Closed => match &self.closed_by {
+                Some(by) => format!("closed by {by}"),
+                None => "closed".into(),
+            },
+        }
+    }
+}
+
+/// How an elaboration stands in its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ElaborationStands {
+    /// An agent of it works.
+    Works,
+    /// It waits on the person: a version waits for their round, or a question
+    /// for their answer.
+    Waits,
+    /// It is open, and nothing of it works or waits.
+    Idle,
+    /// It was closed.
+    Closed,
+}
+
 /// The person's round a stage waits on, as status gives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundStatus {
@@ -2570,6 +2676,9 @@ pub struct RoundStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<String>,
     pub since: Seconds,
+    /// When the round was answered, where the stage stands idle since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Seconds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<String>,
 }
@@ -2917,6 +3026,10 @@ pub struct Tidied {
     /// it is over because it landed; none for any other act.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landed: Vec<PlaceLanded>,
+    /// Each place dropped on purpose, with what it proposed that waited and
+    /// was taken back of the claim store.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taken_back: Vec<TakenBack>,
 }
 
 impl Tidied {
@@ -2928,7 +3041,20 @@ impl Tidied {
         self.terminal.extend(other.terminal);
         self.worktree_claims_kept.extend(other.worktree_claims_kept);
         self.landed.extend(other.landed);
+        self.taken_back.extend(other.taken_back);
     }
+}
+
+/// The versions, each `<name>@<version>`, that stood in the claim store as
+/// their place was dropped and that flume withdrew: they waited on a person, or
+/// they were `drafts`, of an elaboration that stays open
+/// (the-author-of-a-proposal-withdraws-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakenBack {
+    pub place: PlaceId,
+    pub versions: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drafts: bool,
 }
 
 /// A place whose work landed as `commit` before its caller's drop.

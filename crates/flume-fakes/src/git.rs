@@ -1,5 +1,5 @@
 use crate::{lock, Log};
-use flume_seams::{History, OriginBranch, RemoteHead, Revision, Touch, ORIGIN};
+use flume_seams::{BranchRefs, History, OriginBranch, RemoteHead, Revision, Touch, ORIGIN};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +46,10 @@ struct GitState {
     unread: BTreeSet<Revision>,
     /// The branches whose head no read of the core's gives.
     heads_unread: BTreeSet<(String, String)>,
+    /// The branches, by their repository, whose ref of origin's no read gives.
+    origins_unread: BTreeSet<(String, String)>,
+    /// The repositories whose refs no read gives.
+    refs_unread: BTreeSet<String>,
 }
 
 /// A remote's branches, or why a fetch of it fails.
@@ -239,6 +243,26 @@ impl FakeGit {
         };
     }
 
+    /// Whether [`History::refs_held`] says that origin's ref of `branch`, as
+    /// the host's copy holds it, cannot be read.
+    pub fn origin_unread(&self, repository: &str, branch: &str, unread: bool) {
+        let mut state = lock(&self.state);
+        let key = (repository.to_string(), branch.to_string());
+        match unread {
+            true => state.origins_unread.insert(key),
+            false => state.origins_unread.remove(&key),
+        };
+    }
+
+    /// Whether [`History::refs_held`] says that `repository` cannot be read.
+    pub fn refs_unread(&self, repository: &str, unread: bool) {
+        let mut state = lock(&self.state);
+        match unread {
+            true => state.refs_unread.insert(repository.to_string()),
+            false => state.refs_unread.remove(repository),
+        };
+    }
+
     /// `branch` made to point at `revision`, made or moved.
     pub fn set_branch(&self, repository: &str, branch: &str, revision: &Revision) {
         lock(&self.state)
@@ -389,6 +413,49 @@ impl FakeGit {
             Some(revision) => OriginBranch::At { revision },
             None => OriginBranch::Lacks,
         }
+    }
+
+    /// The refs of each of `branches` as the host's copy holds them, one that no
+    /// read gives with words that say so.
+    fn refs_held(
+        &self,
+        repository: &str,
+        branches: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, BranchRefs>, String> {
+        let state = lock(&self.state);
+        if state.refs_unread.contains(repository) {
+            return Err(format!("{repository} could not be read"));
+        }
+        let unread = |name: String| {
+            let why = format!("the ref {name} could not be read");
+            (name, Err(why))
+        };
+        let refs = |branch: &String| -> BranchRefs {
+            let key = (repository.to_string(), branch.clone());
+            let own = state
+                .branches
+                .get(&key)
+                .map(|head| (format!("refs/heads/{branch}"), Ok(head.clone())));
+            let copies = state
+                .copies
+                .iter()
+                .filter(|((at, _, of), _)| at == repository && of == branch)
+                .map(|((_, remote, _), head)| {
+                    (format!("refs/remotes/{remote}/{branch}"), Ok(head.clone()))
+                });
+            let mut refs: BranchRefs = own.into_iter().chain(copies).collect();
+            if state.heads_unread.contains(&key) {
+                refs.extend([unread(format!("refs/heads/{branch}"))]);
+            }
+            if state.origins_unread.contains(&key) {
+                refs.extend([unread(format!("refs/remotes/{ORIGIN}/{branch}"))]);
+            }
+            refs
+        };
+        Ok(branches
+            .iter()
+            .map(|branch| (branch.clone(), refs(branch)))
+            .collect())
     }
 
     pub fn delete_branch(&self, repository: &str, branch: &str) {
@@ -634,6 +701,15 @@ impl History for FakeHistory {
     fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {
         self.log.push(format!("origin_held {repository} {branch}"));
         self.git.origin_held(repository, branch)
+    }
+
+    fn refs_held(
+        &self,
+        repository: &str,
+        branches: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, BranchRefs>, String> {
+        self.log.push(format!("refs_held {repository}"));
+        self.git.refs_held(repository, branches)
     }
 
     /// The URL [`FakeGit::set_origin_url`] left; unlogged, since every

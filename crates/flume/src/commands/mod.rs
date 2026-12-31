@@ -220,6 +220,23 @@ enum Command {
         /// refuses the finish.
         #[arg(long)]
         owes_nothing: bool,
+        /// Close the elaboration that the place runs, and say whether the
+        /// stages after its talk run: `run`, or `skip` to end the place at
+        /// once. Together with `--boom-entry`.
+        #[arg(
+            long,
+            value_enum,
+            value_name = "run|skip",
+            conflicts_with = "owes_nothing"
+        )]
+        later_stages: Option<LaterStages>,
+        /// The newest entry of Boom's log as the elaboration closed, or 0.
+        /// Together with `--later-stages`.
+        #[arg(long, value_name = "NUMBER", conflicts_with = "owes_nothing")]
+        boom_entry: Option<u32>,
+        /// Who closed the elaboration.
+        #[arg(long, value_name = "NAME")]
+        by: Option<String>,
     },
     /// Give up the place's work.
     Drop(Forced),
@@ -247,6 +264,9 @@ enum Command {
     /// works.
     Retry {
         place: String,
+        /// The stage to start again, as `--stage` names it.
+        #[arg(value_name = "STAGE", conflicts_with_all = ["stage", "submission"])]
+        named: Option<String>,
         /// The stage to start again; the current one where none is named.
         #[arg(long, conflicts_with = "submission")]
         stage: Option<String>,
@@ -267,6 +287,23 @@ enum Command {
         /// it took or the move the place waits on now.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
+        /// Ask back on the question that the stage's agent stopped short
+        /// with, in place of an answer: `--words` says what. The question
+        /// ends with no answer, and the agent goes on in its session, told
+        /// that nothing is answered and how it asks the same questions again
+        /// with a reply. What it made before still counts. Refused where no
+        /// agent asked anything, as where flume ended the stage itself.
+        #[arg(
+            long,
+            requires = "words",
+            conflicts_with_all = ["submission", "force", "answers"]
+        )]
+        ask_back: bool,
+        /// What you had picked in the set before you asked back, as the JSON
+        /// of its answers (`flume answered --help` gives the form). It is
+        /// kept beside what you asked, and is no answer.
+        #[arg(long, value_name = "JSON", requires = "ask_back")]
+        picked: Option<String>,
     },
     /// Remove what is over.
     Tidy { place: Option<String> },
@@ -607,6 +644,13 @@ enum Command {
     },
 }
 
+/// Whether the stages after the talk of a closed elaboration run.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum LaterStages {
+    Run,
+    Skip,
+}
+
 #[derive(Debug, Subcommand)]
 enum KindsCommand {
     /// Record each kind, named whole as `<source>/<name>@<version>`, at
@@ -824,6 +868,10 @@ struct LaunchArgs {
     /// where none is named.
     #[arg(long)]
     intent: Option<String>,
+    /// The elaboration the place runs, by its id in Rollway's store, for a
+    /// tool that starts elaborations; none where none is named.
+    #[arg(long, value_name = "ID")]
+    elaboration: Option<String>,
     /// The words of that intent, and its signals where you have them, which
     /// each agent starts with whose stage lists `intent` in its `context`; what the claims store that the
     /// repository binds holds for the intent's name where none are given.
@@ -1175,6 +1223,12 @@ Each question has a `text`, and what of these it needs:
 
 `writes` lists what the design book then holds: a `claim`, its `paragraph` and the `words`, and the `context` of a new claim.
 Beside `questions`, `view` names an artifact of the work that shows them, such as mockups.
+
+Where a person asked back in place of an answer, ask the same questions again, with two fields beside them:
+  replies      what you say to each thing that they asked: a list, each with `asked`, their words, and `words`, yours
+  follows      the id of the question that they asked back on, which came with their words
+Both stand or neither, and `follows` names a question of this place that was asked back on.
+
 A person can always answer in their own words."#;
 
 /// The form of the answers to a set of questions, for the agent that
@@ -1871,7 +1925,20 @@ fn act(
         }
         Command::Finish {
             forced,
+            later_stages,
+            boom_entry,
+            by,
+            ..
+        } if later_stages.is_some() || boom_entry.is_some() => {
+            let place = named(&forced.place)?;
+            let later = later_stages.map(|later| matches!(later, LaterStages::Run));
+            let entry = boom_entry.map(i64::from);
+            build()?.finish_closing(&place, forced.force, later, entry, by.clone())
+        }
+        Command::Finish {
+            forced,
             owes_nothing,
+            ..
         } => {
             let act = match owes_nothing {
                 true => Engine::finish_owing_nothing,
@@ -1892,13 +1959,25 @@ fn act(
         }
         Command::Retry {
             place,
+            named: by_place,
             stage,
             submission,
             words,
             force,
             answers,
+            ask_back,
+            picked,
         } => {
             let place = named(place)?;
+            let stage = stage.as_ref().or(by_place.as_ref());
+            if *ask_back {
+                let picked = picked.as_deref().map(picked_of).transpose()?;
+                let words = words.as_deref().unwrap_or_default();
+                let core = build()?;
+                let by = answering(&core, env, None);
+                let stage = stage.map(String::as_str);
+                return Ok(core.ask_back(&place, stage, words, picked.as_ref(), &by));
+            }
             let target = match (stage, submission) {
                 (Some(stage), _) => Retry::Stage(stage.clone()),
                 (None, true) => Retry::Submission,
@@ -2142,7 +2221,16 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
         by: core.giver(here(env).as_ref()),
         made: None,
         answers: None,
+        asks_back: false,
     }
+}
+
+/// What `--picked` gives, refused where it is not the JSON of a set's
+/// answers before the core is asked anything.
+fn picked_of(json: &str) -> Result<flume_seams::Answers, String> {
+    serde_json::from_str(json).map_err(|why| {
+        format!("--picked takes the JSON of a set's answers, as `flume answered --help` shows it: {why}")
+    })
 }
 
 /// The key `--answers` gives, read from its token alone, refused naming
@@ -2538,7 +2626,7 @@ fn launch_at(
         intent_brief,
         rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
-        elaboration: None,
+        elaboration: args.elaboration.clone(),
         id: args.id.clone(),
     })
 }
@@ -2645,6 +2733,7 @@ mod tests {
             let Command::Finish {
                 forced,
                 owes_nothing,
+                ..
             } = cli.command
             else {
                 panic!("not a finish: {words:?}");

@@ -38,6 +38,7 @@ use crate::acts::{asked, Answering, Taking};
 use crate::machine::asks::requests::{LeftInPane, SessionAnswered, SessionEnded, SessionLetGo};
 use crate::reading::AgentReading;
 use crate::start::Starts;
+use crate::talk_round::{sleeps, talks};
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 
@@ -124,11 +125,12 @@ impl Engine {
                 None => return Answer::refused(self.no_place(id)),
             },
         };
-        let handed = match self.hand(
-            id,
-            &kept.start,
-            &handed_words(&held, &question, words, &amendments),
-        ) {
+        let told = crate::acts::given_words(&held, &key, act, words);
+        let given = handed_words(&held, &question, &told, &amendments);
+        let of = crate::talk_round::answer_words(&key);
+        let handed = match self.telling(&held, &of, &given, |words| {
+            self.hand(id, &kept.start, words)
+        }) {
             Ok(handed) => handed,
             Err(reason) => return Answer::refused(reason),
         };
@@ -195,11 +197,11 @@ impl Engine {
     fn let_go(&self, id: &PlaceId, held: &HeldState, kept: &Kept) -> bool {
         let start = &kept.start;
         let reading = self.read_agent(id, start);
-        let hibernates = held.declared(kept.index).hibernates;
+        let hibernates = sleeps(held, kept.index);
         let Some(by) = self.let_go_by(id, kept, &reading, hibernates) else {
             return false;
         };
-        let conversation = held.declared(kept.index).talk();
+        let conversation = talks(held, kept.index);
         let left = conversation && self.bare(id, start, &reading).is_some();
         self.ask(
             id,
@@ -218,7 +220,7 @@ impl Engine {
     /// account spent, by its own
     /// record or the host's documents, an account past its pool's
     /// threshold not among them; or its time passed, which hibernates it
-    /// where its stage's kind `hibernates` it. None while it is still
+    /// where flume `hibernates` its stage. None while it is still
     /// kept open.
     fn let_go_by(
         &self,
@@ -290,7 +292,7 @@ impl Engine {
         }
         let reading = self.read_agent(id, start);
         if let Some(stands) = self.bare(id, start, &reading) {
-            if held.declared(kept.index).talk() {
+            if talks(&held, kept.index) {
                 // An agent the terminal brought back in a conversation's
                 // pane is left there, sent nothing and never ended by a
                 // settle: a person may be at it
@@ -525,10 +527,9 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
                 .answer
                 .as_ref()
                 .filter(|answer| answer.session.is_some())?;
-            Some(asked(
-                ended.words.as_deref().unwrap_or_default(),
-                &answer.words,
-            ))
+            let key = end.of.end_key();
+            let words = crate::acts::given_words(held, &key, answer.act, &answer.words);
+            Some(asked(ended.words.as_deref().unwrap_or_default(), &words))
         }
         _ => None,
     });
@@ -625,7 +626,8 @@ impl Kept {
     /// Records `answer`, which the agent took while it was kept open, on
     /// the stop-short it stopped with, and carries the stage on under the
     /// same start, begun again, its quiet and its limit read afresh, its
-    /// last ask moved to `ask`, each hold on the stage ended: false,
+    /// last ask moved to `ask` but where it asks back, which answers nothing
+    /// to count from, each hold on the stage ended: false,
     /// nothing changed, where the place moved on or the stop-short holds an
     /// answer (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub(crate) fn carry_on(&self, held: &mut HeldState, answer: AnswerHeld, ask: Ask) -> bool {
@@ -666,7 +668,9 @@ impl Kept {
         let stage = &mut held.stages[self.index];
         if let Some(start) = stage.start.as_mut() {
             start.answered += 1;
-            start.asked = Some(ask);
+            if !answer.asks_back() {
+                start.asked = Some(ask);
+            }
             start.first_quiet = None;
             start.past_limit = false;
             start.unread_since = None;

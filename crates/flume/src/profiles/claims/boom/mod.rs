@@ -10,11 +10,17 @@
 //! place's drive with the global `--drive`, so it reads the store the
 //! stage's agent proposed to (a-places-drive-is-the-one-its-launch-names).
 //!
-//! - The origin is `elaboration:<repository>/<place>`: `<repository>` the
-//!   `repository` of `boom --drive <drive> query --json`'s `boom-query/3`
-//!   answer, run in the repository's folder, so Boom alone maps a folder's
-//!   remote to its repository; `<place>` the place's folder name. Before
-//!   it names one, it reads boom's version from boom's package, the
+//! - The id of a place's claims is boom's correlation id, which an agent
+//!   gets in `BOOM_CORRELATION` and boom writes on each version that it
+//!   proposes
+//!   (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+//!   For a boom that takes none, the id makes the origin
+//!   `elaboration:<repository>/<id>`, `<repository>` the `repository` of
+//!   `boom --drive <drive> query --json`'s `boom-query/3` answer, run in the
+//!   repository's folder, so Boom alone maps a folder's remote to its
+//!   repository. A process asks that once of each build of boom for each
+//!   folder and drive. boom serves a folder where it answers so. Before
+//!   a launch asks it, flume reads boom's version from boom's package, the
 //!   `boom.version` beside the `boom` it runs, resolved on the call's
 //!   `PATH` and through every link
 //!   (`a-tool-reads-its-version-from-the-package-that-installed-it`), and
@@ -26,15 +32,29 @@
 //!   [`least_version`] by SemVer precedence, the first that gives `boom
 //!   wait`, or one that names no version, naming what it found and the
 //!   version it needs.
+//! - What names a place's versions is one of two things, and
+//!   [`Boom::named_by`] alone decides which, for each call that looks for
+//!   them. A boom whose `boom wait --help` names `--correlation` names each
+//!   version by the correlation id of its agent's `BOOM_CORRELATION`, and
+//!   refuses an elaboration's `--origin` beside it: flume reads by the id,
+//!   and by the origin too, for a place that began under an older boom. An
+//!   older boom knows no id, and flume reads by the origin alone. The help is
+//!   read once for each build of boom, and it writes nothing
+//!   (a-version-names-the-intents-it-serves-beside-its-correlation-id).
 //! - The round is `boom --drive <drive> wait --origin <origin> --timeout
-//!   0s --json`, which reads the store once: exit 0, 3 and 4 with a
+//!   0s --json`, or the same with `--correlation <id>`, which reads the
+//!   store once: exit 0, 3 and 4 with a
 //!   `boom-wait/1` answer end the round accepted, sent back and dropped,
 //!   with its acts and their notes; exit 5 with `boom-wait/1` waits, on the
 //!   versions it gives; any other exit or answer, `boom-not-run/1` with
-//!   exit 3 among them, is a read that could not run, in boom's words.
+//!   exit 3 among them, is a read that could not run, in boom's words. Of
+//!   two reads, a round goes on while a version of either waits, and else
+//!   the last round that ended counts ([`Boom::joined`]).
 //! - The round on one version is `boom --drive <drive> wait --timeout 0s
 //!   --json -- <version>`, read as the round on an origin is. It gives the act
 //!   that decided the version also while others of its origin wait.
+//! - Whether a person wrote a note on a version, sent or not, is the `notes`
+//!   of its `boom show --json`. An answer without that field counts as noted.
 //! - A version is withdrawn by two calls run in no folder
 //!   (the-author-of-a-proposal-withdraws-it). `boom --drive <drive> show
 //!   --json -- <version>` gives its `status` and its `proposer`. One whose
@@ -48,8 +68,9 @@
 //!   run in no folder, which reads the store once and writes nothing
 //!   (a-reader-keeps-its-own-position): exit 0 with a `boom-sends/1`
 //!   answer gives its `head` as the last entry and each send and note, a
-//!   note's origin the `reference` of its `elaboration`, or none where
-//!   that is null; any other exit or answer, `boom-refused/1` and
+//!   note's origin the `reference` of its `elaboration`, else its
+//!   `correlation`, or none where both are null or missing; any other exit
+//!   or answer, `boom-refused/1` and
 //!   `boom-not-run/1` among them, is a read that could not run, in boom's
 //!   words. It reads no `boom --version`: a host has an origin to read the
 //!   sends of only after a launch, which read it.
@@ -77,13 +98,24 @@
 use crate::version::Version;
 use flume_seams::doors;
 use flume_seams::{
-    ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
-    RoundRead, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
+    ClaimStore, IntentRead, IntentWords, NotesSent, RoundAct, RoundEnd, RoundNote, RoundRead,
+    SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Whether each build of boom that this process asked takes a correlation
+/// id, by [`BoomRuns::build`]. A profile is made for each use of it, so the
+/// answer is the process's.
+static TAKES_CORRELATION: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+
+/// The repository that a build of boom found for a folder on a drive, asked
+/// once by this process, since each read of a round needs its origin.
+static REPOSITORIES: Mutex<BTreeMap<(String, String, String), String>> =
+    Mutex::new(BTreeMap::new());
 
 /// The profile's name in a repository's binding, `claims`.
 pub const NAME: &str = "boom";
@@ -107,11 +139,12 @@ pub const KINDS: [&str; 7] = [
 /// The variables boom reads a launcher's repository, drive and correlation
 /// id from, which would take the place of the folder's repository and of
 /// `--drive`, and would name the caller's own work.
-const LAUNCHERS: [&str; 3] = [
-    "BOOM_REPOSITORY",
-    "BOOM_DRIVE",
-    flume_core::CORRELATION_VARIABLE,
-];
+const LAUNCHERS: [&str; 3] = ["BOOM_REPOSITORY", "BOOM_DRIVE", CORRELATION_VARIABLE];
+
+/// The variable boom reads the correlation id of each version that it
+/// proposes from
+/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+pub const CORRELATION_VARIABLE: &str = "BOOM_CORRELATION";
 
 /// The variables a multiplexer's session is named by.
 fn a_session(name: &str) -> bool {
@@ -142,6 +175,35 @@ pub struct BoomCall<'a> {
 pub trait BoomRuns: Send + Sync + std::fmt::Debug {
     fn run(&self, call: &BoomCall<'_>) -> Result<(Option<i32>, String, String), String>;
     fn version(&self, call: &BoomCall<'_>) -> Option<String>;
+
+    /// What tells the build of the boom that a call would run from every
+    /// other, one put in its place among them; none where nothing does.
+    fn build(&self, _call: &BoomCall<'_>) -> Option<String> {
+        None
+    }
+}
+
+/// The program that `call` runs: as named where it names a folder, else the
+/// first executable of its name on the call's `PATH`, which the call's
+/// variables set over the command's own as its process finds it.
+fn program_of(call: &BoomCall<'_>) -> Option<PathBuf> {
+    if call.program.components().count() > 1 {
+        return Some(match call.dir {
+            Some(dir) => dir.join(call.program),
+            None => call.program.to_path_buf(),
+        });
+    }
+    let path = match call.env.iter().rev().find(|(name, _)| name == "PATH") {
+        Some((_, value)) => value.clone().map(std::ffi::OsString::from)?,
+        None => std::env::var_os("PATH")?,
+    };
+    std::env::split_paths(&path)
+        .map(|folder| folder.join(call.program))
+        .find(|candidate| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(candidate)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
 }
 
 /// boom run as a process of its program, its standard input closed, with
@@ -182,31 +244,19 @@ impl BoomRuns for Process {
         ))
     }
 
-    /// The `boom.version` beside the program the call runs: the program as
-    /// named where it names a folder, else the first executable of its
-    /// name on the call's `PATH`, which the call's variables set over the
-    /// command's own as its process finds it; resolved through every link
-    /// ([`crate::version::beside`]).
+    /// The `boom.version` beside the program the call runs, resolved through
+    /// every link ([`crate::version::beside`]).
     fn version(&self, call: &BoomCall<'_>) -> Option<String> {
-        let program = if call.program.components().count() > 1 {
-            match call.dir {
-                Some(dir) => dir.join(call.program),
-                None => call.program.to_path_buf(),
-            }
-        } else {
-            let path = match call.env.iter().rev().find(|(name, _)| name == "PATH") {
-                Some((_, value)) => value.clone().map(std::ffi::OsString::from)?,
-                None => std::env::var_os("PATH")?,
-            };
-            std::env::split_paths(&path)
-                .map(|folder| folder.join(call.program))
-                .find(|candidate| {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::metadata(candidate)
-                        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-                })?
-        };
-        crate::version::beside(&program, "boom")
+        crate::version::beside(&program_of(call)?, "boom")
+    }
+
+    /// The program's file, resolved through every link, with its length and
+    /// when it was written.
+    fn build(&self, call: &BoomCall<'_>) -> Option<String> {
+        let program = std::fs::canonicalize(program_of(call)?).ok()?;
+        let meta = std::fs::metadata(&program).ok()?;
+        let written = meta.modified().ok()?;
+        Some(format!("{} {} {written:?}", program.display(), meta.len()))
     }
 }
 
@@ -450,6 +500,10 @@ struct SentNoteAnswer {
     words: String,
     person: String,
     elaboration: Option<Elaboration>,
+    /// The correlation id of the note's version, which an older boom gives
+    /// no field of.
+    #[serde(default)]
+    correlation: Option<String>,
 }
 
 /// The elaboration a sent note's version came from: the one field the
@@ -477,7 +531,10 @@ impl From<SendAnswer> for NotesSent {
                     words: note.words,
                     person: doors::person(&note.person),
                     selected: note.selected.map(SelectedWords::from),
-                    origin: note.elaboration.map(|elaboration| elaboration.reference),
+                    origin: note
+                        .elaboration
+                        .map(|elaboration| elaboration.reference)
+                        .or(note.correlation),
                 })
                 .collect(),
         }
@@ -591,6 +648,14 @@ struct Proposed {
     proposer: Proposer,
 }
 
+/// `boom-show/3`, the notes that persons wrote on a version, sent or not;
+/// none where a boom's answer has no such field.
+#[derive(Deserialize)]
+struct Noted {
+    format: String,
+    notes: Option<Vec<serde::de::IgnoredAny>>,
+}
+
 /// Who proposed a version: an agent, by its provenance, or a person.
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -694,6 +759,154 @@ impl Boom {
         value.filter(|value| !value.is_empty())
     }
 
+    /// What tells the build of the boom that flume runs from every other.
+    fn build(&self) -> Option<String> {
+        self.runs.build(&BoomCall {
+            program: &self.program,
+            dir: None,
+            args: &[],
+            env: &self.env,
+        })
+    }
+
+    /// The repository that boom finds for the folder `repository` on the drive
+    /// `drive`, or its words where it serves none. Or why boom could not say,
+    /// as a boom that could not run, or that could not open its store, says by
+    /// `boom-not-run/1` or by no answer of its own.
+    fn repository_of(
+        &self,
+        repository: &str,
+        drive: &str,
+    ) -> Result<Result<String, String>, String> {
+        let dir = Path::new(repository);
+        match self.run(Some(dir), &["--drive", drive, "query", "--json"])? {
+            (Some(0), stdout, stderr) => match serde_json::from_str::<Queried>(stdout.trim()) {
+                Ok(queried) if queried.format == "boom-query/3" => Ok(Ok(queried.repository)),
+                _ => Err(format!(
+                    "boom query gave no boom-query/3 answer: {}",
+                    words_of(&stdout, &stderr)
+                )),
+            },
+            (code, stdout, stderr) => {
+                let words = words_of(&stdout, &stderr);
+                match code {
+                    Some(2) => Ok(Err(words)),
+                    _ => Err(words),
+                }
+            }
+        }
+    }
+
+    /// Whether the boom that flume runs takes a correlation id, as the help
+    /// of `boom wait` says, asked once of each build of boom; or why it
+    /// could not be asked, which is asked again.
+    fn by_correlation(&self) -> Result<bool, String> {
+        let args = ["wait", "--help"];
+        let build = self.build();
+        let asked = || {
+            TAKES_CORRELATION
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        if let Some(takes) = build.as_ref().and_then(|build| asked().get(build).copied()) {
+            return Ok(takes);
+        }
+        let (code, stdout, stderr) = self.run(None, &args)?;
+        if code != Some(0) {
+            return Err(format!(
+                "boom wait --help {}: {}",
+                exited(code),
+                words_of(&stdout, &stderr)
+            ));
+        }
+        let takes = stdout
+            .split_whitespace()
+            .any(|word| word == "--correlation");
+        if let Some(build) = build {
+            asked().insert(build, takes);
+        }
+        Ok(takes)
+    }
+
+    /// The option, with its value, of each call of boom that looks for the
+    /// versions of the place of `origin` and `correlation`: the one place
+    /// that decides it. An `origin` that is the id itself names none, so an
+    /// older boom is asked nothing of it.
+    fn named_by<'a>(
+        &self,
+        origin: &'a str,
+        correlation: Option<&'a str>,
+    ) -> Result<Vec<[&'a str; 2]>, String> {
+        let by_origin = (correlation != Some(origin)).then_some(["--origin", origin]);
+        let by_id = match correlation {
+            Some(id) if self.by_correlation()? => Some(["--correlation", id]),
+            _ => None,
+        };
+        Ok(by_id.into_iter().chain(by_origin).collect())
+    }
+
+    /// The round of one place whose versions two reads give, each its own
+    /// part. It goes on while a version of either waits. Where both ended,
+    /// it is the one that ended last, with the acts of the other where that
+    /// went on into it: where its newest act came after the first of the last
+    /// one's versions was proposed.
+    fn joined(&self, one: RoundRead, other: RoundRead, drive: &str) -> RoundRead {
+        let (one, other) = match (one, other) {
+            (RoundRead::CouldNotRead { reason }, _) | (_, RoundRead::CouldNotRead { reason }) => {
+                return RoundRead::CouldNotRead { reason }
+            }
+            (RoundRead::Waiting { mut versions }, RoundRead::Waiting { versions: more }) => {
+                versions.extend(more);
+                return RoundRead::Waiting { versions };
+            }
+            (RoundRead::Waiting { versions }, ended) | (ended, RoundRead::Waiting { versions }) => {
+                return match versions.is_empty() {
+                    true => ended,
+                    false => RoundRead::Waiting { versions },
+                };
+            }
+            (
+                RoundRead::Ended { end, acts },
+                RoundRead::Ended {
+                    end: of,
+                    acts: more,
+                },
+            ) => ((end, acts), (of, more)),
+        };
+        let newest = |acts: &[RoundAct]| acts.iter().map(|act| act.entry).max();
+        let (last, before) = match newest(&one.1) >= newest(&other.1) {
+            true => (one, other),
+            false => (other, one),
+        };
+        let mut began = None;
+        for version in last.1.iter().flat_map(|act| &act.versions) {
+            match self.proposed_in(version, drive) {
+                Ok(entry) => began = Some(began.map_or(entry, |began: u64| began.min(entry))),
+                Err(reason) => return RoundRead::CouldNotRead { reason },
+            }
+        }
+        let (end, mut acts) = last;
+        if began.is_none_or(|began| newest(&before.1) < Some(began)) {
+            return RoundRead::Ended { end, acts };
+        }
+        for act in before.1 {
+            match acts.iter_mut().find(|same| same.entry == act.entry) {
+                Some(same) => {
+                    same.versions.extend(act.versions);
+                    same.notes.extend(act.notes);
+                }
+                None => acts.push(act),
+            }
+        }
+        acts.sort_by_key(|act| act.entry);
+        let ends = [end, before.0];
+        let end = [RoundEnd::SentBack, RoundEnd::Accepted]
+            .into_iter()
+            .find(|end| ends.contains(end))
+            .unwrap_or(RoundEnd::Dropped);
+        RoundRead::Ended { end, acts }
+    }
+
     /// The round that the `boom wait` of `args` gives.
     fn waited(&self, args: &[&str]) -> RoundRead {
         match self.run(None, args) {
@@ -739,44 +952,68 @@ impl ClaimStore for Boom {
         Some("boom")
     }
 
-    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
-        let refused = |reason: String| OriginNamed::Refused { reason };
-        if !an_elaborations_name(place) {
-            return refused(format!(
-                "the place {place} names no origin: an elaboration's name is lowercase letters, digits and hyphens, beginning and ending with a letter or a digit"
-            ));
-        }
-        let dir = Path::new(repository);
-        if let Some(why) = self.too_old(dir) {
-            return refused(why);
-        }
-        match self.run(Some(dir), &["--drive", drive, "query", "--json"]) {
-            Err(why) => refused(why),
-            Ok((Some(0), stdout, stderr)) => match serde_json::from_str::<Queried>(stdout.trim()) {
-                Ok(queried) if queried.format == "boom-query/3" => {
-                    OriginNamed::Named(format!("elaboration:{}/{place}", queried.repository))
-                }
-                _ => refused(format!(
-                    "boom query gave no boom-query/3 answer: {}",
-                    words_of(&stdout, &stderr)
-                )),
-            },
-            Ok((_, stdout, stderr)) => refused(words_of(&stdout, &stderr)),
+    fn serves(&self, repository: &str, drive: &str) -> Result<(), String> {
+        match self.too_old(Path::new(repository)) {
+            Some(why) => Err(why),
+            None => self.repository_of(repository, drive)?.map(|_| ()),
         }
     }
 
-    fn round(&self, origin: &str, drive: &str) -> RoundRead {
-        let args = [
-            "--drive",
-            drive,
-            "wait",
-            "--origin",
-            origin,
-            "--timeout",
-            "0s",
-            "--json",
-        ];
-        self.waited(&args)
+    /// None where boom cannot be asked too: its agent is told the origin
+    /// then, which each boom takes.
+    fn variables(&self, id: &str) -> BTreeMap<String, String> {
+        match self.by_correlation() {
+            Ok(true) => BTreeMap::from([(CORRELATION_VARIABLE.to_string(), id.to_string())]),
+            _ => BTreeMap::new(),
+        }
+    }
+
+    fn origin(&self, repository: &str, drive: &str, id: &str) -> Result<Option<String>, String> {
+        if !an_elaborations_name(id) {
+            return Err(format!(
+                "the id {id} makes no origin: an elaboration's name is lowercase letters, digits and hyphens, beginning and ending with a letter or a digit"
+            ));
+        }
+        let build = self.build();
+        let asked = || REPOSITORIES.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = build.map(|build| (build, repository.to_string(), drive.to_string()));
+        let known = key.as_ref().and_then(|key| asked().get(key).cloned());
+        let named = match known {
+            Some(named) => named,
+            None => {
+                let Ok(named) = self.repository_of(repository, drive)? else {
+                    return Ok(None);
+                };
+                if let Some(key) = key {
+                    asked().insert(key, named.clone());
+                }
+                named
+            }
+        };
+        Ok(Some(format!("elaboration:{named}/{id}")))
+    }
+
+    fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead {
+        let named_by = match self.named_by(origin, correlation) {
+            Ok(named_by) => named_by,
+            Err(reason) => return RoundRead::CouldNotRead { reason },
+        };
+        named_by
+            .into_iter()
+            .map(|[option, value]| {
+                self.waited(&[
+                    "--drive",
+                    drive,
+                    "wait",
+                    option,
+                    value,
+                    "--timeout",
+                    "0s",
+                    "--json",
+                ])
+            })
+            .reduce(|one, other| self.joined(one, other, drive))
+            .unwrap_or(RoundRead::Waiting { versions: vec![] })
     }
 
     fn round_on(&self, version: &str, drive: &str) -> RoundRead {
@@ -831,6 +1068,14 @@ impl ClaimStore for Boom {
             Err(VersionWithdrawal::Closed) => VersionWithdrawal::Closed,
             _ => VersionWithdrawal::CouldNot { reason: why },
         }
+    }
+
+    fn noted(&self, version: &str, drive: &str) -> Result<bool, String> {
+        let args = ["--drive", drive, "show", "--json", "--", version];
+        let shown = answer_of("show", self.run(None, &args)?, |answer: &Noted| {
+            answer.format.starts_with("boom-show/")
+        })?;
+        Ok(shown.notes.is_none_or(|notes| !notes.is_empty()))
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {

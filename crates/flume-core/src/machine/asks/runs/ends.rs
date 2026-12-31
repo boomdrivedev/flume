@@ -10,6 +10,7 @@ use crate::machine::decide::{Decides, Step};
 use crate::open_sessions::last_answer;
 use crate::reading::lines_from;
 use crate::start::Starts;
+use crate::talk_round::{sleeps, talks};
 use flume_seams::*;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -642,7 +643,7 @@ impl Decides for StageEnded {
             return Step::Keep(false);
         };
         if let Some(entry) = self.round {
-            if !crate::round::take_at_the_end(held, index, entry) {
+            if !crate::round::take_at_the_end(held, index, entry, now) {
                 return Step::Keep(false);
             }
         }
@@ -706,7 +707,8 @@ impl Decides for StageEnded {
         }
         // A statechart place is submitted once its run is over, never
         // at a session's delivery.
-        if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
+        let last = crate::elaborations::next_stage(held, index).is_none();
+        if last && held.place.kind.lands && held.chart.is_none() {
             held.submission.due = true;
             held.submission.cut_off = false;
             held.submission.unanswered = None;
@@ -927,10 +929,8 @@ pub(crate) fn at_its_end(held: &HeldState) -> bool {
     if let Some(chart) = &held.chart {
         return chart.over && chart.decisions.is_empty() && !manual_at_the_end(held);
     }
-    held.stages
-        .len()
-        .checked_sub(1)
-        .filter(|last| held.current == Some(*last))
+    held.current
+        .filter(|current| crate::elaborations::next_stage(held, *current).is_none())
         .is_some_and(|last| match held.stages[last].state {
             StageState::Delivered | StageState::Finished => !owes_word(held, last),
             _ => false,
@@ -1074,7 +1074,7 @@ fn current_start<'a>(
         .filter(|start| &start.identity == identity)
 }
 
-/// A turn of the place's agent ended: a running conversation that its kind
+/// A turn of the place's agent ended: a running conversation that flume
 /// hibernates has its quiet started again.
 #[derive(Clone, Debug)]
 pub(crate) struct TurnEnded;
@@ -1086,8 +1086,7 @@ impl Decides for TurnEnded {
         let Some(index) = held.current else {
             return Step::Keep(());
         };
-        let declared = held.declared(index);
-        if !(declared.talk() && declared.hibernates) {
+        if !(talks(held, index) && sleeps(held, index)) {
             return Step::Keep(());
         }
         match held.stages[index].start.as_mut() {
@@ -1293,6 +1292,8 @@ impl Decides for RoundWaited {
                 taken,
                 ..RoundHeld::default()
             });
+        } else if let Some(round) = stage.round.as_mut() {
+            round.ended = None;
         }
         if !live {
             stage.state = StageState::Hibernating;

@@ -238,6 +238,17 @@ fn asked(turn: &mut Turn, next: &HeldState) {
                 }
             }
         }
+        // So does the close of an elaboration where a stage that waits is
+        // passed over.
+        if let CallerAsk::Finish { close: Some(_), .. } = ask {
+            for (index, stage) in next.stages.iter().enumerate() {
+                let waited = turn.stages.get(index);
+                let waited = waited.is_some_and(|was| was.wait_recorded.is_some());
+                if waited && stage.state != StageState::WaitingForRoom {
+                    turn.room_wait_ended(index);
+                }
+            }
+        }
         turn.caller_asked(ask);
     }
     if let Some(chart) = &next.chart {
@@ -376,7 +387,10 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
         if let Some(answer) = &end.answer {
             let given = answer.session.is_some() || start.asked != held.asked;
             let ask = start.asked.as_ref().filter(|_| given);
-            turn.answer_taken(index, &end.of, answer, ask);
+            match answer.asks_back() {
+                true => turn.asked_back(&end.of, answer),
+                false => turn.answer_taken(index, &end.of, answer, ask),
+            }
         }
     }
     if start.identity.resume > held.identity.resume {
@@ -1443,7 +1457,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
     if let Some(on) = waiting.filter(|_| live && !person) {
         let mut asked = crate::drive::held_questions(next).into_iter().rev();
         let asked = asked
-            .find(|asked| asked.facts.answer.is_none())
+            .find(|asked| asked.facts.open())
             .filter(|_| on.why != Waits::Stopped);
         let role = asked.as_ref().and_then(|of| of.facts.addressee.clone());
         let question = asked
@@ -1522,6 +1536,7 @@ fn questions(turn: &mut Turn, next: &HeldState) {
                 "answer" => Some(v10::Move::Answer),
                 "retry" => Some(v10::Move::Retry),
                 "drop" => Some(v10::Move::Drop),
+                "ask" => Some(v10::Move::Ask),
                 _ => None,
             });
             // A decision is asked by its region, in the state that carries it.
@@ -1613,7 +1628,8 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
             turn.wait_changed(&id, round.unread.as_deref(), claims);
         }
         // What the last round took ends no wait on this one.
-        if round.taken.is_some() && (again || round.taken != before) {
+        let ended = was.as_ref().and_then(|was| was.ended);
+        if round.ended.is_some() && (again || round.ended != ended || round.taken != before) {
             turn.wait_ended(&id, round.taken);
         }
     }

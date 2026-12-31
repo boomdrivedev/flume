@@ -177,7 +177,11 @@ impl Engine {
         let across = self.read_branch(held, queue.as_ref());
         let newest = match on_base(&place.base, across.clone()) {
             SubmissionRead::Found { submission } => Some(submission),
-            SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
+            SubmissionRead::None => None,
+            SubmissionRead::CouldNotRead { .. } => {
+                self.queue_unread(id);
+                None
+            }
         };
         if let Some(commit) = newest
             .as_ref()
@@ -402,7 +406,10 @@ impl Engine {
         }
         let end = match (&ours.id, &ours.request) {
             (Some(id), _) => match queue.read_entry(&place.repository, &place.base, id) {
-                SubmissionRead::CouldNotRead { .. } => return false,
+                SubmissionRead::CouldNotRead { .. } => {
+                    self.queue_unread(&place.id);
+                    return false;
+                }
                 SubmissionRead::None => None,
                 SubmissionRead::Found { submission } => {
                     if let Some(commit) = landed_on(&submission, &place.base) {
@@ -451,7 +458,10 @@ impl Engine {
         let entry = match (newest.filter(|newest| is_ours(ours, newest)), &ours.id) {
             (Some(newest), _) => Some(newest.clone()),
             (None, Some(id)) => match queue.read_entry(&place.repository, &place.base, id) {
-                SubmissionRead::CouldNotRead { .. } => return false,
+                SubmissionRead::CouldNotRead { .. } => {
+                    self.queue_unread(&place.id);
+                    return false;
+                }
                 SubmissionRead::None => None,
                 SubmissionRead::Found { submission } => Some(submission),
             },
@@ -577,6 +587,7 @@ impl Engine {
     fn collect(&self, id: &PlaceId, queue: &dyn MergeQueue, place: &PlaceRef) -> Collected {
         match queue.inbox(place) {
             Inbox::CouldNotRead { reason } => {
+                self.queue_unread(id);
                 self.ask(id, InboxUnread { reason });
                 Collected::default()
             }
@@ -678,7 +689,10 @@ impl Engine {
         let mut changed = false;
         for one in &held.submission.earlier {
             let end = match queue.read_entry(&place.repository, &place.base, &one.id) {
-                SubmissionRead::CouldNotRead { .. } => continue,
+                SubmissionRead::CouldNotRead { .. } => {
+                    self.queue_unread(&place.id);
+                    continue;
+                }
                 SubmissionRead::None => EarlierEnd::NoRecord,
                 SubmissionRead::Found { submission } => {
                     match ended_as(queue, place, &submission.state) {
@@ -2240,6 +2254,10 @@ mod tests {
         engine.update(&fix, |held| {
             for stage in &mut held.stages {
                 crate::telemetry::tests::delivered(stage);
+            }
+            // And each of its processes with it.
+            for hold in &mut held.start_holds {
+                hold.ended_at = Some(1_000_000);
             }
             Step::Write(())
         });

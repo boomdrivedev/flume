@@ -36,6 +36,24 @@ failed step (65, 66).
 - **WHEN** the engine scenario `submitters: a failed release of runs and ports keeps the place` has the teardown's `sluice release` fail for a dropped fix, then pass
 - **THEN** the first tidy keeps the place, naming `sluice release` and its words, and the next one removes it (`flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it`)
 
+### Requirement: A tidy reads git itself and never the kept status
+
+Before flume removes a worktree or a branch, the tidy SHALL read the place's tree and judge its branch there and then, through the place seam. It SHALL NOT go by the status that `flume host` keeps, which can be older than what git holds (`flume-host-answers-status-from-the-status-it-keeps`, `a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them`).
+
+#### Scenario: A file made after the status was read
+
+- **WHEN** the same test puts another file in a landed place with no word of it, and settles it
+- **THEN** the place stays, and its held state names that file
+
+### Requirement: A commit made after the landing keeps the place
+
+A tidy SHALL keep a landed place, its worktree and its branch, where the branch stands at another head than the one that landed, as the merge queue's record gives it, and the base lacks a change of it. It SHALL name the commit. Once the base holds the change, the next settle SHALL remove the place (`a-branch-goes-only-when-its-base-holds-each-change-of-it`).
+
+#### Scenario: A commit by hand after the landing
+
+- **WHEN** the unit test `a_tidy_reads_git_itself_and_never_the_kept_status` commits by hand in a landed place whose kept status has the old head, takes away the file that kept the place, and settles it, and later has the base hold the commit's change and settles it again
+- **THEN** the first settle keeps the worktree and the branch and names the commit, while a landed place with no such commit goes, and the second removes both
+
 ### Requirement: A branch goes only where remove-branch lets it go
 
 When a place goes, its branch SHALL go through the place seam's remove-branch, which keeps one with a commit whose change its base lacks; a branch it keeps SHALL be named once, in the answer to the act that removed its place, and recorded in the store of the host with the place's repository, kind and name, the place and the branch's head. A branch that remove-branch removes or reads gone SHALL take its record with it (67; `one-live-place-for-each-repository-kind-and-name`).

@@ -14,6 +14,7 @@ family!(
     ChartFailed,
     NoRoundOfItsOwn,
     RoundNoted,
+    RoundAnswered,
     RoleMade,
     CheckoutsMoved,
 );
@@ -194,15 +195,21 @@ impl Decides for ChartTicked {
                 .flatten();
             for session in sessions {
                 let name = session.name();
+                // One that talks, or delivers claims, has nobody to answer it
+                // once its elaboration was closed.
+                let passed =
+                    crate::elaborations::passes_in(held.closed.as_ref(), &session.declared);
                 // A place whose readiness failed starts no session, as a
                 // simple kind's first stage waits on it.
                 let unready = held.readiness.failed().is_some() && !held.place.kind.starts_unready;
-                if !unready {
+                if !unready && !passed {
                     started.push(held.stages.len());
                 }
                 held.stages.push(StageHeld {
                     name,
-                    state: if unready {
+                    state: if passed {
+                        StageState::Finished
+                    } else if unready {
                         StageState::WaitingOnReadiness
                     } else {
                         StageState::NotReached
@@ -304,7 +311,7 @@ pub(crate) struct RoundNoted {
 impl Decides for RoundNoted {
     type Told = ();
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
         if !waits_on_round(held, self.index) {
             return Step::Keep(());
         }
@@ -314,9 +321,16 @@ impl Decides for RoundNoted {
         let before = round.clone();
         match &self.found {
             RoundFound::Waiting(versions) => {
+                // A version that came since the last round opens the next.
+                if round.ended.take().is_some() {
+                    round.since = now;
+                }
                 round.waiting.clone_from(versions);
                 round.unread = None;
             }
+            // An idle stage waits on no round, so its place's own folder keeps
+            // the words ([`crate::talk_round`]).
+            RoundFound::Unread(_) if round.ended.is_some() => {}
             RoundFound::Unread(reason) => round.unread = Some(reason.clone()),
         }
         if *round == before {
@@ -324,6 +338,32 @@ impl Decides for RoundNoted {
         } else {
             Step::Write(())
         }
+    }
+}
+
+/// The stage at `index` of an open elaboration took the round whose newest
+/// act is in `entry`, and stands idle as it stood, asleep with its session
+/// kept, until a message comes
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). It answers
+/// whether this recorded it.
+#[derive(Clone, Debug)]
+pub(crate) struct RoundAnswered {
+    pub index: usize,
+    pub entry: u64,
+}
+
+impl Decides for RoundAnswered {
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let idle = crate::round::idle_since(held, self.index).is_some();
+        if idle || !crate::round::take_at_the_end(held, self.index, self.entry, now) {
+            return Step::Keep(false);
+        }
+        if let Some(round) = held.stages[self.index].round.as_mut() {
+            round.waiting.clear();
+        }
+        Step::Write(true)
     }
 }
 

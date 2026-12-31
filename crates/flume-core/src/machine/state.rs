@@ -665,6 +665,7 @@ impl PlaceState {
                 ..TakeHeld::default()
             },
             start_holds: vec![],
+            closed: None,
             asks: vec![],
         };
         PlaceState {
@@ -961,6 +962,7 @@ impl PlaceState {
                     let entry = count(*of.entry_number);
                     let n = count(*of.session_number);
                     let mut stage = stage_held(&read.name);
+                    let read_declared = read.declared.clone();
                     stage.session = Some(ChartSession {
                         stage: of.stage_path.to_string(),
                         entry,
@@ -969,6 +971,9 @@ impl PlaceState {
                         declared: read.declared,
                         command: read.command,
                     });
+                    if crate::elaborations::passes(&self.held, &read_declared) {
+                        stage.state = StageState::Finished;
+                    }
                     stage.since = Some(at(&of.at));
                     stage.sent_back = read.sent_back;
                     if let Some(chart) = &mut self.held.chart {
@@ -1289,7 +1294,28 @@ impl PlaceState {
                 }
                 at(&of.at)
             }
-            FinishRequested(of) => at(&of.at),
+            FinishRequested(of) => {
+                let at = at(&of.at);
+                if let Some(close) = &of.close {
+                    let close = CloseFacts::from(close);
+                    let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
+                    crate::elaborations::close(
+                        &mut self.held,
+                        ClosedHeld {
+                            later_stages: close.runs_later_stages,
+                            boom_entry: close.boom_entry,
+                            by: of.requested_by.0.clone(),
+                            at,
+                        },
+                    );
+                    for (stage, was) in self.held.stages.iter_mut().zip(were) {
+                        if stage.state != was {
+                            stage.since = Some(at);
+                        }
+                    }
+                }
+                at
+            }
             RetryRequested(of) => {
                 let words = text_of(files, &of.instructions);
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {
@@ -1457,6 +1483,7 @@ impl PlaceState {
                 self.question_answered(&of.question_id);
                 at(&of.at)
             }
+            QuestionAskedBack(of) => self.asked_back(of, files),
             MoveClaimed(of) => {
                 self.move_done(&of.move_id).taken |= *of.is_applied;
                 at(&of.at)
@@ -2030,6 +2057,7 @@ impl PlaceState {
                         waiting: vec![],
                         unread: None,
                         taken,
+                        ended: None,
                     });
                 }
             }
@@ -2198,6 +2226,7 @@ impl PlaceState {
                         Some(taken) => {
                             if let Some(round) = &mut stage.round {
                                 round.taken = u64::try_from(taken).ok();
+                                round.ended = Some(at(&of.at));
                             }
                         }
                         None => stage.round = None,
@@ -2579,6 +2608,9 @@ impl PlaceState {
             named.or_insert(of.from);
         }
         if let Some(stage) = self.running(&of.run_id) {
+            // The resume of a refused stage is that stage's start made.
+            stage.refused_part = None;
+            stage.refused_setting = None;
             stage.end = None;
             stage.room = None;
             if let Some(start) = &mut stage.start {
@@ -2829,6 +2861,73 @@ impl PlaceState {
                     words: Some(words),
                 });
             }
+        }
+        received
+    }
+
+    /// A person asked back on a question, which ends with no answer: the run
+    /// that asked it goes on with their words, and counts from what it did
+    /// before (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    fn asked_back(&mut self, of: &v10::QuestionAskedBack, files: Files) -> Seconds {
+        let received = at(&of.at);
+        self.question_answered(&of.question_id);
+        let mut asked = self.questions.iter();
+        let key = asked.find(|(_, question)| question.id == *of.question_id);
+        let Some(key) = key.map(|(key, _)| key.clone()) else {
+            return received;
+        };
+        let HeldState { ends, stages, .. } = &mut self.held;
+        let mut ends = ends.iter_mut().rev();
+        let Some(end) = ends.find(|end| end.of.end_key().to_string() == key) else {
+            return received;
+        };
+        let EndOf::Stage { stage, start, .. } = &end.of else {
+            return received;
+        };
+        let run = stages.iter_mut().find(|held| {
+            held.name == *stage && held.start.as_ref().is_some_and(|held| held.n == *start)
+        });
+        let asleep = run.as_ref().is_some_and(|stage| {
+            let start = stage.start.as_ref();
+            start.is_some_and(|start| start.hibernated.is_some())
+        });
+        let words = text(files, &of.words);
+        let claim = end.claim.take();
+        // One posted before, whose take went since, was read in its session.
+        let handed = claim.as_ref().map_or(!asleep, |claim| claim.handed);
+        let picked = Answers::from(&of.picked);
+        end.answer = Some(AnswerHeld {
+            words: words.clone(),
+            answers: (picked != Answers::none()).then_some(picked),
+            act: Act::AskBack,
+            at: claim.map_or(received, |claim| claim.at),
+            session: handed.then_some(Handed {
+                sent_at: received,
+                received_at: received,
+            }),
+            by: of.asked_by.0.clone(),
+            key: Some(end.of.end_key()),
+            typed: None,
+        });
+        let Some(stage) = run else {
+            return received;
+        };
+        if handed {
+            stage.end = None;
+            if let Some(start) = &mut stage.start {
+                start.answered += 1;
+                start.first_quiet = None;
+            }
+            put(stage, StageState::Begun, received);
+        } else if asleep {
+            let question = stage.end.as_ref().and_then(|end| end.words.clone());
+            if let Some(start) = &mut stage.start {
+                start.answered += 1;
+            }
+            stage.untaken = Some(Untaken {
+                question: Some(question.unwrap_or_default()),
+                words: Some(crate::acts::asked_back_words(&words, &of.question_id)),
+            });
         }
         received
     }

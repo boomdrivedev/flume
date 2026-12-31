@@ -220,6 +220,7 @@ fn place_status() -> PlaceStatus {
             waits_until: Some(MessageWaitsUntil::Confirmed),
         }],
         claims_origin: None,
+        elaboration: None,
         launch_id: Some("unit-7f3a".into()),
         kind: "fix".into(),
         version: 1,
@@ -527,6 +528,7 @@ amendments: vec![],
             ),
             since: Some(95),
         }),
+        merge_queue_unreached_since: Some(1_700_000_960),
         priority: 2,
         priority_from: PriorityHeld {
             from: PriorityFrom::Control,
@@ -892,6 +894,7 @@ noticed_at: None,
         }),
         copies: Some(copies()),
         last_read: Some(last_read()),
+        read_at: Some(1_700_000_960),
     }
 }
 
@@ -1380,6 +1383,11 @@ fn tidied() -> Tidied {
             place,
             words: "the merge queue ends no claim of /r/places/fix--one: no process serves /tmp/flume-501/host-0a1b2c3d4e.sock".into(),
         }],
+        taken_back: vec![TakenBack {
+            place: PlaceId::new("/r/places/fix--one"),
+            versions: vec!["a@1".into()],
+            drafts: true,
+        }],
     }
 }
 
@@ -1417,6 +1425,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     stream: Some("work".into()),
                     priority: Some(5),
                     launch_id: Some("unit-7f3a".into()),
+                    elaboration: None,
                 },
                 end: Some(EndedFacts {
                     outcome: "dropped".into(),
@@ -1462,6 +1471,11 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 status: Some(place_status()),
                 tidy: Some(tidied()),
                 key: Some("message/place/fix--one/0a1b2c3d/1111aaaa".into()),
+                left: Some(flume_core::SessionLeft {
+                    stage: "talk".into(),
+                    session: Some("s-1".into()),
+                    waited_for_room: false,
+                }),
             },
         ),
         (
@@ -1592,6 +1606,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                             stream: Some("work".into()),
                             priority: Some(5),
                             launch_id: Some("unit-7f3a".into()),
+                            elaboration: None,
                         }),
                     },
                     LaunchRead {
@@ -2476,10 +2491,12 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].contested.files",
             "status.places[].contested.words",
             "status.places[].contested.since",
+            "status.places[].merge_queue_unreached_since",
             "status.places[].last_read",
             "status.places[].last_read.at",
             "status.places[].last_read.age",
             "status.places[].last_read.words",
+            "status.places[].read_at",
             "status.places[].checkouts",
             "status.places[].checkouts[].last_read",
             "status.places[].checkouts[].last_read.at",

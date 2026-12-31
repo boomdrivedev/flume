@@ -81,6 +81,10 @@ pub(crate) enum Pending {
     /// (a-settle-reads-only-the-places-where-something-is-pending,
     /// every-step-of-a-start-reads-whether-its-agent-lives-first).
     Runs,
+    /// The processes of a start of it that ended did not all end, so its
+    /// settle asks the computer to end them again
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    Left,
     /// Its submission is in flight: made with no outcome held, refused
     /// while it waits on its caller, so the base's records may still
     /// decide it, or due with no hold on it and no live start; or a submit
@@ -141,7 +145,7 @@ pub(crate) fn pending(
         }
         Phase::Tidied { .. } | Phase::Live => {}
     }
-    if held.ends.iter().any(|end| handing(held, end, owing)) {
+    if hands_on(held, owing) {
         return Some(Pending::Handing);
     }
     if held.phase != Phase::Live {
@@ -152,6 +156,9 @@ pub(crate) fn pending(
     }
     if held.ends.iter().any(|end| end.claim.is_some()) {
         return Some(Pending::Taken);
+    }
+    if leaves_processes(held) {
+        return Some(Pending::Left);
     }
     let submission = &held.submission;
     let in_queue = submission_in_flight(held) || !submission.earlier.is_empty();
@@ -211,6 +218,20 @@ fn base_moved(held: &HeldState, base: &BaseRead, now: Seconds) -> bool {
         || wait_moved(held, base.on_branch, now)
 }
 
+/// Whether a start of the live place `held` that is over has a hold whose end
+/// is not recorded, as the settle's ends of holds test.
+fn leaves_processes(held: &HeldState) -> bool {
+    held.start_holds.iter().any(|hold| {
+        let mut live = held.live_starts();
+        hold.ended_at.is_none() && !live.any(|(_, start)| start.identity == hold.identity)
+    })
+}
+
+/// Whether any end of `held` waits to be handed on by a settle of its place.
+pub(crate) fn hands_on(held: &HeldState, owing: &Owing) -> bool {
+    held.ends.iter().any(|end| handing(held, end, owing))
+}
+
 /// Whether `end` of `held` waits to be handed on by a settle of its
 /// place, as `owing` reads the stores' deliveries: its delivery not yet
 /// recorded though it has recipients, where the store of its place's drive
@@ -251,6 +272,27 @@ pub(crate) fn waits_on_a_wake(held: &HeldState, owing: &Owing) -> bool {
                 .iter()
                 .any(|address| is_address(address) && !end.read_by(&held.place, owing, address))
         })
+}
+
+/// Whether the work of the place `held` is over and nothing of it is open: it
+/// landed, had nothing left to do, was dropped or was declared done, and no
+/// agent, question or submission of it stands. No commit in it can change what
+/// lands, so what status read of it is kept until something names the place
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done,
+/// flume-host-answers-status-from-the-status-it-keeps). A place that is
+/// delivered, ended short or hibernating is not one of these.
+pub(crate) fn work_is_over(held: &HeldState) -> bool {
+    let submission = &held.submission;
+    matches!(
+        held.phase,
+        Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }
+    ) && held.live_start().is_none()
+        && held.waiting.is_none()
+        && !submission_in_flight(held)
+        && submission.earlier.is_empty()
+        && !submission.due
+        && !submission.submitting
+        && !submission.cut_off
 }
 
 /// Whether the agent of the place's current stage, ended short needing an
@@ -318,7 +360,45 @@ pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
 mod tests {
     use super::*;
     use crate::telemetry::tests::World;
-    use flume_seams::{AgentState, Exit, Host, Reading};
+    use flume_seams::{AgentState, Exit, Host, Observation, Observed, Over, Reading};
+
+    /// The requirement "The part of a place whose work is over is kept": which
+    /// places those are.
+    #[test]
+    fn a_places_work_is_over_once_it_ended_and_nothing_of_it_is_open() {
+        let world = World::new();
+        let id = world.launch("one");
+        world.engine().settle(Some(&id));
+        let begun = world.store.held(&id).expect("the place");
+        let mut exited = begun.clone();
+        let start = exited.stages[0].start.as_mut().expect("its start");
+        start.observed = Some(Observed {
+            observation: Observation::Exited { exit: Exit::Ended },
+            at: 1,
+        });
+        for state in [
+            StageState::Delivered,
+            StageState::Finished,
+            StageState::EndedShort,
+            StageState::Hibernating,
+        ] {
+            let mut held = exited.clone();
+            held.stages[0].state = state;
+            assert!(!work_is_over(&held), "{state:?} can still change");
+        }
+        let ended = |held: &HeldState, over: Over| HeldState {
+            phase: Phase::Over { over, kept: None },
+            ..held.clone()
+        };
+        let commit = flume_seams::Revision::new("c1");
+        for over in [Over::Landed { commit }, Over::Done, Over::Dropped] {
+            assert!(work_is_over(&ended(&exited, over.clone())), "{over:?}");
+            assert!(!work_is_over(&ended(&begun, over)), "its agent lives");
+        }
+        let mut submitting = ended(&exited, Over::Dropped);
+        submitting.submission.submitting = true;
+        assert!(!work_is_over(&submitting), "a submission of it is open");
+    }
 
     /// The settling spec's scenario "A never-begun start whose agent
     /// still runs".

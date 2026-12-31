@@ -24,6 +24,7 @@ use crate::machine::asks::runs::{MakingClaimed, PlaceLive};
 use crate::machine::queue::Asks;
 use crate::machine::setup::SetupStands;
 use crate::machine::state::LastSetup;
+use crate::said::launched_with;
 use crate::{Answer, Engine};
 use flume_seams::*;
 
@@ -173,7 +174,10 @@ impl Engine {
             ("base", stands.base == launch.base),
             (
                 "brief",
-                place.is_none_or(|place| place.brief == launch.brief),
+                place.is_none_or(|place| {
+                    let words = place.brief.as_deref().and_then(launched_with);
+                    words == launch.brief.as_deref()
+                }),
             ),
             (
                 "rules",

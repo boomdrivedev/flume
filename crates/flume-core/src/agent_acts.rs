@@ -97,9 +97,32 @@ impl Engine {
             Ok(set) => set,
             Err(why) => return Answer::refused(why),
         };
+        if let Some(why) = set.follows().and_then(|id| self.follows_none(identity, id)) {
+            return Answer::refused(why);
+        }
         let words = set.text();
         let kind = StopKind::NeedsAnswer;
         self.stopped_short(identity, secret, &words, Some(set), kind, to)
+    }
+
+    /// Why a set of the agent `identity` that asks the question `id` again
+    /// is not asked: its place holds no such question that a person asked
+    /// back on (a-question-has-one-form-in-each-store-and-on-each-page).
+    /// None where it does, or no place stands for the agent, which
+    /// [`Engine::stopped_short`] refuses.
+    fn follows_none(&self, identity: &str, id: &str) -> Option<String> {
+        let (held, _) = self.current_start(identity)?;
+        let asked = crate::drive::held_questions(&held);
+        let asked = asked.into_iter().find(|asked| asked.facts.id == id);
+        let why = match asked.map(|asked| asked.facts) {
+            Some(facts) if facts.asked_back.is_some() => return None,
+            Some(facts) if facts.answer.is_some() => "was answered, so nobody asked back on it",
+            Some(_) => "is open, so nobody asked back on it",
+            None => "is no question of this place",
+        };
+        Some(format!(
+            "`follows` names the question {id}, which {why}: name the id that came with what the person asked back, or leave out `follows` and `replies`"
+        ))
     }
 
     fn stopped_short(
@@ -336,7 +359,8 @@ impl Engine {
         }
         let place = &held.place;
         let declared = held.declared(index);
-        if declared.talk() || !held.stages[index].state.running() {
+        let talk = declared.talk() || crate::talk_round::open_claims(&held, index);
+        if talk || !held.stages[index].state.running() {
             return None;
         }
         let start = held.stages[index].start.as_ref()?;
@@ -415,8 +439,9 @@ impl Engine {
         let change = change.as_deref().unwrap_or("the place's change");
         Some(match declared.deliverables.first()? {
             Deliverable::Claims => format!(
-                "claims: a version proposed {since} under the origin {}",
-                place.claims_origin.as_deref().unwrap_or("the place keeps")
+                "claims: a version proposed {since} {}",
+                self.proposed_by(held)
+                    .map_or_else(|_| "under the origin the place keeps".into(), |by| by.under())
             ),
             Deliverable::Commits => format!(
                 "commits: a commit on {} made {since}",

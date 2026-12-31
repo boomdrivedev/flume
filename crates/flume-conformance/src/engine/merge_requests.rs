@@ -621,6 +621,7 @@ fn a_request_of_another_hosts_place(_: &()) -> Outcome {
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
             launch_id: Some("lch-theirs".into()),
+            elaboration: None,
         },
     );
     let launch = theirs.launched_event().ok_or("no launch")?;

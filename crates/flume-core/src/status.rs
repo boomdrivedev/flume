@@ -23,8 +23,9 @@
 //! changed: a commit, a settle, a message or a file in the place's own
 //! folder. flume host then reads that place again and the host's own part,
 //! and no other place but one whose agent the host's part shows started or
-//! ended. It reads every part at its start and once a minute, and puts each
-//! answer together from the parts
+//! ended. It reads every part at its start and once a minute, but that of a
+//! place whose work is over: its git is read at the first ask that shows it, and
+//! again only when a change or an ask names the place. It puts each answer together from the parts
 //! (flume-host-answers-status-from-the-status-it-keeps).
 
 use crate::base::{base_place, submission_open};
@@ -39,6 +40,7 @@ use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
 use crate::subject::{subject_by, turns_on_default};
+use crate::talk_round::sleeps;
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
@@ -514,8 +516,17 @@ impl Engine {
         }
         let count = on_branch.as_ref().map(Vec::len);
         let waiting = waiting_now(held, count);
-        status.line = Engine::place_line(held, own.change.as_ref(), own.asking, count, None);
+        status.line = Engine::place_line(
+            held,
+            own.change.as_ref(),
+            own.asking,
+            count,
+            None,
+            status.elaboration.as_ref(),
+        );
         status.waits_on = waits_on(held, &status.line.state, count);
+        let on_queue = status.waits_on == Some(crate::WaitsOn::MergeQueue);
+        status.merge_queue_unreached_since = on_queue.then(|| self.merge_queue_away()).flatten();
         status.stalled = waiting.as_ref().is_some_and(|waiting| waiting.stalled);
         status.waiting_on = waiting.map(|waiting| waiting.on);
         status.on_branch = on_branch;
@@ -860,11 +871,11 @@ impl Engine {
                 conversation: declared.talk(),
                 group: change.and_then(|change| group_status(held, index, change)),
                 answers: session_answers(held, index),
-                hibernates: declared.hibernates,
+                hibernates: sleeps(held, index),
                 hibernate_after: stage
                     .start
                     .as_ref()
-                    .filter(|_| declared.hibernates)
+                    .filter(|_| sleeps(held, index))
                     .and_then(|start| start.from.get("hibernate_after").cloned()),
                 hibernated: stage
                     .start
@@ -895,6 +906,8 @@ impl Engine {
             messages: vec![],
             agent_address: Self::address_of(held),
             claims_origin: place.claims_origin.clone(),
+            elaboration: self
+                .elaboration_status(held, agent_state == Some(AgentState::Waiting) && !asking),
             launch_id: place.launch_id.clone(),
             kind: place.kind.name.clone(),
             version: place.kind.version,
@@ -941,6 +954,7 @@ impl Engine {
             stalled: false,
             answer_take: crate::answer_takes::answer_take(held),
             waits_on_session: session_wait(held),
+            merge_queue_unreached_since: None,
             priority: held.priority,
             priority_from: held.priority_from.clone(),
             stream: place.stream.clone(),
@@ -978,6 +992,7 @@ impl Engine {
             contested: base.then(|| held.contested.clone()).flatten(),
             copies,
             last_read,
+            read_at: None,
         };
         OwnFacts {
             status,
@@ -1716,6 +1731,7 @@ fn round_status(held: &HeldState, index: usize) -> Option<crate::RoundStatus> {
         origin: held.place.claims_origin.clone().unwrap_or_default(),
         waiting: round.waiting.clone(),
         since: round.since,
+        ended: crate::round::idle_since(held, index),
         unread: round.unread.clone(),
     })
 }

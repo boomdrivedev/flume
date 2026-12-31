@@ -402,8 +402,23 @@ follows a base place from its launch to its tidy.
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | how many times the place may go back, read from the last stage | 3 |
 
-flume ignores every table and key it does not know, so a declaration
-can carry sections another tool reads. The keys `conversation`,
+A key that the kind's form does not have, such as `polcy` for `policy`,
+refuses the launch, and so does one in the kind's own table or in any table
+of a [statechart kind](#what-a-statechart-kind-may-name). The refusal names
+the file, each such key and the closest key the form has:
+
+```text
+the kinds /home/you/shop declares in .config/flume.toml at 1f3c9a2 could not be read: kinds.bump.stages[0].polcy: is no key of kinds.bump.stages[0]; the closest is policy
+```
+
+Three things stand beside the form's own keys. `doc` and `note` hold words
+for a person, in each of these tables. A table for another tool, such as
+`[kinds.review.dashboard]`, is passed over, unless its name is close to one
+of the form's, which is taken for a misspelling. A place that already runs
+keeps the kind it was launched with, whatever keys that kind holds. flume
+doesn't check the names inside an `agents` table this way.
+
+The keys `conversation`,
 `proposes`, `wait` and `ending`, which said who ends a stage before
 `policy` did, refuse the launch, each named with what to write instead. A field of the wrong type, a
 deliverable flume cannot read or an `on_fail` naming no stage refuses
@@ -423,12 +438,18 @@ claims to the store the repository binds as `claims` in its `[profiles]`
 table ([`[profiles]`](/reference/configuration/#profiles)). Its prompt
 says which kinds of claims to propose. A launch of its kind is refused,
 with nothing made, where the repository binds no claims profile, where
-the profile names no origin for the place, or where the stage repeats.
+the store does not serve the repository, or where the stage repeats.
 
-- **Its origin.** The launch names the place's origin once, and the
-  place keeps it. With Boom it is `elaboration:<repository>/<place>`.
-  flume gives the origin after the stage's own text and before the way to
-  stop short, and says that it then waits on the person's round.
+- **Its origin.** Every claim that a place proposes carries one id, the
+  place's origin. It is the id of the
+  [elaboration](/reference/commands/#flume-launch) that the place runs. A
+  place launched for the notes on an earlier one keeps that one's origin,
+  and any other place has its own id in flume's store. A Boom that takes
+  a correlation id reads it from the agent's `BOOM_CORRELATION`, so an
+  agent names it on no claim. For an older Boom the agent names
+  `elaboration:<repository>/<id>` on each claim instead. After the
+  stage's own text and before the way to stop short, flume says which of
+  the two names a claim, and that it then waits on the person's round.
 - **Its wait.** Where the stage would end, its claims proposed and its
   agent quiet, or a conversation whose claims still wait at
   `flume finish`, flume hibernates its
@@ -438,7 +459,8 @@ the profile names no origin for the place, or where the stage repeats.
   store and reads the round as the store changes, or each minute where
   it cannot watch it. `flume status` gives the versions that wait.
 - **Accept** ends the stage as it would have ended, and the place goes
-  on as its kind says.
+  on as its kind says. In an [elaboration](#in-an-elaboration) it ends
+  nothing.
 - **An agent that was cut off**, lost before it ended its turn with its
   work proposed, can have proposed a part of it. An accept then holds,
   and resumes the stage's own session to propose what is left or to end
@@ -447,12 +469,13 @@ the profile names no origin for the place, or where the stage repeats.
   `flume retry` starts it again.
 - **Send back** resumes the stage's own session with the person's
   notes, each with its claim, its paragraph and its words. The agent
-  answers each note with a new version under the same origin, and once
+  answers each note with a new version named the same way, and once
   it is quiet again the stage waits on the next round.
 - **Drop**, a reject that says neither, or a withdrawal by the author
-  drops the place, `over/dropped`, with flume's words naming each act.
+  drops the place, `over/dropped`, with flume's words naming each act. In
+  an elaboration it ends nothing.
 - **No round of its own.** Where the store holds no version of the
-  origin, or only a round that ended before the stage began, the stage
+  place, or only a round that ended before the stage began, the stage
   ends short in flume's words naming the origin, and `flume retry`
   starts it again.
 
@@ -462,8 +485,32 @@ reaches any hibernating stage, and a drop drops its place.
 **While a conversation goes on**, no answer in the claim store ends it.
 A round that the person ends with a send back reaches its agent as one
 message, with each note, its claim, its version and its words, and wakes
-an agent that hibernates. An accept or a drop sends no message: the
-agent sees it when it looks in the store.
+an agent that hibernates. An accept or a drop sends no message: the next
+words that the agent gets, a message, a send back or the answer to its
+question, begin with it.
+
+#### In an elaboration
+
+An elaboration is one talk on one subject that goes on after each answer,
+until it is closed. A place that a launch names one for runs it, and no
+answer in the claim store ends that place. [Elaborations](/guides/elaborations/)
+follows one from its launch to its close:
+
+| The person's answer | In a place of no elaboration | In an elaboration |
+|---|---|---|
+| Send back | resumes the stage's session with the notes | the same |
+| Accept | ends the stage, and the place goes on | the stage stands idle, its session kept, and its agent hears of it with its next words |
+| Drop | drops the place | the same as an accept in an elaboration |
+
+A stage that delivers claims is the elaboration's talk. With nothing that
+waits it stands idle, also where it never proposed anything, and it is never
+stuck, whatever its `quiet` says. The stages after it start once the
+elaboration is closed.
+
+`flume status` and the place's line say how the elaboration stands: its
+agent works, it waits on the person, with each version that waits, or it is
+open and idle, and since when. Status gives each answer that the agent was
+not told of yet.
 
 #### Notes sent from the book
 
@@ -471,11 +518,28 @@ The person can also write notes on what is accepted, as they read the
 book, and send them in one act. A launch that names an origin keeps it
 on its host, with what launching its kind again needs, after its place
 is tidied. The drive's notes keep no stream for it: a place's stream is
-the host's to give each launch, never one place's to hand on. Each watch of `flume host` reads the sends after its own
-position, once for each drive whose places proposed, and for each
-origin a send's notes are on that this host keeps, it launches the
-earlier place's kind again in a new place. A note on a version that no
-place of this host proposed launches nothing here.
+the host's to give each launch, never one place's to hand on. Each
+watch of `flume host` reads the sends after its own position, once for
+each drive whose places proposed. The notes that a send holds on one
+origin go to one agent:
+
+| What stands | Where the notes go |
+|---|---|
+| a live place of the origin on this computer, its elaboration open or none, with an agent that can still read them | to its agent, as one message with every note; one that hibernates is woken, and no place is launched |
+| the elaboration is open, and its place landed or waits in the merge queue with no agent left | to a new place in the same elaboration |
+| the elaboration is open, and its place was dropped | nowhere yet: they stay owed until the elaboration is launched again, and its agent gets them |
+| no live place, and no elaboration started the origin's place, as with a chore, a fix or a change | to a new place of the earlier place's kind |
+| no live place, and the elaboration was closed before the send | to a new place in the same elaboration, which the send opens again |
+| the elaboration has a later launch whose place does not stand yet | to that place, as a message, once it stands here |
+
+Whether a send came after the close is read from the entries of the
+claim store's log, never from a time. A send from before it launches
+nothing, and flume's log says so once. Where two computers ran one
+elaboration, the one that made its newest place acts, and the other does
+nothing. A note on a version that no place of this host proposed launches
+nothing here.
+
+A new place for notes has:
 
 - **Its name.** The earlier place's name joined to `notes-<entry>`, the
   send's entry: `study--cache` noted in entry 3712 gives
@@ -495,9 +559,11 @@ place of this host proposed launches nothing here.
   launch, on a host whose selector of `match = { kind = "study" }`
   gives `talks`, has its notes answered in `talks`.
 - **Its brief.** One line asks for new versions that answer each note,
-  proposed under the new place's own origin. Then each note, with its
+  proposed under the same origin. Then each note, with its
   claim and version, its paragraph, its person, its words and the words
-  it selected. Then the earlier place and its origin, with each version
+  it selected. Then what was said before: the words that each earlier
+  place of the origin was launched with, and each question that one asked,
+  with its answer. Then the earlier place and its origin, with each version
   of the store's last round on that origin and the act that closed it.
   Where that round cannot be read, the launch waits for the next watch,
   so no brief goes out with a blank.
@@ -507,6 +573,10 @@ place of this host proposed launches nothing here.
   position of its read, the words of a read that could not run, each
   launch owed, and each refused one with its words. The notes stay in
   the store, and the kind can be launched by hand with them.
+
+A launch that opens an elaboration again, or goes on with it on another
+computer, gets what was said before in its brief too, after its own words,
+with what the claim store's last round gives.
 
 A place launched for notes keeps what it answers, and its line in
 `flume status` says it was launched for the notes sent in its entry on
@@ -1235,6 +1305,9 @@ making nothing, where it names:
 - a template other than `stage` and `command`, or a rule other than
   `every-file`;
 - an evidence other than those four, or any effect;
+- a key that a table of the kind does not have, `doc` and `note` aside, or
+  an `agents` table outside a state's `params`, where a stage's agents
+  stand. A key of `params` that flume does not know is not refused;
 - a stage with no `prompt`, no deliverable, or one flume cannot read;
 - `{{file}}` in a deliverable of a stage whose agents are a list;
 - a `count:<n>` join above the agents a stage lists;
@@ -1313,6 +1386,7 @@ package is refused, naming the package and the field, when:
 
 - the kind's name or version is not its directory's;
 - it declares no kind, or more than one;
+- its kind holds a key that a kind's form does not have;
 - it names a file outside the package, by `..`, an absolute path or a
   link;
 - an agents table gives an `env`, or a `program` by a path.

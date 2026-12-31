@@ -12,6 +12,7 @@
 //! fold of the asks and their answers, and the guard of a commit's answers
 //! (a-live-control-is-the-clouds-on-every-host).
 
+use crate::elaborations::{CloseFacts, SaidFacts};
 use crate::{v1, v10, v2, v3, v8, Answers, Event, QuestionSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -56,6 +57,31 @@ pub struct LaunchFacts {
     /// where the caller gave none, and left out then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_id: Option<String>,
+    /// The id of the elaboration that the place runs, which only a launch of
+    /// version 10 gives. None for work that no elaboration started, and left
+    /// out then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<String>,
+}
+
+/// The close of a place's elaboration, as the place's own `FinishRequested`
+/// holds it: its two facts, who closed it and when. The first counts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClosedFacts {
+    pub close: CloseFacts,
+    pub by: Option<String>,
+    pub at: String,
+}
+
+/// What a person asked back in place of an answer, as `QuestionAskedBack`
+/// gives it. It ends the question with no answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedBackFacts {
+    pub words: String,
+    /// What the person had picked till then, which is no answer.
+    pub picked: Answers,
+    pub by: Option<String>,
+    pub at: String,
 }
 
 /// A place's end, as `PlaceEnded` gives it. It holds the outcome, the commit
@@ -177,6 +203,8 @@ impl HoldFacts {
 ///   say as one text.
 /// - `hold`: the last hold put on the question, if any.
 /// - `answer`: the answer that flume took for the question, if any.
+/// - `asked_back`: what a person asked back in place of an answer, if they
+///   did, which ends the question too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionFacts {
     pub key: String,
@@ -190,6 +218,16 @@ pub struct QuestionFacts {
     pub set: Option<QuestionSet>,
     pub hold: Option<HoldFacts>,
     pub answer: Option<AnswerFacts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_back: Option<AskedBackFacts>,
+}
+
+impl QuestionFacts {
+    /// Whether the question still waits: nobody answered it, and nobody
+    /// asked something back on it.
+    pub fn open(&self) -> bool {
+        self.answer.is_none() && self.asked_back.is_none()
+    }
 }
 
 /// flume's answer to a member's move, as `MoveAnswered` gives it. It says
@@ -228,11 +266,18 @@ pub struct MoveFacts {
     pub id: String,
     pub place: String,
     pub question: String,
-    /// `answer`, `retry`, `hold` or `drop`.
+    /// `answer`, `retry`, `drop` or `ask`, or `hold`, which only version 1
+    /// has.
     pub r#move: String,
     pub words: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<Answers>,
+    /// For an `ask`, what the member had picked till then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked: Option<Answers>,
+    /// The new words that go to the agent with the move.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub said: Vec<SaidFacts>,
     pub by: String,
     pub made_at: String,
     pub answer: Option<MoveAnswerFacts>,
@@ -342,6 +387,10 @@ pub struct PlaceFacts {
     /// read as none from facts that lack them.
     #[serde(default)]
     pub amendments: Vec<Amendment>,
+    /// The close of the elaboration that the place runs, once the place
+    /// holds one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<ClosedFacts>,
 }
 
 impl PlaceFacts {
@@ -361,6 +410,7 @@ impl PlaceFacts {
             moves: vec![],
             waits: vec![],
             amendments: vec![],
+            closed: None,
         }
     }
 
@@ -554,8 +604,13 @@ impl PlaceFacts {
         }))
     }
 
-    /// `MoveMade` of `made`, a member's move on a question of the place.
+    /// `MoveMade` of `made`, a member's move on a question of the place: of
+    /// version 10 where it holds what version 1 cannot, an `ask`, what was
+    /// picked or new words, and else of version 1.
     pub fn made_event(&self, made: &MoveFacts) -> Event {
+        if made.r#move == "ask" || made.picked.is_some() || !made.said.is_empty() {
+            return self.made_event_v10(made);
+        }
         let mut fields = json!({
             "id": made.id,
             "question": made.question,
@@ -568,6 +623,24 @@ impl PlaceFacts {
             fields["answers"] = json!(answers);
         }
         self.event::<v1::MoveMade>(fields)
+    }
+
+    /// `v10.MoveMade` of `made`, a member's move on a question of the place.
+    pub fn made_event_v10(&self, made: &MoveFacts) -> Event {
+        self::made::<v10::MoveMade>(json!({
+            "move_id": made.id,
+            "place_id": self.id,
+            "launch_id": self.launch.launch_id,
+            "lease_number": self.lease.as_ref().map(|lease| lease.number),
+            "question_id": made.question,
+            "move": made.r#move,
+            "words": made.words,
+            "answers": made.answers,
+            "picked": made.picked,
+            "said": made.said,
+            "by": made.by,
+            "made_at": made.made_at,
+        }))
     }
 
     /// `MoveAnswered` of the move `id` of the place, with `answer`.
@@ -686,6 +759,17 @@ impl Places {
             wait.ended_at.get_or_insert_with(|| end.ended_at.clone());
         }
         place.ended = Some(end);
+    }
+
+    /// A move of a place that exists, once by its id.
+    fn move_made(&mut self, made: MoveFacts) {
+        let Some(place) = self.places.get_mut(&made.place) else {
+            return;
+        };
+        let at = place.moves.binary_search_by(|held| held.id.cmp(&made.id));
+        if let Err(at) = at {
+            place.moves.insert(at, made);
+        }
     }
 
     fn wait_began(&mut self, place: &str, stage: &str, at: &str) {
@@ -1120,9 +1204,15 @@ impl Places {
     /// - `AmendmentKept` adds the amendment to the place's, where it holds
     ///   none of that id: the first record of an id stands.
     ///   `AmendmentReceived` changes nothing here.
+    /// - `v10.MoveMade` pushes its move as version 1's does.
+    /// - The first `QuestionAskedBack` of a question ends it with no answer.
+    /// - The first `FinishRequested` that holds a close closes the place's
+    ///   elaboration. Any other changes nothing here.
+    /// - `LeaseTaken` of the launch of a place's own lease, by that place,
+    ///   gives the place the greater number of the two.
     ///
     /// Any other run or end, and any event of a place that does not exist,
-    /// changes nothing. An offer, a lease and every other live control and
+    /// changes nothing. An offer and every other live control and
     /// answer change no place: a move's done answer alone changes one. Nor
     /// does a delivery's event of
     /// version 4, which names no place
@@ -1284,6 +1374,7 @@ impl Places {
                             set: None,
                             hold: None,
                             answer: None,
+                            asked_back: None,
                         },
                     );
                 }
@@ -1315,6 +1406,7 @@ impl Places {
                         set: asked.question_set.as_ref().map(QuestionSet::from),
                         hold: None,
                         answer: None,
+                        asked_back: None,
                     };
                     place.questions.insert(at, question);
                 }
@@ -1340,6 +1432,36 @@ impl Places {
                         at: answered.at.0.clone(),
                         answers: answered.answers.as_ref().map(Answers::from),
                     });
+                }
+            }
+            Event::QuestionAskedBack(asked) => {
+                if let Some(question) = self.question_mut(&asked.place_id, &asked.question_id) {
+                    question.asked_back.get_or_insert_with(|| AskedBackFacts {
+                        words: asked.words.text.to_string(),
+                        picked: Answers::from(&asked.picked),
+                        by: asked.asked_by.0.clone(),
+                        at: asked.at.0.clone(),
+                    });
+                }
+            }
+            Event::FinishRequested(asked) => {
+                let place = self.places.get_mut(asked.place_id.as_str());
+                if let (Some(place), Some(close)) = (place, &asked.close) {
+                    place.closed.get_or_insert_with(|| ClosedFacts {
+                        close: close.into(),
+                        by: asked.requested_by.0.clone(),
+                        at: asked.at.0.clone(),
+                    });
+                }
+            }
+            // A newer lease of the place's own launch, which its host took in
+            // the place's id: the place goes on under it
+            // (a-lease-replaced-drops-its-old-place).
+            Event::LeaseTaken(taken) => {
+                let place = self.places.get_mut(taken.place.as_str());
+                let lease = place.and_then(|place| place.lease.as_mut());
+                if let Some(lease) = lease.filter(|lease| lease.launch == *taken.launch) {
+                    lease.number = lease.number.max(taken.lease);
                 }
             }
             Event::QuestionAnswered(answered) => {
@@ -1398,7 +1520,6 @@ impl Places {
                 }
             }
             Event::LaunchOffered(_)
-            | Event::LeaseTaken(_)
             | Event::Delivery(_)
             | Event::Handover(_)
             | Event::Confirmation(_)
@@ -1417,8 +1538,6 @@ impl Places {
             | Event::ElaborationCloseRequested(_)
             | Event::MemberMessageAnswered(_)
             | Event::MemberMessageSent(_)
-            | Event::V10MoveMade(_)
-            | Event::QuestionAskedBack(_)
             | Event::MergeCancelRequested(_)
             | Event::MergeRequested(_)
             | Event::MergeStatusChanged(_)
@@ -1439,7 +1558,6 @@ impl Places {
             | Event::CheckoutMoved(_)
             | Event::ConversationCarryFailed(_)
             | Event::DecisionAnswered(_)
-            | Event::FinishRequested(_)
             | Event::FixEnded(_)
             | Event::FixLaunched(_)
             | Event::MergeForecastChanged(_)
@@ -1482,29 +1600,35 @@ impl Places {
             | Event::WaitEnded(_)
             | Event::WaitOverdue(_)
             | Event::WorkSentBack(_) => {}
-            Event::MoveMade(made) => {
-                let Some(place) = self.places.get_mut(made.place.as_str()) else {
-                    return;
-                };
-                if let Err(at) = place
-                    .moves
-                    .binary_search_by(|held| held.id.as_str().cmp(&made.id))
-                {
-                    place.moves.insert(
-                        at,
-                        MoveFacts {
-                            id: made.id.0.clone(),
-                            place: made.place.0.clone(),
-                            question: made.question.0.clone(),
-                            r#move: word(&made.move_),
-                            words: made.words.clone(),
-                            answers: made.answers.as_ref().map(Answers::from),
-                            by: made.by.clone(),
-                            made_at: made.made_at.0.clone(),
-                            answer: None,
-                        },
-                    );
-                }
+            Event::MoveMade(made) => self.move_made(MoveFacts {
+                id: made.id.0.clone(),
+                place: made.place.0.clone(),
+                question: made.question.0.clone(),
+                r#move: word(&made.move_),
+                words: made.words.clone(),
+                answers: made.answers.as_ref().map(Answers::from),
+                picked: None,
+                said: vec![],
+                by: made.by.clone(),
+                made_at: made.made_at.0.clone(),
+                answer: None,
+            }),
+            Event::V10MoveMade(made) => {
+                let answers =
+                    |of: &Option<_>| of.clone().map(|of| Answers::from(&v10::Answers(of)));
+                self.move_made(MoveFacts {
+                    id: made.move_id.0.clone(),
+                    place: made.place_id.0.clone(),
+                    question: made.question_id.0.clone(),
+                    r#move: word(&made.move_),
+                    words: made.words.clone(),
+                    answers: answers(&made.answers),
+                    picked: answers(&made.picked),
+                    said: made.said.iter().map(SaidFacts::from).collect(),
+                    by: made.by.clone(),
+                    made_at: made.made_at.0.clone(),
+                    answer: None,
+                });
             }
             Event::MoveAnswered(answered) => {
                 let Some(made) = self
@@ -1880,7 +2004,7 @@ fn run_end_of(event: &Event) -> Option<RunEnd<'_>> {
 }
 
 /// The word that a generated text value writes as.
-fn word<T: Serialize>(value: &T) -> String {
+pub(crate) fn word<T: Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(word)) => word,
         other => panic!("a word of the schema writes as text, not {other:?}"),
@@ -1946,6 +2070,7 @@ fn launch_of(launched: &v1::PlaceLaunched) -> LaunchFacts {
         stream: None,
         priority: None,
         launch_id: launched.lease.as_ref().map(|lease| lease.launch.0.clone()),
+        elaboration: None,
     }
 }
 
@@ -1960,6 +2085,7 @@ fn launch_of_v3(launched: &v3::PlaceLaunched) -> LaunchFacts {
         stream: Some(launched.stream.clone()),
         priority: Some(launched.priority),
         launch_id: launched.lease.as_ref().map(|lease| lease.launch.0.clone()),
+        elaboration: None,
     }
 }
 
@@ -1993,6 +2119,7 @@ fn launch_of_v10(launched: &v10::PlaceLaunched) -> LaunchFacts {
         stream: Some(launched.stream.to_string()),
         priority: Some(*launched.priority),
         launch_id: launched.launch_id.0.clone(),
+        elaboration: launched.elaboration.clone(),
     }
 }
 

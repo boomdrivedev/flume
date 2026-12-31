@@ -30,6 +30,10 @@
 //! The end of a dropped place whose launch the drive offers at a newer lease
 //! removes no branch, of whatever kind the place is: the newer lease goes on
 //! from it (a-launch-granted-again-starts-from-its-base).
+//! While a place is kept for what lies in its folder, flume host settles it once
+//! a minute, and that settle ends at its first step, the read of that folder,
+//! until the read shows nothing left to keep the place
+//! (a-settle-reads-only-the-places-where-something-is-pending).
 //! Nothing is removed while the merge queue cannot be read. Every hold
 //! of its starts ends before anything of it is removed, and an end that
 //! leaves a process keeps it, named with the host's words
@@ -37,6 +41,11 @@
 //! terminal made for the place is tidied, and kept where what flume did
 //! not make holds it
 //! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+//! A landed place whose branch got a commit after the landing, whose change
+//! the base lacks, is kept whole, the commit named. The head that landed is
+//! the one that the merge queue's record gives, and the branch is read there
+//! and then, never from the status that flume host keeps
+//! (flume-host-answers-status-from-the-status-it-keeps).
 //! A place whose kind holds a conversation is kept while a process runs
 //! its last conversation start's session. A place read gone is removed
 //! all the same, so its location holds nothing of it. flume host's claim
@@ -62,6 +71,7 @@ use crate::machine::asks::requests::{TidyKept, WorktreeGone};
 use crate::machine::asks::runs::StartEnds;
 use crate::machine::going::Going;
 use crate::machine::words::{without_secrets, Known};
+use crate::pending::hands_on;
 use crate::start::Starts;
 use crate::take::being_asked;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
@@ -122,8 +132,51 @@ impl Engine {
             tidy.kept.retain(|kept| &kept.place == id);
             tidy.branches_kept.retain(|kept| &kept.place == id);
             tidy.worktree_claims_kept.retain(|kept| &kept.place == id);
+            tidy.taken_back.retain(|taken| &taken.place == id);
         }
         Answer::Tidied { tidy }
+    }
+
+    /// The first step of flume host's settle of the place `id`: it reads the
+    /// place's folder where the place is over and kept for what lies there, and
+    /// nothing else of it is left to do. Gives whether what keeps it changed,
+    /// which is recorded, while something keeps it, and the settle ends there.
+    /// None for any other place, and where the read shows nothing left to keep
+    /// it, so the settle goes on. A folder that cannot be read keeps the place, named so,
+    /// and its next settle tries again
+    /// (a-settle-reads-only-the-places-where-something-is-pending,
+    /// flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
+    pub(crate) fn still_kept(&self, id: &PlaceId) -> Option<bool> {
+        self.end_left_opens(id);
+        self.end_closes_owed(id);
+        let held = self.store.read(id)?.state;
+        let Phase::Over {
+            kept: Some(was @ Kept::Holds { .. }),
+            ..
+        } = &held.phase
+        else {
+            return None;
+        };
+        let taken = held.ends.iter().any(|end| end.claim.is_some());
+        if held.live_start().is_some() || taken || hands_on(&held, &self.owing()) {
+            return None;
+        }
+        let place = &held.place;
+        let seam = self.bound(place).ok()?.place;
+        let why = if place.standing_role() {
+            self.checkouts_hold(place, seam.as_ref())?
+        } else {
+            match seam.read(&place.place_ref()) {
+                PlaceRead::Live { holds, .. } if holds.any() => Kept::Holds { holds },
+                PlaceRead::CouldNotRead { reason } => Kept::Unreadable { reason },
+                PlaceRead::Live { .. } | PlaceRead::Gone => return None,
+            }
+        };
+        let changed = why != *was;
+        if changed {
+            self.keep(id, why, &mut Tidied::default());
+        }
+        Some(changed)
     }
 
     /// Tidies the place if its work is over; true when it changed
@@ -164,8 +217,12 @@ impl Engine {
             }
         );
         let agent_left = held.live_start().is_some();
-        let mut drafts = match dropped && !holds && !agent_left {
-            true => self.drafts_owed(&held),
+        // An elaboration that was closed owes the same, however its place
+        // ended (an-elaboration-stays-open-until-it-is-closed).
+        let withdraws =
+            dropped || matches!(held.phase, Phase::Over { .. }) && held.closed.is_some();
+        let mut drafts = match withdraws && !holds && !agent_left {
+            true => self.drafts_owed(&held, tidied),
             false => None,
         };
         if dropped {
@@ -211,6 +268,7 @@ impl Engine {
                     }
                 }
             }
+            let mut newest = None;
             if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
                 match self.read_over(&held, queue.as_ref()) {
                     SubmissionRead::CouldNotRead { reason } => {
@@ -226,7 +284,8 @@ impl Engine {
                             return self.keep(id, Kept::Teardown { step, words }, tidied);
                         }
                     }
-                    _ => {}
+                    SubmissionRead::Found { submission } => newest = Some(submission),
+                    SubmissionRead::None => {}
                 }
             }
             if let Some((_, start)) = held.live_start() {
@@ -254,8 +313,8 @@ impl Engine {
                 }
                 self.record_of(id, Some(&identity));
             }
-            if dropped && agent_left {
-                drafts = self.drafts_owed(&held);
+            if withdraws && agent_left {
+                drafts = self.drafts_owed(&held, tidied);
             }
             // No stage of a place whose work is over goes on, so its log
             // leaves no run open.
@@ -292,6 +351,12 @@ impl Engine {
             if place.standing_role() {
                 if let Some(why) = self.checkouts_hold(place, bound.place.as_ref()) {
                     return self.keep(id, why, tidied);
+                }
+            }
+            if let (Over::Landed { .. }, false, Some(newest)) = (&over, base, &newest) {
+                if let Some(words) = self.made_since_landing(place, newest) {
+                    let step = AFTER_LANDING.into();
+                    return self.keep(id, Kept::Teardown { step, words }, tidied);
                 }
             }
             // Every hold of the place ends before anything of it is
@@ -607,6 +672,23 @@ impl Engine {
         held.any().then_some(Kept::Holds { holds: held })
     }
 
+    /// The words that say what a commit made after the landing holds of the
+    /// landed `place`, whose branch's newest submission is `newest`: its branch
+    /// stands past the head that landed, and its base lacks a change of it.
+    /// None where the branch holds nothing more, and where the merge queue's
+    /// record gives no head, since the branch alone is kept then.
+    fn made_since_landing(&self, place: &PlaceRecord, newest: &Submission) -> Option<String> {
+        let landed = matches!(newest.state, SubmissionState::Landed { .. });
+        let offered = newest.head.as_ref()?;
+        let head = self.kept_head(place)?;
+        (!landed || head != *offered).then(|| {
+            format!(
+                "the branch {} stands at {head}, made after its landing, and {} lacks its change",
+                place.branch, place.base
+            )
+        })
+    }
+
     /// The head of the branch that flume would keep of the place now, since
     /// it holds a change that its base lacks, as the place seam judges it:
     /// a base place's too, which the merge queue keeps for work that has not
@@ -783,6 +865,10 @@ const PROCESSES_LEFT: &str = "the end of its agents' processes";
 /// The step of a landed place's removal that what the merge queue holds of
 /// it still keeps it at.
 const STILL_QUEUED: &str = "the merge queue's end of it";
+
+/// The step of a landed place's removal that a commit made after its landing
+/// keeps it at.
+const AFTER_LANDING: &str = "a commit made after its landing";
 
 /// The step of a dropped place's removal that what the merge queue has not
 /// withdrawn of it keeps it at.

@@ -15,13 +15,13 @@ use super::command_stages::{command_stage, params_of, the_move, update_of, UPDAT
 use super::kept_branches::record;
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
-use super::proposing_stages::{paper, PAPER};
+use super::proposing_stages::{conclude_of, paper, study, ELABORATION};
 use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::seams::kinds::{entry, hash_of};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::{every_version_but, FakeClaimStore, Plan, QUEUE_REMOTE};
+use flume_fakes::{every_version_but, FakeAgent, FakeClaimStore, Plan, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -92,9 +92,24 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_first_settled_take_launches_its_place,
         },
         Scenario {
-            name: "launch offers: an_agent_is_given_its_elaboration: the agent of a place whose offer names an elaboration is given that id as BOOM_CORRELATION, and that of a place whose offer names none is given the place's own id, and each PlaceLaunched names what its offer named",
+            name: "launch offers: an_agent_is_given_its_elaboration: the agent of a place whose offer names an elaboration is given that id in the variable of its claims' origin, and that of a place whose offer names none is given the place's own id, and each PlaceLaunched names what its offer named",
             cites: &["102"],
             run: an_agent_is_given_its_elaboration,
+        },
+        Scenario {
+            name: "launch offers: an_offer_of_version_10_names_its_elaboration: a place launched from the settled take of an offer of version 10 that names an elaboration keeps it in status and in its PlaceLaunched, and one of an offer whose elaboration is null keeps none",
+            cites: &["2", "102"],
+            run: an_offer_of_version_10_names_its_elaboration,
+        },
+        Scenario {
+            name: "launch offers: an_elaboration_goes_on_under_a_newer_lease: the launch of a place of elb-1 offered to its own host at lease 2 is taken by the same place, which nothing drops, its talk takes a message in its own session after flume host starts again, and its next event names lease 2; and one of no elaboration is dropped, and a new place launched",
+            cites: &["102"],
+            run: an_elaboration_goes_on_under_a_newer_lease,
+        },
+        Scenario {
+            name: "launch offers: an_elaboration_goes_on_on_another_computer: a second launch of elb-1 offered to hst-two, while a@1 waits and the first place stands here, drops that place and withdraws nothing, and the place of the second launch is made on hst-two",
+            cites: &["102"],
+            run: an_elaboration_goes_on_on_another_computer,
         },
         Scenario {
             name: "launch offers: an_offer_of_another_computer_is_left: an offer that names another computer is neither taken nor declined, also where this host has no clone for it, and one that names this host is taken",
@@ -1248,35 +1263,231 @@ fn an_offer_of_another_computer_is_left(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The elaboration that an offer names.
-const ELABORATION: &str = "5e0c3b1f9a2d47c8b6e1d0a4f7c92b35";
+/// The world where the host took and launched an offer of version 10 that
+/// names `elaboration`, with that place, begun.
+fn offered_for(elaboration: Option<&str>) -> Result<(World, PlaceId), String> {
+    let world = World::new();
+    world.keep_clone();
+    world.bind_claims();
+    world.bring_offer(&offer(&world, "launch-a", |offer| {
+        offer.elaboration = Some(elaboration.map(str::to_string));
+    }));
+    world.decide_offers()?;
+    world.decide_offers()?;
+    let id = World::id("fix", "store-drives");
+    world.settle(&id);
+    Ok((world, id))
+}
+
+/// The elaboration that each `PlaceLaunched` names.
+fn launched_for(world: &World) -> Vec<Option<String>> {
+    let launches = launches(world);
+    let named = launches.iter().map(Event::args);
+    named
+        .map(|args| args["elaboration"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// launch-offers' "An offer of an elaboration".
+fn an_offer_of_version_10_names_its_elaboration(_: &()) -> Outcome {
+    for elaboration in [Some(ELABORATION), None] {
+        let (world, id) = offered_for(elaboration)?;
+        let named = elaboration.map(str::to_string);
+        ensure_eq!(
+            world.status(&id)?.elaboration.map(|of| of.id),
+            named.clone(),
+            "the elaboration that status gives"
+        );
+        ensure_eq!(
+            launched_for(&world),
+            vec![named],
+            "the elaboration that PlaceLaunched names"
+        );
+    }
+    Ok(())
+}
+
+/// The offer of `study--cache` of the elaboration `elaboration`.
+pub(crate) fn study_offered(world: &World, launch: &str, elaboration: Option<&str>) -> Offer {
+    world.keep_clone();
+    world.bind_claims();
+    let mut kind = study();
+    kind.stages[1].hibernates = true;
+    world.kinds.set_kinds(REPOSITORY, vec![kind]);
+    offer(world, launch, |offer| {
+        offer.kind = "study".into();
+        offer.name = "cache".into();
+        offer.elaboration = Some(elaboration.map(str::to_string));
+    })
+}
+
+/// The place of [`study_offered`], its talk `conclude` begun.
+pub(crate) fn study_concluding(world: &World, offer: &Offer) -> Result<PlaceId, String> {
+    world.agent.set_session(&conclude_of(1), "s-1");
+    let carried = Carry::Yes {
+        session: "s-1".into(),
+    };
+    world.agent.carry_to(FakeAgent::LOGIN, carried);
+    let id = launched_from(world, offer)?;
+    world.commit("study/cache", &["gather.md"]);
+    world.settle(&id);
+    let talk = world.stage_state(&id, "conclude");
+    ensure_eq!(talk, Some(StageState::Begun), "conclude");
+    Ok(id)
+}
+
+/// launch-offers' "Back after a weekend" and "A place of no elaboration".
+fn an_elaboration_goes_on_under_a_newer_lease(_: &()) -> Outcome {
+    let world = World::new();
+    let first = study_offered(&world, "launch-a", Some(ELABORATION));
+    let id = study_concluding(&world, &first)?;
+    let place = world.status(&id)?.store_id.ok_or("no store id")?;
+    if let Some(why) = world.engine().hibernate(&id, false).refusal() {
+        return Err(format!("the hibernate was refused: {why}"));
+    }
+    world.host.advance(2 * 24 * 60 * 60);
+    granted_again(&world, &first);
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 0, format!("the places launched, left {left:?}"));
+    let took = |world: &World| -> Vec<(i64, String)> {
+        let takes = world.takes().into_iter();
+        takes.map(|(_, lease, place, _)| (lease, place)).collect()
+    };
+    let both = vec![(1, place.clone()), (2, place.clone())];
+    ensure_eq!(took(&world), both, "the takes");
+    world.restart();
+    let written = world.offers_drive().events().len();
+    world.message(&id, "ops", "go on")?;
+    let resumed = Identity {
+        resume: 1,
+        ..conclude_of(1)
+    };
+    ensure!(
+        world.terminal.opened(&resumed).is_some(),
+        "the talk's session was not resumed"
+    );
+    let events = world.offers_drive().events();
+    let mut later = events[written..]
+        .iter()
+        .filter(|event| event.place() == Some(place.as_str()))
+        .peekable();
+    ensure!(later.peek().is_some(), "the place wrote nothing");
+    for event in later {
+        ensure_eq!(event.args()["lease_number"], 2, event.name());
+    }
+    ensure_eq!(world.place.log.count("remove"), 0, "the removals");
+
+    let world = World::new();
+    let first = study_offered(&world, "launch-a", None);
+    let id = study_concluding(&world, &first)?;
+    let place = world.status(&id)?.store_id;
+    granted_again(&world, &first);
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 1, format!("the places launched, left {left:?}"));
+    ensure!(world.status(&id)?.store_id != place, "the old place stands");
+    Ok(())
+}
+
+/// The agent of the place's talk `conclude` asks `question`, and its caller
+/// answers it with `answer`.
+pub(crate) fn asked_and_answered(
+    world: &World,
+    id: &PlaceId,
+    question: &str,
+    answer: &str,
+) -> Outcome {
+    let start = super::proposing_stages::stage_of(world, id, "conclude")?;
+    let start = start.start.ok_or("conclude has no start")?;
+    let (identity, kind) = (start.identity.to_string(), StopKind::NeedsAnswer);
+    let asked = world
+        .engine
+        .needs(&identity, &start.secret.0, question, kind);
+    ensure!(asked.refusal().is_none(), "the stop-short: {asked:?}");
+    world.settle(id);
+    let answered = world.engine().retry(
+        id,
+        flume_core::Retry::Stage("conclude".into()),
+        Some(answer.into()),
+        false,
+    );
+    ensure!(answered.refusal().is_none(), "the answer: {answered:?}");
+    world.settle(id);
+    Ok(())
+}
+
+/// launch-offers' "Another computer".
+fn an_elaboration_goes_on_on_another_computer(_: &()) -> Outcome {
+    let two = "hst-22222222222222222222222222222222";
+    let world = World::new();
+    let first = study_offered(&world, "launch-a", Some(ELABORATION));
+    let id = study_concluding(&world, &first)?;
+    asked_and_answered(&world, &id, "Which of the two?", "the first")?;
+    let waits = FakeClaimStore::waiting(&["a@1"]);
+    let (origin, drive) = (ELABORATION, OFFERED_DRIVE);
+    world.claim_store.answer(origin, waits.clone());
+    let mut second = study_offered(&world, "launch-b", Some(ELABORATION));
+    second.host = Some(two.into());
+    world.bring_offer(&second);
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.dropped.len(), 1, format!("the drops: {decided:?}"));
+    ensure!(
+        !world.takes().iter().any(|take| take.0 == "launch-b"),
+        "this host took the other's launch"
+    );
+    ensure_eq!(world.claim_store.log.count("withdraw"), 0, "withdrawn");
+    ensure_eq!(
+        world.claim_store.round(origin, None, drive),
+        waits,
+        "what waits"
+    );
+
+    // Each fake host draws the same ids, so this one draws some first.
+    let other = World::new();
+    other.begun("notes", Some(Deliverable::Commits), "one")?;
+    study_offered(&other, "launch-b", Some(ELABORATION));
+    other.claim_store.answer(origin, waits.clone());
+    let store = other.offers_drive();
+    store.commit_as_another_host(&world.offers_drive().events());
+    let mut left = vec![];
+    for _ in 0..2 {
+        let decided = other.engine().decide_offers(drive, two)?;
+        left.push(format!("{decided:?}"));
+        store.settle();
+    }
+    let held = other.held(&World::id("study", "cache"));
+    let held = held.ok_or_else(|| format!("no place on the second computer: {left:?}"))?;
+    ensure_eq!(held.phase, Phase::Live, "its phase");
+    ensure_eq!(
+        held.place.elaboration.as_deref(),
+        Some(ELABORATION),
+        "its elaboration"
+    );
+    let brief = held.place.brief.ok_or("the place has no brief")?;
+    for part in [
+        first.brief.as_str(),
+        "Which of the two?",
+        "answered: the first",
+        "a@1",
+    ] {
+        ensure!(brief.contains(part), "the brief lacks {part:?}: {brief}");
+    }
+    Ok(())
+}
 
 /// start-integrity's "An elaboration's agent, and another's".
 fn an_agent_is_given_its_elaboration(_: &()) -> Outcome {
     for elaboration in [Some(ELABORATION), None] {
-        let world = World::new();
-        world.keep_clone();
-        world.bring_offer(&offer(&world, "launch-a", |offer| {
-            offer.elaboration = Some(elaboration.map(str::to_string));
-        }));
-        world.decide_offers()?;
-        world.decide_offers()?;
-        let id = World::id("fix", "store-drives");
-        world.settle(&id);
+        let (world, id) = offered_for(elaboration)?;
         let own = world.status(&id)?.store_id.ok_or("no store_id")?;
         let identity = World::identity("fix", "store-drives", "code", 1);
         let (command, _) = world.terminal.opened(&identity).ok_or("no agent opened")?;
         ensure_eq!(
-            command.env.get(flume_core::CORRELATION_VARIABLE).cloned(),
+            command.env.get(flume_fakes::CLAIMS_VARIABLE).cloned(),
             Some(elaboration.map_or(own, str::to_string)),
-            "the agent's BOOM_CORRELATION"
+            "the variable of its claims' origin"
         );
-        let named: Vec<Option<String>> = launches(&world)
-            .iter()
-            .map(|event| event.args()["elaboration"].as_str().map(str::to_string))
-            .collect();
         ensure_eq!(
-            named,
+            launched_for(&world),
             vec![elaboration.map(str::to_string)],
             "the elaboration that PlaceLaunched names"
         );
@@ -2238,7 +2449,8 @@ fn a_newer_try_keeps_the_drafts(_: &()) -> Outcome {
         };
         let id = launched_from(&world, &offer)?;
         let round = FakeClaimStore::waiting(&["a@1"]);
-        world.claim_store.answer(PAPER, round.clone());
+        world.answers(&id, round.clone());
+        let origin = world.origin(&id);
         match launch == offer.launch {
             true => {
                 granted_again(&world, &offer);
@@ -2262,7 +2474,7 @@ fn a_newer_try_keeps_the_drafts(_: &()) -> Outcome {
             "{launch}: the withdrawals"
         );
         ensure_eq!(
-            world.claim_store.round(PAPER, &held.place.drive),
+            world.claim_store.round(&origin, None, &held.place.drive),
             round,
             "{launch}: what waits"
         );

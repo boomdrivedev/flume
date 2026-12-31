@@ -97,7 +97,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_short_asked_and_answered,
         },
         Scenario {
-            name: "drive store: a stop-short needing an answer is asked once, in the commit of its run's end, taking answer, retry and drop, and a later settle asks it no more",
+            name: "drive store: a stop-short needing an answer is asked once, in the commit of its run's end, taking answer, retry, drop and ask, and a later settle asks it no more",
             cites: &["42", "56", "130"],
             run: a_question_asked,
         },
@@ -459,6 +459,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         stream: None,
         priority: None,
         launch_id: status.launch_id.clone(),
+        elaboration: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.stream = Some(status.stream.name.clone());
@@ -568,7 +569,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         }
         if !asked && on.why != Waits::Decision {
             questions.extend(drive::wait_question(id, on).map(|mut question| {
-                question.facts.moves = drive::moves_now(true, false, Some(on));
+                question.facts.moves = drive::moves_now(true, false, false, Some(on));
                 question
             }));
         }
@@ -1200,6 +1201,7 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
             by: Some("design".into()),
             made: None,
             answers: None,
+            asks_back: false,
         },
     );
     match answered.refusal() {
@@ -2459,7 +2461,7 @@ fn a_question_asked(_: &()) -> Outcome {
             .collect::<Vec<_>>(),
         vec![(
             asking_key().to_string(),
-            words(&["answer", "retry", "drop"])
+            words(&["answer", "retry", "drop", "ask"])
         )],
         "the question and the moves it takes"
     );

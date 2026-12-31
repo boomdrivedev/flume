@@ -114,6 +114,8 @@ fn pick(
         by: MEMBER.into(),
         made_at: "2026-12-28T09:30:00Z".into(),
         answer: None,
+        picked: None,
+        said: vec![],
     };
     world.drive.commit(&[stored.made_event(&made)])?;
     Ok(made.id)
@@ -168,7 +170,9 @@ fn a_set_is_asked(_: &()) -> Outcome {
     ensure_eq!(asked.set.as_ref(), Some(&set), "the store's set");
     ensure_eq!(
         asked.moves,
-        ["answer", "retry", "drop"].map(str::to_string).to_vec(),
+        ["answer", "retry", "drop", "ask"]
+            .map(str::to_string)
+            .to_vec(),
         "the question's moves"
     );
     let before = told(&world);

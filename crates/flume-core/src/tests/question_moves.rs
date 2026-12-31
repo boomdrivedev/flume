@@ -34,6 +34,8 @@ fn make(world: &World, id: &str, made: &str) {
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
         answers: None,
+        picked: None,
+        said: vec![],
     };
     let taken = world.drive.commit(&[stored.made_event(&made)]);
     taken.expect("the store takes the move");

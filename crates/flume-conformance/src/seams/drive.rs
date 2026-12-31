@@ -59,6 +59,7 @@ fn place(id: &str, branch: &str) -> PlaceFacts {
             stream: Some("work".into()),
             priority: Some(5),
             launch_id: None,
+            elaboration: None,
         },
     )
 }
@@ -145,6 +146,7 @@ fn question(key: &str, id: &str, moves: &[&str]) -> QuestionFacts {
         hold: None,
         answer: None,
         set: None,
+        asked_back: None,
     }
 }
 
@@ -160,6 +162,8 @@ fn answer_move(id: &str) -> MoveFacts {
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
         answers: None,
+        picked: None,
+        said: vec![],
     }
 }
 
@@ -530,6 +534,7 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
         hold: None,
         answer: None,
         set: None,
+        asked_back: None,
     });
     let refused = store
         .commit(&[launch_of(&launched), asked])

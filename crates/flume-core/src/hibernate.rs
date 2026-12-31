@@ -43,8 +43,31 @@ use crate::machine::closing::not_ended;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
 use crate::start::{Start, StartReason};
+use crate::talk_round::sleeps;
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
+use serde::{Deserialize, Serialize};
+
+/// The file of a place's own folder that holds its [`ResumeKept`]
+/// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+const RESUME: &str = "resume.json";
+
+/// The last start of a place that was to go on with a session, kept so that a
+/// retry goes on with it where that start was refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ResumeKept {
+    /// The start whose session it goes on with.
+    pub start: Identity,
+    pub cause: CarryCause,
+    /// The words that it was to be given; none for one of a message alone,
+    /// which waits at its agent's address.
+    pub words: Option<String>,
+    /// Whether the caller was told that the session of this talk does not go
+    /// on. The next retry tries it once more, since its account can be usable
+    /// again, and starts the talk anew where it still does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub told: bool,
+}
 
 /// What a hibernate of a place's current stage finds: the stage's index
 /// and its live start, or why it is refused.
@@ -55,7 +78,8 @@ struct Due {
 
 impl Engine {
     /// The caller's hibernate of the place's current stage: taken for a
-    /// stage whose kind hibernates it with a live agent, running or kept
+    /// stage whose kind hibernates it, or the talk of an open elaboration,
+    /// with a live agent, running or kept
     /// open for its answer, its agent ended once quiet, one not quiet
     /// only when `force`; refused, naming the place, for a stage whose
     /// kind does not hibernate it and for a place with no live agent, and
@@ -73,7 +97,7 @@ impl Engine {
         }
         let index = held.current.unwrap_or(0);
         let declared = (index < held.stages.len()).then(|| held.declared(index));
-        if !declared.is_some_and(|stage| stage.hibernates) {
+        if !declared.is_some_and(|_| sleeps(&held, index)) {
             let stage = declared.map_or("", |stage| stage.name.as_str());
             return Answer::refused(format!(
                 "the place {place}'s kind {} does not hibernate its stage {stage} (212)",
@@ -112,34 +136,34 @@ impl Engine {
             ))
         };
         let index = hibernating(&held).or(held.current).unwrap_or(0);
-        // A base place has no stage.
-        let Some(stage) = held.stages.get(index) else {
-            return nothing();
-        };
-        if held.phase == Phase::Live && stage.state == StageState::Hibernating {
-            return match self.resume_stage(
-                place,
-                index,
-                ResumedBy::Caller,
-                Some(StartReason::Woken.words()),
-                Resuming::Any,
-            ) {
-                Ok(()) => self.acted(Act::Resume, place),
-                Err(reason) => Answer::refused(reason),
-            };
+        match self.resume_asleep(&held, index, Resuming::Any) {
+            Some(Ok(())) => self.acted(Act::Resume, place),
+            Some(Err(reason)) => Answer::refused(reason),
+            None => nothing(),
         }
-        // One asleep on its question is woken with it still open: it goes on
-        // only with its answer.
-        if hibernated_waiting(&held) == Some(index) {
+    }
+
+    /// Resumes the stage at `index` of `held` at its caller's word, where it
+    /// sleeps, or where its agent sleeps on its question, which stays open: it
+    /// goes on only with its answer. `with` is recorded in the same write. None
+    /// where nothing of the stage sleeps.
+    pub(crate) fn resume_asleep(
+        &self,
+        held: &HeldState,
+        index: usize,
+        with: Resuming,
+    ) -> Option<Result<(), String>> {
+        let stage = held.stages.get(index)?;
+        let words = if held.phase == Phase::Live && stage.state == StageState::Hibernating {
+            StartReason::Woken.words()
+        } else if hibernated_waiting(held) == Some(index) {
             let question = stage.end.as_ref().and_then(|end| end.words.as_deref());
-            let words = woken_asking(question.unwrap_or_default());
-            let by = ResumedBy::Caller;
-            return match self.resume_stage(place, index, by, Some(words), Resuming::Any) {
-                Ok(()) => self.acted(Act::Resume, place),
-                Err(reason) => Answer::refused(reason),
-            };
-        }
-        nothing()
+            woken_asking(question.unwrap_or_default())
+        } else {
+            return None;
+        };
+        let place = &held.place.id;
+        Some(self.resume_stage(place, index, ResumedBy::Caller, Some(words), with))
     }
 
     /// The answer `words` to the stop-short the place's stage at `index`
@@ -197,6 +221,7 @@ impl Engine {
             key: answering.key.clone(),
             typed: None,
         };
+        let of = crate::talk_round::answer_words(&key);
         let recorded = HibernatedAnswer {
             key,
             answer,
@@ -204,13 +229,17 @@ impl Engine {
             ask,
             question: question.clone(),
         };
-        match self.resume_stage(
-            place,
-            index,
-            ResumedBy::Answer,
-            Some(asked(&question, words)),
-            Resuming::Answered(Box::new(recorded)),
-        ) {
+        let told = crate::acts::given_words(&held, &recorded.key, act, words);
+        let resumed = self.telling(&held, &of, &asked(&question, &told), |words| {
+            self.resume_stage(
+                place,
+                index,
+                ResumedBy::Answer,
+                Some(words.to_string()),
+                Resuming::Answered(Box::new(recorded)),
+            )
+        });
+        match resumed {
             Ok(()) => self.acted(act, place),
             Err(reason) => Answer::refused(reason),
         }
@@ -238,6 +267,13 @@ impl Engine {
         // stage resumes only once its agent's exit is recorded
         // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
         self.record(place);
+        self.keep_resume(
+            place,
+            index,
+            CarryCause::Hibernated,
+            words.as_deref(),
+            false,
+        )?;
         let room = self.host.room();
         let order = self.queue().next_order();
         let woken = self.ask_or_why(
@@ -272,6 +308,95 @@ impl Engine {
             Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
             Start::Unresolved(reason) => Err(reason),
             Start::NoPlace => Err(self.no_place(place)),
+        }
+    }
+
+    /// Keeps in the place's own folder that the stage at `index` goes on in the
+    /// session of its last start, for `cause` and with `words`, before that is
+    /// asked, so a start that is then refused loses neither; and whether its
+    /// caller was `told` before that the session does not go on.
+    pub(crate) fn keep_resume(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        cause: CarryCause,
+        words: Option<&str>,
+        told: bool,
+    ) -> Result<(), String> {
+        let read = self.store.read(place);
+        let start = read.and_then(|read| read.state.stages.get(index)?.start.clone());
+        let Some(start) = start else {
+            return Ok(());
+        };
+        let kept = ResumeKept {
+            start: start.identity,
+            cause,
+            words: words.map(Into::into),
+            told,
+        };
+        self.write_resume(place, &kept)
+    }
+
+    /// Writes `kept` in the own folder of `place`.
+    pub(crate) fn write_resume(&self, place: &PlaceId, kept: &ResumeKept) -> Result<(), String> {
+        let text = serde_json::to_string(kept).map_err(|why| why.to_string())?;
+        let path = format!("{}/{RESUME}", self.store.folder(place));
+        self.store.write_file(place, &path, &text)
+    }
+
+    /// What [`Engine::keep_resume`] kept of the place, none where it kept
+    /// nothing.
+    pub(crate) fn resume_kept(&self, place: &PlaceId) -> Option<ResumeKept> {
+        let path = format!("{}/{RESUME}", self.store.folder(place));
+        let text = self.store.read_file(place, &path)?;
+        serde_json::from_str(&text).ok()
+    }
+
+    /// The resume of the stage at `index` of `held` that was refused, whose
+    /// session its next retry goes on with; none for a stage that is not
+    /// refused, or whose last start was no resume's. So is one that an earlier
+    /// retry has wait for room, to go on with a session that slept or that did
+    /// not go on before.
+    pub(crate) fn refused_resume(&self, held: &HeldState, index: usize) -> Option<ResumeKept> {
+        let stage = &held.stages[index];
+        let start = stage.start.as_ref()?;
+        let carry = stage.room.as_ref().and_then(|room| room.carry.as_ref());
+        // A resume names who resumed it, and a retry of one names nobody.
+        let retried = stage.state == StageState::WaitingForRoom
+            && carry.is_some_and(|carry| carry.carry && carry.resumed_by.is_none());
+        if !(retried || stage.state == StageState::Refused) || !start.exited() {
+            return None;
+        }
+        let kept = self.resume_kept(&held.place.id)?;
+        let goes_on = !retried || kept.told || kept.cause == CarryCause::Hibernated;
+        (goes_on && kept.start == start.identity).then_some(kept)
+    }
+
+    /// The session that a retry of the stage at `index` of `held` goes on with,
+    /// where flume ended it short since its agent gave no answer to the
+    /// person's notes: the words are those notes again.
+    pub(crate) fn unanswered_resume(&self, held: &HeldState, index: usize) -> Option<ResumeKept> {
+        let stage = &held.stages[index];
+        let start = stage.start.as_ref().filter(|start| start.exited())?;
+        let ended = stage.end.as_ref().is_some_and(crate::round::gave_no_answer);
+        if stage.state != StageState::EndedShort || !ended {
+            return None;
+        }
+        Some(ResumeKept {
+            start: start.identity.clone(),
+            cause: CarryCause::Hibernated,
+            words: self.notes_owed(held),
+            told: false,
+        })
+    }
+
+    /// Lets go of what [`Engine::keep_resume`] kept of the place: its stage
+    /// starts afresh.
+    pub(crate) fn forget_resume(&self, place: &PlaceId) -> Result<(), String> {
+        let path = format!("{}/{RESUME}", self.store.folder(place));
+        match self.store.read_file(place, &path) {
+            Some(text) if !text.is_empty() => self.store.write_file(place, &path, ""),
+            _ => Ok(()),
         }
     }
 
@@ -573,6 +698,14 @@ pub(crate) fn hibernated_waiting(held: &HeldState) -> Option<usize> {
     let closed = stage.end.as_ref()?.closed?;
     let ended = stage.start.as_ref().is_some_and(StartHeld::exited);
     (closed.by == ClosedBy::Hibernated && closed.ended_at.is_some() && ended).then_some(index)
+}
+
+/// Whether the resume of the stage at `index` stands and waits for room.
+pub(crate) fn resume_waits(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let carry = stage.room.as_ref().and_then(|room| room.carry.as_ref());
+    stage.state == StageState::WaitingForRoom
+        && carry.is_some_and(|carry| carry.carry && carry.cause == CarryCause::Hibernated)
 }
 
 /// Whether the place is at the stage at `index`, and its start's

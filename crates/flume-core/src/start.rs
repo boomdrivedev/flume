@@ -26,9 +26,7 @@ use crate::prompt::{
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
-use crate::start_record::{
-    record_path, start_record, CORRELATION_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
-};
+use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
 use crate::{repository_id, Engine};
 use flume_seams::limits::List;
 use flume_seams::*;
@@ -526,18 +524,17 @@ impl Engine {
             .and_then(|bound| bound.merge_queue)
             .filter(|_| !place.branch.is_empty())
             .map(|merge_queue| merge_queue.checks(&place.place_ref()));
-        // A stage that proposes is told its origin and its wait on the
+        // A stage that proposes is told what names its claims and its wait on the
         // person's round just before the way to stop short, wherever its
         // template puts that way
         // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-        let proposing = place
-            .claims_origin
-            .as_deref()
-            .filter(|_| stage.proposes() || stage.talk())
-            .map(|origin| match stage.proposes() {
-                true => crate::prompt::proposing_text(origin),
-                false => crate::prompt::talk_text(origin),
-            });
+        let tells = stage.proposes() || stage.talk();
+        let by = tells.then(|| self.proposed_by(held).ok()).flatten();
+        let elaboration = place.elaboration.is_some();
+        let proposing = by.map(|by| match stage.proposes() {
+            true => crate::prompt::proposing_text(&by, elaboration),
+            false => crate::prompt::talk_text(&by, elaboration),
+        });
         // An agent that starts with the words of its intent is told how to read the
         // intent again
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
@@ -739,6 +736,9 @@ impl Engine {
         if let Some(words) = self.lease_lapsed(&read.state) {
             return Err(Start::Lapsed(words).into());
         }
+        if let Some(words) = self.closed_before(&read.state, index) {
+            return Err(Start::Lapsed(words).into());
+        }
         // A session of a statechart stage's entry that is over starts no
         // agent, whatever would start it: a retry, a wait for room, or the
         // start after a spent account or an unsettled agent. Before any
@@ -907,11 +907,18 @@ impl Engine {
             Choice::Chose { account, .. } => Some(account.name.as_str()),
             _ => None,
         };
+        // The claim store's variables of the place's id, none where the store
+        // takes no such id, stand over the account's, since any agent of the place can propose
+        // (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+        let bound = self.bound(place).ok();
+        let claims = bound.as_ref().and_then(|bound| bound.claims.as_ref());
+        let claims_variables = match (claims, crate::proposed::correlation_of(&read.state)) {
+            (Some(claims), Some(id)) => claims.variables(&id),
+            _ => BTreeMap::new(),
+        };
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
-            if let Some(correlation) = correlation_of(&read.state) {
-                env.insert(CORRELATION_VARIABLE.to_string(), correlation);
-            }
+            env.extend(claims_variables);
             Ok((resolution, terminal, opens_in))
         });
         // The terminal the start records is asked whether it starts the
@@ -1002,6 +1009,18 @@ impl Engine {
             Some(Carry::Yes { session }) => Some(session),
             _ => None,
         };
+        // No fresh agent is asked for claims without the words that say what
+        // names them (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        // One that goes on with its session was told them, so its start waits
+        // on no store.
+        let resolution = resolution.and_then(|resolved| {
+            if stage.proposes() && resume.is_none() {
+                self.proposed_by(&read.state).map_err(|why| {
+                    format!("what names the claims of the stage {stage_name} cannot be read: {why}")
+                })?;
+            }
+            Ok(resolved)
+        });
         // A stage whose agent was cut off goes on in that agent's session
         // alone, once the person accepted what it had proposed: a fresh agent
         // knows nothing of what is left. Where the session is not carried,
@@ -1041,6 +1060,26 @@ impl Engine {
             None => self.left_holds(id, &read.state.stages[index]),
         }
         .or(copies);
+        // Its caller is told, and flume starts it anew only at a further ask
+        // (a-lost-stage-waits-for-its-caller).
+        let gone = after.as_ref().filter(|after| {
+            let settled = asked || !after.carry;
+            settled
+                && resume.is_none()
+                && crate::uncarried::stops(&read.state, index, after)
+                && !self.asked_anew(id, after)
+        });
+        if let Some(after) = gone.filter(|_| session.is_none()) {
+            let not = conversation.as_ref().and_then(|of| of.why.as_deref());
+            let why = not.unwrap_or(CARRIES_NONE);
+            let words = words.as_deref();
+            let ended = self.end_session_gone(id, &read.state, index, after, words, why);
+            return Err(match ended {
+                Ok(words) => Start::Over(words),
+                Err(why) => Start::Unrecorded(why),
+            }
+            .into());
+        }
         let fresh = if lost {
             Some(then_words(StartReason::Lost.words(), words.as_deref()))
         } else if hibernated {
@@ -2128,15 +2167,6 @@ impl Engine {
         self.record_of(id, Some(identity));
         written.map(drop)
     }
-}
-
-/// The correlation id of what the agents of the place `held` propose: the
-/// elaboration that it runs, else the place's own id in flume's store. None
-/// for a place that names no trace, which the store does not hold
-/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
-fn correlation_of(held: &HeldState) -> Option<String> {
-    let place = || crate::drive::store_id(held.trace.as_ref());
-    held.place.elaboration.clone().or_else(place)
 }
 
 /// The variables of a command's run that its start's record takes as

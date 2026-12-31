@@ -2214,7 +2214,7 @@ async fn connection<R: Reads + Settles + Drives>(
                 reads.take_in(asked.place.as_deref()).await;
                 changed.borrow_and_update();
                 rounds.borrow_and_update();
-                let now = keeper.status(reads, &asked).await;
+                let now = keeper.status_again(reads, &asked).await;
                 let ageless = now.clone().ageless();
                 if ageless != last {
                     send(&mut writer, &document_line(&now.to_json())).await?;
@@ -3864,6 +3864,7 @@ pub(crate) mod tests {
                 stream: Some(flume_seams::DEFAULT_STREAM.into()),
                 priority: Some(0),
                 launch_id: None,
+                elaboration: None,
             },
         )
     }
@@ -4327,6 +4328,8 @@ pub(crate) mod tests {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         }
     }
 

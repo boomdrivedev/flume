@@ -170,10 +170,17 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             status,
             tidy,
             key,
+            left,
         } => {
+            // Who drops sees first what the drop takes back of the claim store.
+            let taken = tidy.iter().flat_map(|tidy| &tidy.taken_back);
+            lines.extend(taken.map(taken_back_words));
             lines.push(format!("{} {place}", word(json!(act))));
             if let Some(key) = key {
                 lines.push(format!("  recorded as {key}, for its agent's address"));
+            }
+            if let Some(left) = left {
+                lines.push(session_left_line(left, place));
             }
             if let Some(status) = status {
                 lines.extend(place_lines(status));
@@ -657,6 +664,8 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         ),
         format!("  {}", place.line.full),
     ];
+    let now = chrono::Local::now();
+    lines.extend(place.read_at.map(|at| read_at_line(at, &now)));
     lines.extend(title_line(place));
     // A standing role's place has no branch: its checkouts stand in its
     // branch's line's place.
@@ -714,6 +723,11 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     if let Some(origin) = &place.claims_origin {
         lines.push(format!("  proposes under {origin}"));
+    }
+    // The elaboration that it runs
+    // (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    if let Some(of) = &place.elaboration {
+        lines.extend(elaboration_lines(of));
     }
     // The notes it was launched for, beside the stage its line names
     // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
@@ -826,6 +840,11 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     }
     if let Some(wait) = &place.waits_on_session {
         lines.push(session_wait_line(wait));
+    }
+    if let Some(since) = place.merge_queue_unreached_since {
+        lines.push(format!(
+            "  waits on the merge queue, which cannot be reached since {since}"
+        ));
     }
     if let Some(role) = &place.role {
         lines.push(format!("  the run of {role}"));
@@ -1430,6 +1449,21 @@ fn stall_taken_words(of: &EndOf, taken: Option<&AnswerTake>) -> String {
     format!(
         "; its answer is being taken, {}",
         flume_core::take_words(&taken.take)
+    )
+}
+
+/// The session that a retry of `place` left, and what would have gone on with
+/// it.
+fn session_left_line(left: &flume_core::SessionLeft, place: &flume_seams::PlaceId) -> String {
+    let session = left.session.as_deref().map(|id| format!(" {id}"));
+    let session = session.unwrap_or_default();
+    let instead = match left.waited_for_room {
+        true => "its resume waited for room, and with no retry it would have gone on".to_string(),
+        false => format!("it slept, and flume resume {place} would have gone on with it"),
+    };
+    format!(
+        "  left the session{session} of {}, whose transcript is kept: {instead}",
+        left.stage
     )
 }
 
@@ -2525,6 +2559,42 @@ fn wait_words(waits: &StageWait) -> String {
     }
 }
 
+/// The elaboration that a place runs, in the person's form: its id and how it
+/// stands, the versions that wait on the person, each answer that its agent was
+/// not told of yet, and why its rounds could not be read
+/// (an-elaboration-stays-open-until-it-is-closed).
+fn elaboration_lines(of: &flume_core::ElaborationStatus) -> Vec<String> {
+    let mut line = format!("  runs the elaboration {}: {}", of.id, of.words());
+    if !of.waiting.is_empty() {
+        line.push_str(&format!(", with {} waiting", of.waiting.join(", ")));
+    }
+    if let (flume_core::ElaborationStands::Closed, Some(at)) = (of.stands, of.since) {
+        line.push_str(&format!(" at {}", flume_seams::rfc3339_of(at)));
+    }
+    let mut lines = vec![line];
+    if !of.passed_over.is_empty() {
+        lines.push(format!(
+            "    passed over at the close: {}",
+            of.passed_over.join(", ")
+        ));
+    }
+    if let Some(owed) = &of.owed {
+        lines.push(format!("    {owed}"));
+    }
+    for act in &of.untold {
+        let by = act.person.as_deref().unwrap_or("its author");
+        lines.push(format!(
+            "    not told yet: {} {} by {by}",
+            act.versions.join(", "),
+            act.act.replace('_', " "),
+        ));
+    }
+    if let Some(unread) = &of.unread {
+        lines.push(format!("    its rounds could not be read: {unread}"));
+    }
+    lines
+}
+
 /// The person's round a stage waits on, in the person's form: its origin
 /// and since when, the versions that wait, and the words of the last read
 /// that could not run
@@ -2538,10 +2608,16 @@ fn round_lines(stage: &StageStatus) -> Vec<String> {
         [one] => format!(": {one} waits"),
         many => format!(": {} wait", many.join(", ")),
     };
-    let mut lines = vec![format!(
-        "    waits on the person's round on {} since {}{waiting}",
-        round.origin, round.since
-    )];
+    let mut lines = vec![match round.ended {
+        Some(ended) => format!(
+            "    idle since {ended}, the round on {} answered",
+            round.origin
+        ),
+        None => format!(
+            "    waits on the person's round on {} since {}{waiting}",
+            round.origin, round.since
+        ),
+    }];
     if let Some(unread) = &round.unread {
         lines.push(format!("    the round's last read could not run: {unread}"));
     }
@@ -2614,6 +2690,13 @@ fn answer_line(answer: &SessionAnswer) -> String {
         .session
         .map(|handed| format!(", received at {}", handed.received_at))
         .unwrap_or_default();
+    if answer.answer.asks_back() {
+        return format!(
+            "    asked back{from}{received}: asked {}; asked back {}",
+            answer.question.as_deref().unwrap_or_default(),
+            answer.answer.words
+        );
+    }
     format!(
         "    answered by {}{from}{received}: asked {}; answered {}",
         word(json!(answer.answer.act)),
@@ -2637,6 +2720,9 @@ fn given_by(answer: &AnswerHeld, word: &str) -> String {
 /// and its words.
 fn answered_words(answer: &AnswerHeld) -> String {
     let by = given_by(answer, "by");
+    if answer.asks_back() {
+        return format!("asked back at {}{by}: {}", answer.at, answer.words);
+    }
     let keyed = if answer.key.is_some() {
         " naming its key"
     } else {
@@ -3091,6 +3177,25 @@ fn last_read_line(last_read: Option<&LastReadStatus>, indent: &str) -> Option<St
     ))
 }
 
+/// The line that says when the facts of a place whose work is over were read,
+/// `as read at 2:10 PM` in the zone of `now`, and the day too where that was
+/// another one, so nobody takes them for the present
+/// (flume-host-answers-status-from-the-status-it-keeps).
+fn read_at_line<Z: chrono::TimeZone>(at: Seconds, now: &chrono::DateTime<Z>) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    const DAY: &str = "%Y-%m-%d";
+    let zone = now.timezone();
+    let time = in_zone(at, &zone, "%-I:%M %p");
+    let day = in_zone(at, &zone, DAY);
+    if day == now.format(DAY).to_string() {
+        format!("  as read at {time}")
+    } else {
+        format!("  as read at {time} on {day}")
+    }
+}
+
 /// An age in a whole unit a reader takes in at a glance: seconds under
 /// two minutes, minutes under two hours, and hours after.
 fn age_words(seconds: Seconds) -> String {
@@ -3429,6 +3534,16 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
             }
             lines
         }
+    }
+}
+
+/// What a drop took back of `count` versions that waited.
+fn taken_back_words(taken: &flume_core::TakenBack) -> String {
+    match taken.versions.len() {
+        1 if taken.drafts => "Its 1 draft is taken back.".to_string(),
+        count if taken.drafts => format!("Its {count} drafts are taken back."),
+        1 => "Its 1 rule that waits is taken back.".to_string(),
+        count => format!("Its {count} rules that wait are taken back."),
     }
 }
 
@@ -6656,6 +6771,33 @@ mod tests {
         assert_eq!(last_read_line(None, "  "), None, "read for the ask");
     }
 
+    /// place-status' "The time printed for a person".
+    #[test]
+    fn a_finished_places_status_says_when_it_was_read() {
+        use chrono::TimeZone;
+        let zone = chrono::FixedOffset::west_opt(5 * 3600).expect("a zone");
+        let time = |hour, minute| {
+            let at = zone.with_ymd_and_hms(2026, 12, 30, hour, minute, 0);
+            at.single().expect("a time")
+        };
+        let (now, read) = (time(15, 58), time(14, 10));
+        let at = Seconds::try_from(read.timestamp()).expect("past 1970");
+        assert_eq!(read_at_line(at, &now), "  as read at 2:10 PM");
+        let yesterday = read_at_line(at - 24 * 3600, &now);
+        assert_eq!(yesterday, "  as read at 2:10 PM on 2026-12-29");
+
+        let says = |read_at| {
+            let place = PlaceStatus {
+                read_at,
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            lines.iter().any(|line| line.starts_with("  as read at "))
+        };
+        assert!(says(Some(at)));
+        assert!(!says(None), "a place whose work goes on");
+    }
+
     #[test]
     fn a_repositorys_binding_its_merge_queue_and_its_kinds() {
         let lines = repository_lines(&RepositoryStatus {
@@ -7077,6 +7219,7 @@ mod tests {
             agent_address: None,
             messages: vec![],
             claims_origin: None,
+            elaboration: None,
             launch_id: None,
             kind: "fix".into(),
             version: 1,
@@ -7115,6 +7258,7 @@ mod tests {
             stalled: false,
             answer_take: None,
             waits_on_session: None,
+            merge_queue_unreached_since: None,
             priority: 0,
             priority_from: PriorityHeld::default(),
             stream: StreamHeld {
@@ -7152,6 +7296,7 @@ mod tests {
             take: None,
             copies: None,
             last_read: None,
+            read_at: None,
             contested: None,
         }
     }
@@ -7430,6 +7575,21 @@ mod tests {
         assert!(place_lines(&unread).contains(
             &"  talk waits for its conversation to end: flume cannot read whether a process runs it: the host's processes cannot be listed".to_string()
         ));
+    }
+
+    #[test]
+    fn a_place_says_since_when_its_merge_queue_cannot_be_reached() {
+        let says = |lines: Vec<String>| {
+            let mut lines = lines.into_iter();
+            lines.find(|line| line.contains("cannot be reached"))
+        };
+        let away = PlaceStatus {
+            merge_queue_unreached_since: Some(54_000),
+            ..a_place()
+        };
+        let line = "  waits on the merge queue, which cannot be reached since 54000";
+        assert_eq!(says(place_lines(&away)).as_deref(), Some(line));
+        assert_eq!(says(place_lines(&a_place())), None);
     }
 
     #[test]
@@ -8184,6 +8344,7 @@ mod tests {
                 place: PlaceId::new("/d/places/1/train--spring"),
                 commit: flume_seams::Revision::new("c5"),
             }],
+            taken_back: vec![],
             worktree_claims_kept: vec![flume_core::WorktreeClaimKept {
                 place: PlaceId::new("/d/places/1/fix--two"),
                 words: "no process serves /tmp/flume.sock".into(),
@@ -8199,6 +8360,37 @@ mod tests {
                 "removed /d/places/1/fix--two with its worktree's claim not released: no process serves /tmp/flume.sock",
             ]
         );
+    }
+
+    #[test]
+    fn who_drops_sees_first_what_the_drop_takes_back() {
+        let two = ["a@1", "b@1"];
+        for (versions, drafts, words) in [
+            (&two[..1], false, "Its 1 rule that waits is taken back."),
+            (&two[..], false, "Its 2 rules that wait are taken back."),
+            (&two[..1], true, "Its 1 draft is taken back."),
+            (&two[..], true, "Its 2 drafts are taken back."),
+        ] {
+            let place = PlaceId::new("/d/places/1/chore--one");
+            let dropped = Answer::Acted {
+                act: flume_core::Act::Drop,
+                place: place.clone(),
+                status: None,
+                tidy: Some(Tidied {
+                    removed: vec![place.clone()],
+                    taken_back: vec![flume_core::TakenBack {
+                        place: place.clone(),
+                        versions: versions.iter().map(ToString::to_string).collect(),
+                        drafts,
+                    }],
+                    ..Tidied::default()
+                }),
+                key: None,
+                left: None,
+            };
+            let said = person(&dropped);
+            assert_eq!(said.lines().next(), Some(words), "{said}");
+        }
     }
 
     #[test]
@@ -8230,6 +8422,7 @@ mod tests {
             terminal: vec![],
             worktree_claims_kept: vec![],
             landed: vec![],
+            taken_back: vec![],
         };
         assert_eq!(
             tidy_lines(&tidy),

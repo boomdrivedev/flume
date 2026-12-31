@@ -1617,7 +1617,7 @@ fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
                 .position(|event| event.name() == name && event.args()[field] == word)
         };
         let begun =
-            at("v10.ExternalCallStarted", "kind", "withdraw").ok_or("no withdrawal began")?;
+            at("v10.ExternalCallStarted", "call_type", "withdraw").ok_or("no withdrawal began")?;
         let over = at("v10.PlaceEnded", "outcome", "dropped").ok_or("no end")?;
         ensure!(begun < over, "the withdrawal began after the place's end");
     }

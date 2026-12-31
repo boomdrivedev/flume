@@ -414,11 +414,14 @@ as `not ready: setup: the setup command failed`.
 
 Each question holds its `id`, a UUID version 7 of the time flume first
 read it, its words, its stage, whom it is asked of, and the moves it
-takes, of `answer`, `retry` and `drop`. flume commits `QuestionAsked`
+takes, of `answer`, `retry`, `drop` and `ask`. flume commits `QuestionAsked`
 once for a key, in the commit that begins the wait, and
 `QuestionAnswered`, with the answer and who gave it, once flume took one.
+Where a person asked back, it commits `QuestionAskedBack` in its place,
+with their words and what they had picked: the question is over, and has
+no answer.
 
-An agent's own stop-short that the place waits on takes all three moves.
+An agent's own stop-short that the place waits on takes all four moves.
 A stage that flume ended short itself, for its quiet agent, for finding
 no round of its own or for an agent that was cut off, asked nothing, so its question takes `retry` and
 `drop`. A decision takes
@@ -428,14 +431,20 @@ place's work is over takes none.
 
 A member of the drive moves a question by `MoveMade`: its `id`, its
 place, the question's `id`, the `move`, its `words` and `by`, the
-member. An `answer` to a set can hold `answers` in place of the words,
+member. In version 10 it also holds `picked`, what the member had picked
+before an `ask`, and `said`, the new words of signals that go along. An
+`answer` to a set can hold `answers` in place of the words,
 what the member picked and wrote for each part by its id. flume holds them
 to the set first, and the answer it records has them beside the text that
 flume writes of them. flume host follows the moves with no answer in its store, and
 does each once, in order of its id. It runs the act that its own command
 runs: an `answer` as `flume retry --answers` for a stop-short or as
 `flume answer` for a decision, each given by the member, a `retry` as
-`flume retry`, and a `drop` as `flume drop`. Work has no hold, so a
+`flume retry`, a `drop` as `flume drop`, and an `ask` as `flume retry
+--ask-back`. The words of `said` reach the agent as one message after the
+answer or the asking back, each with its signal. A `retry`, a `drop` and an
+answer to a decision that carry some are answered not done, since no agent
+would hear them. Work has no hold, so a
 `hold` is answered not done, with words that say so. The act claims the
 move first, `MoveClaimed`, and only while the question takes the move as
 that write reads it. The act's first write that changes the place takes
@@ -451,6 +460,21 @@ the reason. A claim goes with its move's answer. A move
 of a place the store does not hold is the store's error, and flume host
 says it once while it stands. A tidied place stays registered while it
 holds one, as it does for its pending ends.
+
+### Members' messages
+
+`MemberMessageSent` is a member's message to the agent of an open
+elaboration: its `message_id`, the `launch_id` that runs the elaboration,
+the new words `said`, each with its signal, the member's own `words`, `by`,
+and the `envelope`, DSSE's, of the in-toto statement that the member signed.
+flume host does each that has no answer and whose launch's place is this
+computer's. The statement must name the store's drive, the launch and the
+message, with the digest of `said` and `words`, and its signature must be of
+a key that stands for `by` in the account's ledger. flume host then keeps one
+message at the agent's address and answers `MemberMessageAnswered`: `done`,
+`words`, the `host`'s id for the drive, or null, and `at`. A message that no
+agent will get is answered not done, with why. One whose place is still being
+made, or whose ledger or place cannot be read, has no answer yet.
 
 ### Live controls
 
@@ -938,6 +962,7 @@ Each place:
 | `take` | for a base place asked to take its base in, its newest take: `number`, from 1; `submission`, the merge queue's id of its entry, or `request`; `revision`, the base's revision it took; `asked`, when; and `state`, `open`, `held` with the forge's `words`, `landed` with its `commit`, `failed` with the merge queue's `words`, `conflict` with its `files` and `words`, `refused` with its `words`, or `withdrawn`; left out for every other place |
 | `checkouts` | for a standing role's place, whose `branch` is empty, each checkout: `repository`, `address`, `folder`, `base`, `revision`, `moved_at`, when a start last moved it, `base_from`, where its base was read then, `unmoved`, its last move not made with `at`, `tip` and `reason`, and `read`, what flume reads of it when asked, its head and what it holds; left out for every other place |
 | `waits_on_session` | the stage waiting on its session, as its line says `waiting on its session`: `stage`; `processes`, each process that runs the conversation its start would carry, by its `pid` and `started`; or `unread`, what flume could not read, naming a variable or the host's processes and never a path; and `since`, when it began waiting. It is as flume last read the session, which it reads again only once the host has room for the stage. It is never stalled. Left out where no stage waits so |
+| `merge_queue_unreached_since` | for a place whose `waits_on` is `merge_queue`, since when flume host cannot reach the merge queue: the first try that did not. Left out while the merge queue is reached, and for a place that waits on anything else |
 | `priority`, `priority_from` | the place's priority, and where it came from: `from`, `launch`, zero where the launch gave none, `offer`, `origin`, the place it was launched for, a base place's for its fix or the earlier place's for a place for notes, `role`, its role's entry, `caller`, a caller's change, or `control`, a live control's reprioritise, with that control's id in `control` |
 | `stream` | the stream the place runs in, `name` and `from`: `launch`, `host-repository-kind`, `host-repository`, `host-kind`, `drive` or `default`; or `move`, with `control`, the id of the live control whose move gave it |
 | `label` | the place's label as it would resolve at a start now, `name` and `from`: `host-repository-kind`, `host-kind` or `kind`; `null` where nothing gives one |

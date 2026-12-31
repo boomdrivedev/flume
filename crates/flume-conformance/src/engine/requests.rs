@@ -1107,7 +1107,8 @@ fn table() -> Vec<Row> {
         ),
     ];
     // Forced or not, and with words or none, a retry leaves an agent that
-    // has begun.
+    // has begun. The quiet talk here owes no answer to notes: one that does is
+    // sent them again.
     let of_a_stage = ["retry", "retry!", "retry with words"].map(|request| (request, AGENTS));
     let of_a_submission = ["retry the submission", "retry the submission!"]
         .map(|request| (request, [Of::Mend].as_slice()));

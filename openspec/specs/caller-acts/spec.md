@@ -637,6 +637,34 @@ A message's target SHALL be a role's address where it is `<stream>/<role>`, each
 - **WHEN** the agent of `fix--two` messages `fix--one`, and `fix--one`'s agent runs `flume message` with the sender its inbox names, then with that address and another token
 - **THEN** the first is a message to `fix--two`'s agent, and the second is refused naming that no place holds the address
 
+### Requirement: A member's retry of a talk that sleeps is its resume
+
+A member's `retry` with no words, on the talk of an open elaboration whose agent sleeps, SHALL resume its session as `flume resume` does, its question open still, and count no start. Where its resume waits for room already, it SHALL change nothing and start nothing beside it (`a-resume-goes-on-with-the-hibernating-stages-own-session`).
+
+#### Scenario: Try again after three weeks
+
+- **WHEN** a talk of an open elaboration sleeps on its question for three weeks, and a member makes `retry` on that question
+- **THEN** its session goes on, its starts unchanged and its question open, and the move is answered done
+
+#### Scenario: Try again twice with no room
+
+- **WHEN** the host has no room, and the member makes `retry` twice
+- **THEN** one resume waits for room, the second `retry` changes nothing, and once there is room that resume goes on in the session
+
+#### Scenario: Try again where the transcript is gone
+
+- **WHEN** the transcript of the sleeping talk is gone, and a member makes `retry` on its question
+- **THEN** the talk starts afresh, and flume's words say why
+
+### Requirement: A retry names the session it left
+
+Where `flume retry` starts a talk anew that slept, or whose resume waited for room, its answer SHALL name the talk's stage and the session that it left, and say that `flume resume`, or the resume that waited, would have gone on with it. The transcript of that session SHALL be kept.
+
+#### Scenario: A command's retry of a talk that sleeps
+
+- **WHEN** `flume retry` with no words names the place of a sleeping talk, and in another run one whose resume waits for room
+- **THEN** each starts the talk anew, and the answer names the session `s-1`, and whether its resume waited for room
+
 ### Requirement: A retry of a hibernating stage
 
 A retry with words naming a stage that waits on its answer and whose
@@ -774,6 +802,15 @@ A retry with words SHALL be refused, saying why, before it ends or changes anyth
 
 - **WHEN** the engine scenario "retry: words beside a readiness that fails again are refused and kept" retries a change's construct with words while readiness fails, then with none once it passes
 - **THEN** the first is refused with the failed step and says that the words are kept, and the second's agent gets them
+
+### Requirement: A retry of a stage that starts no more is refused first
+
+A retry of a stage that the close of the place's elaboration passed over, or that a close came before, SHALL be refused, naming the close, before it ends an agent or writes anything, with force too. The agent of the later stage SHALL go on.
+
+#### Scenario: A talk that a close passed over
+
+- **WHEN** the scenario `elaborations: a retry of a stage that a close passed over` retries the closed talk `conclude` while `publish` works, with and without force
+- **THEN** each retry is refused naming the close, publish's agent stays, and the place ends with publish's end
 
 ### Requirement: Each command is asked whole of flume host
 

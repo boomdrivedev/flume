@@ -1943,6 +1943,24 @@ impl<'a> Turn<'a> {
         );
     }
 
+    /// What a person asked back, as `answer` holds it, on the question that
+    /// the run ended `of` with. The question ends with no answer
+    /// (a-question-has-one-form-in-each-store-and-on-each-page).
+    pub fn asked_back(&mut self, of: &EndOf, answer: &AnswerHeld) {
+        let question = self.question(&of.end_key().to_string());
+        let words = self.text(&answer.words);
+        let picked = answer.answers.clone().unwrap_or_else(Answers::none);
+        drive!(
+            self,
+            QuestionAskedBack {
+                question_id: question,
+                words: words,
+                picked: v10::Answers::from(&picked),
+                asked_by: answer.by.clone(),
+            }
+        );
+    }
+
     /// Where an answer was typed, its prompts as every other word of a person
     /// is written.
     fn typed(&mut self, typed: &TypedHeld) -> v10::TypedAnswer {
@@ -2031,7 +2049,8 @@ impl<'a> Turn<'a> {
                 words,
                 by,
                 forced,
-            } => self.finish_asked(*stage, words.as_deref(), by.clone(), *forced),
+                close,
+            } => self.finish_asked(*stage, words.as_deref(), by.clone(), *forced, *close),
             CallerAsk::Begins(act) => {
                 // One of an earlier run of flume host, or whose end the store
                 // refused: nobody runs it any more.
@@ -2099,13 +2118,18 @@ impl<'a> Turn<'a> {
 
     pub fn finish_asked(
         &mut self,
-        index: usize,
+        index: Option<usize>,
         words: Option<&str>,
         by: Option<String>,
         forced: bool,
+        close: Option<CloseFacts>,
     ) {
-        let run_id = self.state.current_run(index).map(str::to_string);
+        let run_id = index.and_then(|index| self.state.current_run(index).map(str::to_string));
         let words = self.text_or(words);
+        let close = close.map(|close| v10::FinishRequestedClose {
+            runs_later_stages: close.runs_later_stages.into(),
+            boom_entry: close.boom_entry,
+        });
         drive!(
             self,
             FinishRequested {
@@ -2113,7 +2137,7 @@ impl<'a> Turn<'a> {
                 instructions: words,
                 requested_by: by,
                 forced: forced,
-                close: None,
+                close: close,
             }
         );
     }

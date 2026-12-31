@@ -221,6 +221,7 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
             launch_id: None,
+            elaboration: None,
         },
     )
 }
@@ -957,6 +958,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             hold: None,
             answer: None,
             set: None,
+            asked_back: None,
         };
         let made = MoveFacts {
             id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
@@ -968,6 +970,8 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         };
         let committing = drive.clone();
         let (asked, refused, unanswered) = kit
@@ -1798,9 +1802,11 @@ const FOLDED: [&str; 9] = [
 ];
 
 /// The places of version 10's examples: the first takes each event, the
-/// second is launched and ends, and the third is launched alone.
-const DECIDED: [&str; 3] = [
+/// second, an elaboration's, is launched alone, the third is launched and
+/// ends, and the fourth is launched alone.
+const DECIDED: [&str; 4] = [
     PLACE,
+    "2c6f8e0b4d1a4f739b5e7d2a8c0f1e36",
     "4bf92f3577b34da6a3ce929d0e0e4736",
     "7d3e1f5a92b84c06a1d9e4f7c2b85036",
 ];
@@ -1837,7 +1843,7 @@ fn of_version_10() -> Vec<Vec<Event>> {
             "QuestionAsked" | "QuestionAnswered" => {
                 examples[1]["question_id"] = "019b5404-0011-7a3c-9e21-4f0d6b7c8a91".into();
             }
-            "PlaceEnded" => examples[1]["place_id"] = DECIDED[1].into(),
+            "PlaceEnded" => examples[1]["place_id"] = DECIDED[2].into(),
             _ => {}
         }
         let read = examples.into_iter().map(|example| {
@@ -1966,7 +1972,7 @@ fn a_place_reads_as_places_gives_it_in_version_10() {
             })
             .await;
         assert_eq!(read.to_vec(), folded, "the places read and the fold");
-        let [first, second, third] = read;
+        let [first, second, third, fourth] = read;
         assert_eq!(
             (first.launch.stream.as_deref(), first.stream.as_deref()),
             (Some("default"), Some("work")),
@@ -2029,9 +2035,13 @@ fn a_place_reads_as_places_gives_it_in_version_10() {
             ],
             "its questions and their answers"
         );
-        let ends = [&first, &second, &third]
+        let ends = [&first, &second, &third, &fourth]
             .map(|place| place.ended.as_ref().map(|ended| ended.outcome.as_str()));
-        assert_eq!(ends, [Some("landed"), Some("dropped"), None], "the ends");
+        assert_eq!(
+            ends,
+            [Some("landed"), None, Some("dropped"), None],
+            "the ends"
+        );
         opened.stop().await;
     });
 }
@@ -2193,6 +2203,8 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         };
         let answer = |done: bool, words: Option<&str>| flume_seams::MoveAnswerFacts {
             done,
@@ -2269,6 +2281,8 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();

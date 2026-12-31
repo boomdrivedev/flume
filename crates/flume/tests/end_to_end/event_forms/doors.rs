@@ -218,7 +218,7 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
         | ("RoleWakeFailed", "/role")
         | ("WaitOverdue", "/answerer") => Refuses(200, role),
         // A caller, who only says who asked.
-        (_, "/answered_by" | "/requested_by") => Fits(giver),
+        (_, "/answered_by" | "/asked_by" | "/requested_by") => Fits(giver),
         // The merge queue.
         _ if last == "merge_queue_number"
             || last == "previous_merge_queue_number"

@@ -97,14 +97,8 @@ pub const NEVER: &[Never] = &[
     never("WaitEnded", "/prerequisite_end", &[]),
     // turn.rs, `launch_event`: the launch says these one way.
     never("PlaceLaunched", "/planned_work", &[]),
-    // turn.rs, `finish_asked`: a finish is no close of an elaboration yet.
-    never("FinishRequested", "/close", &["given"]),
-    never("FinishRequested", "/close/boom_entry", &[]),
-    never("FinishRequested", "/close/runs_later_stages", &[]),
-    // A member's events, which the cloud writes and flume keeps, and the one
-    // that nobody writes yet.
+    // A member's event, which the cloud writes and flume keeps.
     never("MoveMade", "", &[]),
-    never("QuestionAskedBack", "", &[]),
     never("PlaceLaunched", "/promotion_policy", &["manual"]),
     // turn.rs, `account_changed`: a move is a stage's.
     never("AccountChanged", "/stage", &["empty"]),
@@ -138,10 +132,9 @@ pub const NEVER: &[Never] = &[
     // `chart_runs`), and the key has the region's with a number behind it.
     never("QuestionAsked", "/region_state/region", &["largest"]),
     never("QuestionAsked", "/region_state/state", &["largest"]),
-    // changes.rs, `questions`: at most the three moves.
+    // changes.rs, `questions`: at most the four moves.
     never("QuestionAsked", "/allowed_moves", &["empty", "largest"]),
-    // Nobody does version 10's `MoveMade` yet, the only event that asks back.
-    never("QuestionAsked", "/allowed_moves/*", &["ask"]),
+    // changes.rs, `waits`: a place waits on an answer, a retry or a drop.
     never("WaitStarted", "/awaited_move", &["ask"]),
     // questions.rs, `QuestionSet::read`: a list of a set has an item or is
     // left out, and `answer` and `takes` are each a word that flume knows.
@@ -573,6 +566,7 @@ fn waits_on_a_round(held: &mut HeldState) {
         waiting: vec![],
         unread: None,
         taken: None,
+        ended: None,
     });
 }
 
@@ -2383,7 +2377,8 @@ fn waits(t: &mut Table) {
         stage(h).round = None
     });
     t.turn("/review_end_boom_entry", Given, ROUND, |h| {
-        round(h).taken = Some(9)
+        round(h).taken = Some(9);
+        round(h).ended = Some(now());
     });
     t.event = "WaitOverdue";
     t.turn("", Written, BEGUN, move |h| unread(h, names(1)));
@@ -3402,7 +3397,7 @@ fn asks(t: &mut Table) {
     t.words(
         "/allowed_moves/*",
         BEGUN,
-        &["answer", "retry", "drop"],
+        &["answer", "retry", "drop", "ask"],
         |h, _| stops_short(h),
     );
     let asks_set = |h: &mut HeldState, set: QuestionSet| {
@@ -3437,6 +3432,46 @@ fn asks(t: &mut Table) {
             asks_set(h, doors::set_with(field, &s))
         });
     }
+
+    t.event = "QuestionAskedBack";
+    let asks_back = |h: &mut HeldState, words: String, by: Option<String>| {
+        h.ends[0].answer = Some(AnswerHeld {
+            words,
+            act: Act::AskBack,
+            at: now(),
+            session: Some(Handed {
+                sent_at: now(),
+                received_at: now(),
+            }),
+            by,
+            key: Some(h.ends[0].of.end_key()),
+            answers: None,
+            typed: None,
+        });
+        let start = start(h);
+        start.answered += 1;
+        start.first_quiet = None;
+        let stage = stage(h);
+        stage.state = StageState::Begun;
+        stage.end = None;
+    };
+    t.text("/words", SHORT, move |h, s| asks_back(h, s, some("ops")));
+    t.turn("/asked_by", Empty, SHORT, move |h| {
+        asks_back(h, "why?".into(), None)
+    });
+    t.text("/asked_by", SHORT, move |h, s| {
+        asks_back(h, "why?".into(), Some(s))
+    });
+    t.turn("", Written, SHORT, move |h| {
+        asks_back(h, "why?".into(), None);
+        let picks = serde_json::json!({
+            "who": { "options": ["second"], "words": "w".repeat(8000) },
+            "days": { "number": 14 },
+        });
+        let answer = h.ends[0].answer.as_mut().expect("the asking back");
+        answer.answers = Some(serde_json::from_value(picks).expect("the picks"));
+    })
+    .what = " with what was picked";
 
     t.event = "RetryRequested";
     let retry = |h: &mut HeldState, words: Option<String>| {
@@ -3504,10 +3539,11 @@ fn asks(t: &mut Table) {
     t.event = "FinishRequested";
     let finish = |h: &mut HeldState, words: Option<String>, by: Option<String>| {
         h.asks.push(CallerAsk::Finish {
-            stage: 0,
+            stage: Some(0),
             words,
             by,
             forced: false,
+            close: None,
         })
     };
     t.turn("/instructions", Empty, BEGUN, move |h| {
@@ -3518,6 +3554,25 @@ fn asks(t: &mut Table) {
         finish(h, None, None)
     });
     t.turn("/close", Empty, BEGUN, move |h| finish(h, None, None));
+    t.turn("/close", Given, BEGUN, |h| {
+        let close = CloseFacts {
+            runs_later_stages: true,
+            boom_entry: 9120,
+        };
+        h.asks.push(CallerAsk::Finish {
+            stage: Some(0),
+            words: None,
+            by: None,
+            forced: true,
+            close: Some(close),
+        });
+        h.closed = Some(ClosedHeld {
+            later_stages: close.runs_later_stages,
+            boom_entry: close.boom_entry,
+            by: None,
+            at: now(),
+        });
+    });
     t.turn("/run_id", Empty, FRESH, move |h| finish(h, None, None));
     t.turn("/run_id", Given, BEGUN, move |h| finish(h, None, None));
     t.text("/requested_by", BEGUN, move |h, s| finish(h, None, Some(s)));

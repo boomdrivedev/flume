@@ -194,6 +194,7 @@ fn another_writers_launch_and_the_hosts_own_before_it_settles(_: &()) -> Outcome
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
             launch_id: None,
+            elaboration: None,
         },
     );
     let launch = theirs.launched_event().ok_or("no launch")?;

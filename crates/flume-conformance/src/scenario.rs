@@ -281,6 +281,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         answered_controls: Default::default(),
         take: TakeHeld::default(),
         start_holds: vec![],
+        closed: None,
         asks: vec![],
         contested: None,
     }

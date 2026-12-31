@@ -8,6 +8,7 @@
 //! flume's own prompt vocabulary, not fields of the kind format
 //! (flume-defines-no-field-of-the-kind-format).
 
+use crate::proposed::{Correlation, ProposedBy};
 use flume_seams::limits::List;
 use flume_seams::{
     Agent, Amendment, AmendmentHeld, AnsweringRole, ChartSession, GroupHeld, Identity, PromptPart,
@@ -232,25 +233,79 @@ pub(crate) fn amendments_text(amendments: &[&AmendmentHeld]) -> Option<String> {
     Some(parts.join("\n\n"))
 }
 
-/// The words a stage that proposes is given after its own text and before
-/// the way to stop short: the origin each claim it proposes names, and
-/// that flume then waits on the person's round on that origin and brings
-/// a send back to this session with the person's notes
-/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-pub(crate) fn proposing_text(origin: &str) -> String {
+/// What the agent of an elaboration is told of its answers: that none ends
+/// the talk, and where it hears of an accept and of a drop
+/// (an-elaboration-stays-open-until-it-is-closed).
+fn elaboration_text(by: &ProposedBy) -> String {
+    let id = by.named();
     format!(
-        "This stage proposes claims under the origin {origin}: name that origin on each claim you propose. Once you have proposed them and are done, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin."
+        " This is the elaboration {id}: no answer of the person's ends it. It goes on in this session, after each accept, send back and drop, until {id} is closed. An accept or a drop wakes nobody; the next words that reach you begin with it."
+    )
+}
+
+/// The words a stage that proposes is given after its own text and before
+/// the way to stop short: what names each claim it proposes, and
+/// that flume then waits on the person's round on them and brings
+/// a send back to this session with the person's notes; in an
+/// `elaboration`, that the talk goes on until that is closed
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+pub(crate) fn proposing_text(by: &ProposedBy, elaboration: bool) -> String {
+    let origin = &by.origin;
+    let (names, on, answer) = match &by.correlation {
+        None => (
+            format!("This stage proposes claims under the origin {origin}: name that origin on each claim you propose."),
+            format!("on {origin}"),
+            "under the same origin",
+        ),
+        Some(of) => (
+            format!("This stage proposes claims. {}", by_variable(of, origin)),
+            format!("on {}", of.id),
+            "the same way",
+        ),
+    };
+    let goes_on = match elaboration {
+        true => elaboration_text(by),
+        false => String::new(),
+    };
+    format!(
+        "{names} Once you have proposed them and are done, flume waits on the person's round {on}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version {answer}.{goes_on}"
+    )
+}
+
+/// The words that tell an agent whose store of claims takes a correlation id
+/// how each claim it proposes is named, and that the store refuses `origin`
+/// beside it.
+fn by_variable(of: &Correlation, origin: &str) -> String {
+    format!(
+        "`{}` of your environment names each claim that you propose: give none the origin {origin}, which the store of claims refuses beside it.",
+        of.variable
     )
 }
 
 /// The words a talk is given at the same place where its place keeps an
-/// origin: what a claim it proposes names, how it learns of the person's
+/// origin: what names a claim it proposes, how it learns of the person's
 /// answers while it goes on, and that the talk, once its
-/// caller finishes it, waits on the person's round while one still waits
+/// caller finishes it, waits on the person's round while one still waits;
+/// in an `elaboration`, that it goes on until that is closed
 /// (a-stages-end-takes-the-policy-auto-or-manual).
-pub(crate) fn talk_text(origin: &str) -> String {
+pub(crate) fn talk_text(by: &ProposedBy, elaboration: bool) -> String {
+    let origin = &by.origin;
+    let (names, answer) = match &by.correlation {
+        None => (
+            format!("A claim that you propose names the origin {origin}."),
+            "under the same origin",
+        ),
+        Some(of) => (by_variable(of, origin), "the same way"),
+    };
+    let end = match elaboration {
+        true => elaboration_text(by),
+        false => format!(
+            " An accept or a drop wakes nobody; the next words that reach you begin with it. Where one still waits once this talk is finished, flume waits on the person's round on {}, keeping this session; where the person sends your proposal back, flume then brings the send back to this session in the same way.",
+            by.named()
+        ),
+    };
     format!(
-        "A claim that you propose names the origin {origin}. While this talk goes on, a round that the person ends with a send back reaches you as a message with their notes, and you answer each note with a new version under the same origin; nothing tells you of an accept or a drop, which you read in the store of claims. Where one still waits once this talk is finished, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume then brings the send back to this session in the same way."
+        "{names} While this talk goes on, a round that the person ends with a send back reaches you as a message with their notes, and you answer each note with a new version {answer}.{end}"
     )
 }
 
@@ -592,6 +647,31 @@ mod tests {
         );
         assert_eq!(listed_name("east/ops", "east"), "ops");
         assert_eq!(listed_name("west/ops", "east"), "west/ops");
+    }
+
+    /// proposing-stages' "The words of a stage that proposes".
+    #[test]
+    fn the_words_of_an_elaboration_say_that_it_goes_on() {
+        const ID: &str = "5e0c3b1f9a2d47c8b6e1d0a4f7c92b35";
+        let by = ProposedBy {
+            origin: format!("elaboration:acme/{ID}"),
+            correlation: Some(Correlation {
+                id: ID.into(),
+                variable: "BOOM_CORRELATION".into(),
+            }),
+        };
+        for text in [proposing_text, talk_text] {
+            let goes_on = text(&by, true);
+            for words in [
+                &format!("until {ID} is closed"),
+                "no answer of the person's ends it",
+                "An accept or a drop wakes nobody; the next words that reach you begin with it.",
+            ] {
+                assert!(goes_on.contains(words), "{words:?} in {goes_on}");
+            }
+            let alone = text(&by, false);
+            assert!(!alone.contains("is closed"), "{alone}");
+        }
     }
 
     #[test]

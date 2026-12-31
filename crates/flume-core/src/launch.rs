@@ -72,9 +72,10 @@ use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
 use crate::own::Table;
 use crate::reading::reads_change;
+use crate::repository::kinds_unread;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
-use crate::subject::refused_title;
+use crate::subject::{refused_elaboration, refused_title};
 use crate::{atoms, Answer, Bound, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -186,9 +187,11 @@ impl Engine {
                 agents,
             } => (kinds, settings, *agents),
             KindsRead::CouldNotRead { reason } => {
-                return Err(format!(
-                    "the kinds {} declares at {revision} could not be read: {reason}",
-                    launch.repository
+                return Err(kinds_unread(
+                    kinds.as_ref(),
+                    &launch.repository,
+                    revision,
+                    &reason,
                 ))
             }
         };
@@ -966,6 +969,9 @@ impl Engine {
         if let Some(words) = launch.title.as_deref().and_then(refused_title) {
             return Err(Lack::Kind.of(words));
         }
+        if let Some(words) = launch.elaboration.as_deref().and_then(refused_elaboration) {
+            return Err(Lack::Kind.of(words));
+        }
         if let Some(words) = refused_rules(&launch.rules) {
             return Err(Lack::Kind.of(words));
         }
@@ -1146,16 +1152,35 @@ impl Engine {
             )));
         }
         let drive = self.drive_named(launch);
-        let claims_origin = claims_origin(
+        can_propose(
             &kind,
             &named,
             repository,
             &binding,
             claims.as_deref(),
             &drive,
-            &format!("{}--{}", kind.name, launch.name),
         )
         .map_err(unfit)?;
+        // The one id that the place's claims carry. A place that neither an
+        // elaboration nor an earlier place names one for has its own id in
+        // flume's store, which its write gives it
+        // (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+        let claims_origin = binding.claims.as_ref().and_then(|_| {
+            let earlier = || notes_of.map(|of| of.origin.clone());
+            launch.elaboration.clone().or_else(earlier)
+        });
+        // A launch for notes brings what was said before in its brief, and a
+        // decision reads no claim store. What a later look can read refuses
+        // nothing for good.
+        let brief = match &launch.elaboration {
+            Some(elaboration) if notes_of.is_none() && !resolving.decides() => self
+                .brief_going_on(launch, elaboration, repository, &drive, claims.as_deref())
+                .map_err(|words| Lacking {
+                    passes: true,
+                    ..kind_lacks(words)
+                })?,
+            _ => launch.brief.clone(),
+        };
         let prompts = kind
             .stages
             .iter()
@@ -1430,7 +1455,7 @@ impl Engine {
                 base_from: Some(base_from),
                 location: location.clone(),
                 binding,
-                brief: launch.brief.clone(),
+                brief,
                 mark: launch.mark.clone(),
                 settings,
                 every_stage,
@@ -1520,6 +1545,7 @@ impl Engine {
                 ..TakeHeld::default()
             },
             start_holds: vec![],
+            closed: None,
             asks: vec![],
         };
         // Each stage's agent resolved, and the stream's terminal asked
@@ -2500,7 +2526,7 @@ impl Cause {
             }
             Cause::Name => "its name cannot be used, whatever its kind",
             Cause::Hold => "it asks for a hold, which flume has for no kind",
-            Cause::Input => "the launch does not bring what its kind asks for",
+            Cause::Input => "the kind is here, and the launch does not bring what it asks for",
             Cause::Unbound => {
                 "the kind is here, and its repository binds no profile that it needs"
             }
@@ -3571,26 +3597,23 @@ impl Engine {
     }
 }
 
-/// The origin each claim of the place `place` names, named by the claims
-/// profile its repository binds, for each kind, since any agent of the
-/// place can propose; none where the repository binds none. A launch of a
-/// kind with a stage that delivers claims, a statechart kind's among them,
-/// is refused before anything is
-/// made, naming the kind and the stage, where that stage repeats, where the
-/// repository binds no claims profile, and where the profile names no
-/// origin for the place; a kind that delivers none launches without one
+/// Whether each stage of `kind` that delivers claims can propose them. A
+/// launch of a kind with such a stage, a statechart kind's among them, is
+/// refused before anything is made, naming the kind and the stage, where
+/// that stage repeats, where the repository binds no claims profile, and
+/// where the profile does not serve the repository; a kind that delivers
+/// none asks the profile nothing
 /// (a-stages-end-takes-the-policy-auto-or-manual,
 /// a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 /// flume-refuses-a-launch-that-asks-for-more-than-it-runs).
-fn claims_origin(
+fn can_propose(
     kind: &Kind,
     named: &str,
     repository: &str,
     binding: &Binding,
     claims: Option<&dyn ClaimStore>,
     drive: &str,
-    place: &str,
-) -> Result<Option<String>, String> {
+) -> Result<(), String> {
     let simple = kind.stages.iter().filter(|stage| stage.proposes());
     let charted = kind.statechart.iter().flat_map(|chart| &chart.stages);
     let mut proposing = simple.map(|stage| stage.name.as_str()).chain(
@@ -3599,12 +3622,7 @@ fn claims_origin(
             .map(|(path, _)| path.as_str()),
     );
     let Some(first) = proposing.next() else {
-        return Ok(
-            claims.and_then(|claims| match claims.origin(repository, drive, place) {
-                OriginNamed::Named(origin) => Some(origin),
-                OriginNamed::Refused { .. } => None,
-            }),
-        );
+        return Ok(());
     };
     let mut repeating = kind.stages.iter().filter(|stage| stage.repeats);
     if let Some(stage) = repeating.find(|stage| stage.proposes()) {
@@ -3619,13 +3637,9 @@ fn claims_origin(
             first,
         ));
     };
-    match claims.origin(repository, drive, place) {
-        OriginNamed::Named(origin) => Ok(Some(origin)),
-        OriginNamed::Refused { reason } => Err(format!(
-            "{named}'s stage {} proposes through the claims profile {profile}, which names no origin for the place {place}: {reason} (4)",
-            first
-        )),
-    }
+    claims.serves(repository, drive).map_err(|reason| {
+        format!("{named}'s stage {first} proposes through the claims profile {profile}, which does not serve {repository}: {reason} (4)")
+    })
 }
 
 #[cfg(test)]
