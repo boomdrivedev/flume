@@ -25,6 +25,10 @@
     fetcher = "sluice";
     inbox = "millpond";
     sources = [ "drv-a" ];
+    kinds.only = [
+      "flume/fix"
+      "timber/apply"
+    ];
   };
 
   streams = {

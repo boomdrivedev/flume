@@ -312,6 +312,7 @@ in
     ++ t.expect (hostKeys ? clones) "host declares no clones"
     ++ t.expect (hostKeys ? main_checkouts) "host declares no main_checkouts"
     ++ t.expect (hostKeys ? fetcher) "host declares no fetcher"
+    ++ t.expect (hostKeys ? kinds) "host declares no kinds"
     ++ t.expect (hostKeys ? inbox) "host declares no inbox"
     ++ t.expect (hostKeys ? sources) "host declares no sources"
     ++ t.expect (!(hostKeys ? terminal)) "host declares terminal, the word written before multiplexer"
@@ -399,6 +400,41 @@ in
     ++ t.expect (
       !(unrooted.host ? main_checkouts)
     ) "a [host] that sets no main_checkouts renders one: ${builtins.toJSON unrooted}";
+
+  # host-module's "The kinds rendered" and "A kind out of its form":
+  # `host.kinds` in each of its two forms renders under `[host.kinds]`, left
+  # unset it renders nothing, and a list of no kind, a bare name, a version
+  # and a star fail.
+  "The kinds the host takes" =
+    lib.concatMap
+      (
+        form:
+        let
+          rendered = text [ { host.kinds.${form} = [ "timber/apply" ]; } ];
+        in
+        t.expect (lib.hasInfix "[host.kinds]\n${form} = [\"timber/apply\"]\n" rendered) "settings.host.kinds.${form} = [ \"timber/apply\" ] renders ${builtins.toJSON rendered}"
+      )
+      [
+        "only"
+        "except"
+      ]
+    ++ t.expect (
+      !(unrooted.host ? kinds)
+    ) "a [host] that sets no kinds renders them: ${builtins.toJSON unrooted}"
+    ++
+      lib.concatMap
+        (
+          given:
+          t.expect (
+            !(builtins.tryEval (text [ { host.kinds.only = given; } ])).success
+          ) "settings.host.kinds.only = ${builtins.toJSON given} evaluates"
+        )
+        [
+          [ ]
+          [ "fix" ]
+          [ "flume/fix@3" ]
+          [ "flume/*" ]
+        ];
 
   # host-module's "The fetcher rendered": `host.fetcher` set renders
   # under `[host]`, and left unset renders no `fetcher`.
