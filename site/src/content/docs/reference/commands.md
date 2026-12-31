@@ -34,7 +34,7 @@ sidebar:
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
 | `flume open [<session>]` | Show a session of a stream's, by the session's name, in its stream's view: a window its terminal app opens, its multiplexer's own app, or the line to run. |
 | `flume relay <place>` | Relay the place's live agent's terminal to a program that carries a person's screen and keys: the screen out and the person's input in, as JSON lines. |
-| `flume host attach --cloud <address> <code>` | Attach this host to an account of a cloud by the attach code its page shows, and write that account's `host.toml` beside flume's configuration. |
+| `flume host attach --cloud <address> <code>` | Attach this host to an account of a cloud by the attach code its page shows, and write that account's `host.toml` beside flume's configuration; `--name` gives the computer its name. |
 | `flume mcp` | Serve flume's status, and its `message`, `launch`, `wake`, `hibernate` and `resume`, over MCP on standard input and output. |
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for, and `--set` asks a set of questions whose answers can be picked. |
 | `flume answered <question> --prompt <key>` | From an agent flume started, whose question is open: record what a person typed in its terminal as the answer. |
@@ -329,7 +329,20 @@ Each stream's part gives its session, its multiplexer, view, terminal
 app and title, each with where it came from, and its labels, each with
 its starts under it, then each label a start ran under that the stream
 gives no share, with its starts, then the starts of no label, each by
-its place and stage, its account and its observation:
+its place and stage, its account and its observation. The host part says
+the name that the computer goes by, `computer` with `--json`, given by
+its [attach](#flume-host-attach) or by the operating system, and once
+which kinds its settings take
+([`[host]`](/reference/configuration/#host)), `kinds_taken` with
+`--json`, left out where they take every kind. flume host says both
+lines as it starts:
+
+```text
+  this computer's name is studio-deploys
+  this computer's settings take only timber/publish and timber/apply
+```
+
+Each stream's labels read:
 
 ```text
     label operation: owed 2, reserved 0, 2 agents running, 0 waiting
@@ -1723,7 +1736,7 @@ flume host: workspace removed at /home/me/Code/work.code-workspace: its drive wo
 ### `flume host attach`
 
 ```sh
-flume host attach --cloud <address> <code> [--new-key]
+flume host attach --cloud <address> <code> [--name <name>] [--new-key]
 ```
 
 Attaches this host to an account of a cloud by the attach code the
@@ -1749,7 +1762,33 @@ order, so a refusal spends no code:
 4. the `accounts` folder is there, or is made;
 5. the host has a credential store, and the store reads the key it
    keeps for the code's account;
-6. the machine has a name.
+6. the computer has a name, and `--name` gives it no second one.
+
+A computer goes by one name, on the cloud's page and in what flume
+records. `--name` gives it at the first attach; without it, the name is
+the operating system's. Each account's `host.toml` keeps it as
+`host_name`, and a new name of the operating system changes nothing. A
+name is 1 to 255 characters of one line.
+
+Two users of one computer are two computers of a drive: each user runs
+its own flume host, with its own configuration. Both have the operating
+system's name, so give each a name of its own:
+
+```sh
+flume host attach --cloud <address> <code> --name studio-agents
+```
+
+flume cannot see the name that another user or another computer attached
+under, so check the names on the account's page. [`flume
+status`](#flume-status) says the name that this computer goes by, and
+which kinds of work it takes, before you attach it and after.
+
+The cloud keeps the name that a computer first attached under. So a
+`--name` other than that one is refused, in a line that says what to do.
+With `--new-key` the computer attaches as a new one, under the name
+given; remove the earlier one on the account's page. A computer has one
+name for every account. Where a new key leaves the account two computers
+of one name, the answer names the earlier one, to remove.
 
 The host's key for an account is a key pair made on the host. Its
 private half lies in the host's credential store alone, under the name
@@ -1768,8 +1807,8 @@ replaced and a refused attach leaves every key as it was.
 
 The attach makes one try. Once the cloud attaches the host, the command
 keeps the key and writes that account's `host.toml` whole: the host's
-id, its account, the cloud's origin, each drive, and each key of a
-tool's own that the account's earlier file held. It writes no other
+id, its account, the cloud's origin, each drive, the computer's name,
+and each key of a tool's own that the account's earlier file held. It writes no other
 file, and copies nothing from one account's file to another's. Where
 the cloud's answer names another account than the code's, it keeps no
 key and writes no file, and says so. Where the cloud attached the host
@@ -1777,8 +1816,10 @@ and its key could not be kept, or its file could not be written, the
 refusal says so, and a new code attaches it again.
 
 With `--json` the answer is
-`{"attached":{"host":"hst-…","account":"…","cloud":"https://…","drives":[{"id":"…","name":"…"}],"file":"…/flume/accounts/<account>/host.toml"}}`,
-a drive's `name` left out where the cloud gave none. A refusal is
+`{"attached":{"host":"hst-…","account":"…","cloud":"https://…","drives":[{"id":"…","name":"…"}],"file":"…/flume/accounts/<account>/host.toml","name":"studio-agents"}}`,
+a drive's `name` left out where the cloud gave none, and `same_name`
+beside them, the id of the host that this computer was, where the
+account holds the name for that one too. A refusal is
 `{"refused":{"refusal":{"reason":"…"}}}`, with the cloud's words or
 the check that failed. No answer holds the code. It exits `0` once the
 host is attached, `1` when refused, and `2` for a usage error: no

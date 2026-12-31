@@ -140,3 +140,72 @@ fn the_host_names_nothing_a_session_holds() {
     let reason = given("memories=some").expect_err("another word");
     assert!(reason.contains("`some`"), "{reason}");
 }
+
+#[test]
+fn a_session_that_herdr_cannot_name_refuses_the_file_at_its_line() {
+    // A stream's own session, one for a kind and one for a stage, each
+    // under the host's herdr or the stream's own: the key, the line and
+    // the letters that may stand there, before any start.
+    let long = "w".repeat(65);
+    for (text, key, line) in [
+        (
+            "[host]\nmultiplexer = \"herdr\"\n[streams.work]\nsession = \"Test bakery\"\n".to_string(),
+            "streams.work.session",
+            4,
+        ),
+        (
+            "[streams.\"Test bakery\"]\nmultiplexer = \"herdr\"\nsession = \"\"\n".into(),
+            "streams.\"Test bakery\".session",
+            3,
+        ),
+        (
+            "[streams.work]\nmultiplexer = \"herdr\"\n\n[streams.work.kinds.research]\nsession = \"a/b\"\n".into(),
+            "streams.work.kinds.research.session",
+            5,
+        ),
+        (
+            format!("[streams.work]\nmultiplexer = \"herdr\"\n[streams.work.kinds.release.stages.review]\nsession = \"{long}\"\n"),
+            "streams.work.kinds.release.stages.review.session",
+            4,
+        ),
+    ] {
+        let refused = HostConfig::layers(&text, None).unwrap_err();
+        assert!(refused.starts_with(&format!("{key}: ")), "{refused}");
+        assert!(refused.ends_with(&format!(", at line {line}")), "{refused}");
+        assert!(
+            refused.contains("ASCII letters, numbers, ., _ and -"),
+            "{refused}"
+        );
+        assert_eq!(HostConfig::parse(&text).unwrap_err(), refused);
+    }
+    // A name that herdr takes is read, and so is any other under a
+    // terminal that takes it.
+    for text in [
+        "[host]\nmultiplexer = \"herdr\"\n[streams.work]\nsession = \"Test-bakery_1.0\"\n",
+        "[host]\nmultiplexer = \"herdr\"\n[streams.\"Test bakery\"]\nagents = 1\n",
+        "[host]\nmultiplexer = \"herdr\"\n[streams.work]\nmultiplexer = \"rex\"\nsession = \"Test bakery\"\n",
+    ] {
+        HostConfig::layers(text, None).expect(text);
+    }
+}
+
+#[test]
+fn a_local_session_that_herdr_cannot_name_leaves_the_local_layer_out() {
+    let config = HostConfig::layers(
+        "[host]\nmultiplexer = \"herdr\"\n[streams.work]\nsession = \"office\"\n",
+        Some("[streams.work]\nagents = 2\nsession = \"Test bakery\"\n"),
+    )
+    .expect("the managed layer");
+    assert_eq!(config.streams["work"].session.as_deref(), Some("office"));
+    assert_eq!(config.streams["work"].agents, None);
+    let left_out = config.configuration.left_out.expect("what is left out");
+    let [fault] = left_out.faults.as_slice() else {
+        panic!("{left_out:?}");
+    };
+    assert_eq!(fault.line, Some(3));
+    assert_eq!(fault.key.as_deref(), Some("streams.work.session"));
+    assert!(
+        fault.words.contains("ASCII letters, numbers, ., _ and -"),
+        "{fault:?}"
+    );
+}

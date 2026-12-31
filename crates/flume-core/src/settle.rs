@@ -1303,7 +1303,7 @@ impl Engine {
                     place.id
                 ));
             }
-            if let Removed::Refused { .. } = bound.place.remove(&at) {
+            if let Removed::Refused { .. } = self.removed(bound.place.as_ref(), place) {
                 return false;
             }
         }

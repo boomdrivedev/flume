@@ -503,8 +503,14 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             cloud,
             drives,
             file,
+            name,
+            same_name,
         } => {
-            lines.push(format!("attached {host} to {account} at {cloud}"));
+            let named = name
+                .as_ref()
+                .map(|name| format!(" as {name}"))
+                .unwrap_or_default();
+            lines.push(format!("attached {host} to {account} at {cloud}{named}"));
             if drives.is_empty() {
                 lines.push("  no drive".to_string());
             }
@@ -515,6 +521,11 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
                 });
             }
             lines.push(format!("wrote {file}"));
+            if let (Some(name), Some(earlier)) = (name, same_name) {
+                lines.push(format!(
+                    "the account {account} holds the name {name} twice, for {earlier} too, which this computer was until now: remove {earlier} on the account's page"
+                ));
+            }
         }
         Answer::CloneRead(clone) => match &clone.folder {
             Some(folder) => {
@@ -768,6 +779,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         &place.intent,
     ));
     lines.extend(readiness_lines(&place.readiness));
+    lines.extend(place.not_set_up.iter().map(|words| format!("  {words}")));
     if let Some(chart) = &place.statechart {
         lines.extend(chart_lines(chart));
     }
@@ -2867,8 +2879,16 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
             "  stream {}, priority {}: {room}",
             stream.name, stream.priority
         ));
+        let known_as = stream
+            .known_as
+            .as_ref()
+            .map(|name| {
+                let terminal = &stream.multiplexer.profile;
+                format!(", which {terminal} knows as {name}")
+            })
+            .unwrap_or_default();
         lines.push(format!(
-            "    its agents open in {}",
+            "    its agents open in {}{known_as}",
             session_words(&stream.session)
         ));
         lines.extend(named_lines(stream));
@@ -2887,6 +2907,11 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     for pool in &host.pools {
         lines.extend(pool_lines(pool));
     }
+    lines.extend(
+        flume_core::computer_lines(host.computer.as_ref(), host.kinds_taken.as_deref())
+            .iter()
+            .map(|words| format!("  {words}")),
+    );
     for source in &host.sources {
         lines.extend(source_lines(source));
     }
@@ -3733,6 +3758,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4428,6 +4454,7 @@ mod tests {
             reserves: Reserves::None,
             refused: refused.map(str::to_string),
             view_refused: view_refused.map(str::to_string),
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4498,6 +4525,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4537,6 +4565,17 @@ mod tests {
                 "    it names the session work-design for the kind inquiry (from managed), the kind research (from managed) and the stage release.review (from local)",
                 "    it names the session work-review for the stage change.verify (from managed)",
             ]
+        );
+        let known = host_lines(&HostStatus {
+            streams: vec![StreamStatus {
+                known_as: Some("work-1".into()),
+                ..stream(vec![], vec![])
+            }],
+            ..HostStatus::default()
+        });
+        assert_eq!(
+            known[2],
+            "    its agents open in the session work, the stream's name, which mux knows as work-1"
         );
         let other = "streams.work.kinds.research.pool: a stream's table for a kind holds the session its agents open in and its stages' tables alone";
         let theirs = "streams.work.kinds.release.stages.review.session: the session office the stream work names for the stage release.review is the stream personal's, its own session, and a session a stream names for a kind or a stage is that stream's alone";
@@ -6366,6 +6405,58 @@ mod tests {
         );
     }
 
+    /// place-status's "Status says which kinds the host takes".
+    #[test]
+    fn the_kinds_the_host_takes_are_said_once() {
+        let words = "this computer's settings take only timber/apply";
+        let host = |taken: Option<&str>| {
+            host_lines(&HostStatus {
+                computer: Some(flume_core::ComputerName {
+                    name: "studio".into(),
+                    kept: true,
+                }),
+                kinds_taken: taken.map(str::to_string),
+                ..HostStatus::default()
+            })
+        };
+        let said = |lines: &[String]| {
+            lines
+                .iter()
+                .filter(|line| line.contains("settings take"))
+                .count()
+        };
+        let every = host(None);
+        assert_eq!(said(&every), 1);
+        let taken = "  this computer's settings take every kind".to_string();
+        assert!(every.contains(&taken), "{every:?}");
+        let lines = host(Some(words));
+        assert_eq!(said(&lines), 1);
+        assert!(lines.contains(&format!("  {words}")), "{lines:?}");
+    }
+
+    /// place-status's "Status says the host's name": a name that an attach
+    /// kept, and the system's with the way to another.
+    #[test]
+    fn the_hosts_name_is_said_above_the_kinds_it_takes() {
+        let lines = |kept| {
+            let computer = flume_core::ComputerName {
+                name: "studio-agents".into(),
+                kept,
+            };
+            let lines = host_lines(&HostStatus {
+                computer: Some(computer),
+                ..HostStatus::default()
+            });
+            let kinds = lines.iter().position(|line| line.contains("settings take"));
+            lines[kinds.expect("the kinds") - 1].clone()
+        };
+        assert_eq!(lines(true), "  this computer's name is studio-agents");
+        assert_eq!(
+            lines(false),
+            "  this computer's name is studio-agents, the system's own: its first `flume host attach` can give it another, with --name"
+        );
+    }
+
     #[test]
     fn the_hosts_sources_with_a_fault() {
         // acme with its file, its directory and the kinds it holds, an
@@ -7309,6 +7400,7 @@ mod tests {
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
+            not_set_up: None,
             stages: vec![],
             current: Some("code".into()),
             agent: None,
@@ -9113,6 +9205,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -9156,6 +9249,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -9199,6 +9293,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -9634,6 +9729,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -9855,6 +9951,7 @@ mod tests {
             reserves,
             refused: refused.map(str::to_string),
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -9996,6 +10093,7 @@ mod tests {
             reserves: Reserves::Held,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -10127,6 +10225,7 @@ mod tests {
             reserves: Reserves::Held,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: Some("work".into()),
             threshold: None,
@@ -10254,6 +10353,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: pool.map(str::to_string),
             threshold,
@@ -10473,6 +10573,22 @@ mod tests {
             readiness_lines(&silent),
             vec!["  readiness toolchain: failed".to_string()]
         );
+    }
+
+    /// place-status's "A place that is not set up".
+    #[test]
+    fn a_place_that_is_not_set_up_says_so_once() {
+        let words = "not set up: its kind runs no agent";
+        let said = |not_set_up: Option<&str>| {
+            let place = PlaceStatus {
+                not_set_up: not_set_up.map(str::to_string),
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            let said = |line: &&String| **line == format!("  {words}");
+            lines.iter().filter(said).count()
+        };
+        assert_eq!((said(None), said(Some(words))), (0, 1));
     }
 
     #[test]
@@ -10700,11 +10816,23 @@ mod tests {
                 },
             ],
             file: "/home/me/.config/flume/accounts/acct-1/host.toml".into(),
+            name: Some("studio-agents".into()),
+            same_name: None,
         };
+        let printed =
+            "attached hst-1 to acct-1 at https://cloud.example as studio-agents\n  drive \
+             atlas (drv-1)\n  drive drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml";
+        assert_eq!(person(&attached), printed);
+
+        // host-attachment's "The name of the host that this computer was":
+        // one line more, with what to do.
+        let mut twice = attached;
+        if let Answer::Attached { same_name, .. } = &mut twice {
+            *same_name = Some("hst-0".into());
+        }
         assert_eq!(
-            person(&attached),
-            "attached hst-1 to acct-1 at https://cloud.example\n  drive atlas (drv-1)\n  drive \
-             drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml"
+            person(&twice),
+            format!("{printed}\nthe account acct-1 holds the name studio-agents twice, for hst-0 too, which this computer was until now: remove hst-0 on the account's page")
         );
     }
 

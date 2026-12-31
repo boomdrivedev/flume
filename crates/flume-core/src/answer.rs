@@ -271,7 +271,11 @@ pub enum Answer {
     },
     /// The host attached to a cloud by an attach code: the host's id, its
     /// account, the cloud's origin, each drive the cloud gave and the file
-    /// the attachment was written to; never the code
+    /// the attachment was written to; never the code. Beside them the name
+    /// that the computer goes by, and the id of the host that the account
+    /// still holds under that name, the one that this computer was before a
+    /// new key, none where flume knows of none
+    /// (a-host-is-named-once-at-its-first-attach)
     /// (flume-host-attach-takes-json-and-exits-0-1-or-2;
     /// flume-host-attach-writes-only-host-toml).
     Attached {
@@ -280,6 +284,10 @@ pub enum Answer {
         cloud: String,
         drives: Vec<AttachedDrive>,
         file: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        same_name: Option<String>,
     },
     /// The host's clone of a repository, its folder, the copies the host's
     /// fetcher keeps of it and when it was last fetched, read with no call
@@ -678,6 +686,11 @@ pub struct PlaceStatus {
     pub phase: Phase,
     /// Each readiness step's outcome and words.
     pub readiness: Readiness,
+    /// Why the place is not set up, in words that also say what its commands
+    /// use, where its kind runs no agent; none for any other place
+    /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_set_up: Option<String>,
     pub stages: Vec<StageStatus>,
     /// The stage the place most recently started.
     pub current: Option<String>,
@@ -1577,6 +1590,14 @@ pub struct HostStatus {
     /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     #[serde(default)]
     pub configuration: HostConfiguration,
+    /// The name that the host goes by, and whether its attach kept it; none
+    /// from a flume that gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<ComputerName>,
+    /// The kinds that the host's settings take, in the words that refuse any
+    /// other; none where they take every kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds_taken: Option<String>,
     /// Each source the host declares, by name, read when asked
     /// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1604,6 +1625,35 @@ pub struct HostStatus {
     /// later one, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting_offers: Vec<WaitingOffer>,
+}
+
+/// The name that a host goes by
+/// (a-host-is-named-once-at-its-first-attach).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComputerName {
+    pub name: String,
+    /// Whether a `host.toml` of the host keeps the name; false where it is
+    /// the operating system's.
+    pub kept: bool,
+}
+
+/// What a person checks before the host takes work, a line each: the name
+/// that it goes by, and which kinds its settings take, every kind where
+/// `kinds_taken` is none. An answer that names no computer is an older flume's,
+/// which gives no word of it. Status and flume host's start say both.
+pub fn computer_lines(computer: Option<&ComputerName>, kinds_taken: Option<&str>) -> Vec<String> {
+    let name = computer.map(|ComputerName { name, kept }| {
+        if *kept {
+            format!("this computer's name is {name}")
+        } else {
+            format!("this computer's name is {name}, the system's own: its first `flume host attach` can give it another, with --name")
+        }
+    });
+    let taken = match kinds_taken {
+        Some(words) => Some(words.to_string()),
+        None => computer.map(|_| format!("{} every kind", flume_seams::KINDS_TAKEN)),
+    };
+    name.into_iter().chain(taken).collect()
 }
 
 /// An offer of planning's that this host left for a later look.
@@ -1715,6 +1765,8 @@ impl Default for HostStatus {
             bases: vec![],
             terminal_setup: vec![],
             configuration: HostConfiguration::default(),
+            computer: None,
+            kinds_taken: None,
             sources: vec![],
             expired: vec![],
             undelivered: vec![],
@@ -2198,6 +2250,10 @@ impl RoomWanted {
 pub struct StreamStatus {
     pub name: String,
     pub session: SessionHeld,
+    /// The name that the stream's terminal knows `session` by, where it is
+    /// another than the session's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_as: Option<String>,
     #[serde(default)]
     pub sessions: Vec<NamedSession>,
     #[serde(default)]
@@ -3340,6 +3396,8 @@ mod tests {
                 },
             ],
             file: "/home/me/.config/flume/host.toml".into(),
+            name: None,
+            same_name: None,
         };
         let json = answer.to_json();
         assert_eq!(

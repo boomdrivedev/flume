@@ -284,6 +284,7 @@ fn place_status() -> PlaceStatus {
                 words: "offline".into(),
             }],
         },
+        not_set_up: Some("not set up: its kind runs no agent".into()),
         stages: vec![StageStatus {
             name: "code".into(),
             state: StageState::EndedShort,
@@ -992,6 +993,11 @@ fn holding_start() -> HoldingStart {
 
 fn host_status() -> HostStatus {
     HostStatus {
+        computer: Some(ComputerName {
+            name: "studio-agents".into(),
+            kept: true,
+        }),
+        kinds_taken: Some("this computer's settings take only timber/apply".into()),
         undelivered: vec![UndeliveredMessage {
             address: "place/fix--two/0a1b2c3d".into(),
             key: "message/place/fix--two/0a1b2c3d/2222bbbb".into(),
@@ -1025,6 +1031,7 @@ fn host_status() -> HostStatus {
                 name: Some("work".into()),
                 from: SessionFrom::StreamName,
             },
+            known_as: Some("work-1".into()),
             sessions: vec![NamedSession {
                 name: "work-design".into(),
                 kinds: vec![NamedFor {
@@ -2434,6 +2441,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].amendments_held[].kept_at",
             "status.places[].amendments_held[].queued",
             "status.places[].amendments_held[].waits_for",
+            "status.places[].not_set_up",
             "status.places[].readiness",
             "status.places[].readiness.steps",
             "status.places[].readiness.steps[].passed",
@@ -2875,6 +2883,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "launched.place.amendments_held[].kept_at",
             "launched.place.amendments_held[].queued",
             "launched.place.amendments_held[].waits_for",
+            "launched.place.not_set_up",
             "launched.place.readiness",
             "launched.place.readiness.steps",
             "launched.place.readiness.steps[].passed",
@@ -3236,6 +3245,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "already_launched.status.amendments_held[].kept_at",
             "already_launched.status.amendments_held[].queued",
             "already_launched.status.amendments_held[].waits_for",
+            "already_launched.status.not_set_up",
             "already_launched.status.readiness",
             "already_launched.status.readiness.steps",
             "already_launched.status.readiness.steps[].passed",
@@ -3571,6 +3581,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "acted.status.unsettled[].program",
             "acted.status.unsettled[].stage",
             "acted.status.unsettled[].start",
+            "acted.status.not_set_up",
             "acted.status.readiness",
             "acted.status.readiness.steps",
             "acted.status.readiness.steps[].passed",
@@ -4151,6 +4162,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "woken.place.unsettled[].program",
             "woken.place.unsettled[].stage",
             "woken.place.unsettled[].start",
+            "woken.place.not_set_up",
             "woken.place.readiness",
             "woken.place.readiness.steps",
             "woken.place.readiness.steps[].passed",

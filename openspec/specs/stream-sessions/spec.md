@@ -129,6 +129,34 @@ tables with the refusal it causes, in the JSON form and the person's
 - **WHEN** status is asked of a host whose managed layer names `work-design` for research in `work` and whose local layer names it for release's review there, while a research place, a release at its review stage and a fix run on `work`
 - **THEN** the research agent gives `work-design` from `stream-kind`, the review agent `work-design` from `stream-stage`, the fix's agent `work` from `stream-name`, and the stream `work` gives its own `work` from `stream-name` and `work-design` for `research` from `managed` and for `release.review` from `local`, in the JSON form and in the person's as `session work-design (stream work, kind research)` and `(stream work, stage release.review)` (56, 199, S106, C.7)
 
+### Requirement: Status gives the name a terminal knows a session by
+
+Where a stream's terminal knows the stream's own session by another name than the session's, status SHALL give that name as `known_as` in the JSON form, and in the person's after the session. Where the names are one, it SHALL give none (56).
+
+#### Scenario: A terminal that knows a session by another name
+
+- **WHEN** the terminal `mux` knows the session `work` of the stream `work` as `work-1`
+- **THEN** the person's form says `its agents open in the session work, the stream's name, which mux knows as work-1`
+
+### Requirement: A session its terminal cannot name refuses the configuration
+
+A `session` of a stream's table, or of its tables for a kind or a stage, that the stream's terminal takes no session by SHALL refuse the configuration when it is read, naming the key, its line and what may stand in the name. In the local layer it SHALL leave that layer out as any fault of it does (`the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it`).
+
+#### Scenario: A space under herdr
+
+- **WHEN** the managed layer gives `[host] multiplexer = "herdr"` and, on line 4, `session = "Test bakery"` in `[streams.work]`
+- **THEN** the configuration is refused naming `streams.work.session`, line 4 and that ASCII letters, numbers, `.`, `_` and `-` may stand there
+
+#### Scenario: The same in the local layer
+
+- **WHEN** the local layer gives that session on its line 3, over the managed layer's `office`
+- **THEN** the session stays `office`, and what is left out names `streams.work.session`, line 3 and the same letters
+
+#### Scenario: A terminal that takes it
+
+- **WHEN** the stream's own `multiplexer` is `rex`
+- **THEN** the configuration is read
+
 ### Requirement: A stream's tables for its kinds and stages hold the session alone
 
 The host's `[streams.<stream>.kinds.<kind>]` SHALL be read with

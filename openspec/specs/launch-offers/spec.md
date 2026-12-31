@@ -204,13 +204,27 @@ flume host SHALL decline an open offer it cannot take by committing `v10.LaunchD
 - **WHEN** the engine scenario `a_host_declines_naming_the_first_thing_it_lacks` brings an offer of a repository the fake host has no clone of, one of a kind that no lock records, one naming a stream the host does not declare, one whose stream has no room, and one of no clone naming no declared stream
 - **THEN** the store holds one decline of each, naming `repository`, `kind`, `stream`, `room` and `repository` in turn, the kind's naming the lock
 
+### Requirement: An offer of a kind that the host's settings do not take is declined
+
+An offer of a kind that `[host] kinds` does not take SHALL be declined as `kind`, its words opening with "this computer's settings take", and flume host's log SHALL call it no lack. A name that gives its source SHALL be judged before the clone is looked for, and any other once it is resolved (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: A kind not taken
+
+- **WHEN** the engine scenario `an_offer_of_a_kind_the_settings_do_not_take_is_declined` brings an offer of `timber/apply` whose repository has no clone, under `except`, then one of `fix` under `only`, and then has the settings take every kind
+- **THEN** each is declined once as `kind` in the settings' words, and the second's lease is then taken with no new offer
+
+#### Scenario: Two hosts of one drive on one computer
+
+- **WHEN** the end-to-end test `two_users_of_one_computer_share_a_drive_by_their_kinds` gives two hosts, each with its own state, settings, data and clone of one bare origin, the stores of one drive, the settings of one `only` a publish and a deploy, those of the other `except` the two, and offers a chore, a talk, a publish and a deploy
+- **THEN** each launch is taken by the host whose settings take its kind and declined once by the other, as `kind` in the words of its settings, and the host that declined asked no merge queue to equip anything and made no branch, worktree or place of it
+
 ### Requirement: A decline says its cause apart from its reason
 
-Where something other than a lack is in the way, a decline's words SHALL open with it. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue, a change of the name or an older place that stands; `kind` for the name, a hold, or a kind that is here and cannot run; and `stream` for one that is here and runs no agent. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
+Where something other than a lack is in the way, a decline's words SHALL open with it. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue, a change of the name or an older place that stands; `kind` for the name, a hold, or a kind that cannot run or settings do not take; and `stream` for one that is here and runs no agent. flume host's log SHALL call a thing lacking only where it is (`a-wait-or-a-failure-shows-where-the-person-acted`).
 
 #### Scenario: Each cause of a decline
 
-- **WHEN** the engine scenario `a_decline_says_each_cause_apart` brings an offer for each cause of its table: no clone, a kept branch, a branch flume did not make, a saved commit, a base and a binding that do not read, no such kind, a change of the name on the base, a name that makes no place, a hold, no such stream, a full stream and a stage that waits before it
+- **WHEN** the engine scenario `a_decline_says_each_cause_apart` brings an offer for each cause of its table: no clone, a kept branch, a branch flume did not make, a saved commit, a base and a binding that do not read, no such kind, a kind that the settings do not take, a change of the name on the base, a name that makes no place, a hold, no such stream, a full stream and a stage that waits before it
 - **THEN** each is declined once for the reason its row names, its words open with its cause and say when flume looks again, and the log says "lacking" only of a clone, a kind, a stream and room that are not there
 
 ### Requirement: An offer that waits says when it is looked at again
@@ -230,6 +244,15 @@ A stream SHALL have room for an offer where no stage waits for room in it, and t
 
 - **WHEN** the engine scenario `a_stream_with_a_stage_waiting_has_no_room` gives the stream `work` a bound of one agent, launches two places there so one stage waits for room, and brings an offer naming `work`
 - **THEN** the host declines it naming `room`
+
+### Requirement: An offer of a kind with no agent waits for no agent's room
+
+An offer of a kind that runs no agent, each of whose stages runs a command or that is a base place's, SHALL be decided with no look at the room of the host or the stream, and no stage that waits there SHALL hold it. A kind with one stage of an agent SHALL need room (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`).
+
+#### Scenario: A kind with no agent on a full host
+
+- **WHEN** the engine scenario `a_kind_with_no_agent_waits_for_no_agents_room` brings offers of a kind of one command, of a base place and of a kind of a command and an agent, to a host and a stream each at its bound of one agent, where a stage waits
+- **THEN** the first two are taken, the command runs and no agent opens, and the third is declined naming `room`
 
 ### Requirement: A host declines a lease once for each thing in the way
 

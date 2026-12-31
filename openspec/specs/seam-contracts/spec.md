@@ -830,6 +830,15 @@ The seams SHALL pass a kind's stage saying whether it hibernates; a stage state 
 - **WHEN** a held state whose talk start hibernated idle, was resumed once by a message and carried its conversation, is written to JSON and read back
 - **THEN** it equals the value written, and its JSON gives the stage's state `hibernating`, the hibernation's `why` `idle` and the resume's `by` `message` (61)
 
+### Requirement: The place seam lets go of a place
+
+The place seam SHALL remove a place by let-go as by remove, but with no command of its repository run: its merge queue only lets go of what it holds for the place. It SHALL keep a place that holds work, and one whose hold the merge queue does not let go, naming the step (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: Let go of over each place profile
+
+- **WHEN** a place whose repository's teardown fails is let go of
+- **THEN** the place is gone, with no teardown run
+
 ### Requirement: The place seam makes, moves and removes a standing role's checkouts
 
 The place seam SHALL make a standing role's checkouts under a location,

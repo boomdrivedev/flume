@@ -422,7 +422,7 @@ impl Resolver for BuiltIn {
 /// declares for the place's base:
 ///
 /// - the readiness, asked at the revision that the place's launch read
-/// - the teardown
+/// - the teardown, and what lets go of a place in its stead
 /// - where the base lives
 ///
 /// A ready call is given the launch's revision, so a retry readies the
@@ -455,7 +455,7 @@ const POLICY_STEP: &str = "the merge queue's policy";
 /// - the readiness: the merge queue equips the place at `revision`, the
 ///   revision that the launch read, where one is given. Each equipping is
 ///   one step, and the merge queue profile reads what the step printed.
-/// - the teardown
+/// - the teardown, and what lets go of a place in its stead
 /// - where the base lives
 ///
 /// Where no merge queue is bound, the data is empty
@@ -483,6 +483,7 @@ pub fn place_data(
             Ok(PlaceData {
                 readiness,
                 teardown: vec![Step::run(&declared.teardown, &declared.teardown)],
+                lets_go: vec![Step::run(&declared.lets_go, &declared.lets_go)],
                 base_remote: declared.base_remote,
             })
         }
@@ -597,6 +598,16 @@ impl Place for BoundPlace {
         }
     }
 
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        match self.data(&place.base, None) {
+            Ok(data) => self.bound(data).let_go(place),
+            Err(words) => Removed::Refused {
+                step: POLICY_STEP.into(),
+                words,
+            },
+        }
+    }
+
     fn remove_branch(
         &self,
         repository: &str,
@@ -661,6 +672,16 @@ pub fn terminal_profiles() -> Vec<String> {
         terminal::herdr::NAME.into(),
         terminal::rex::NAME.into(),
     ]
+}
+
+/// Why the terminal profile `terminal` can give no session the name
+/// `session`, with what may stand in one; none for a name that its terminal
+/// takes, and for a terminal that no profile here checks a name for.
+pub fn session_refused(terminal: &str, session: &str) -> Option<String> {
+    match terminal {
+        terminal::herdr::NAME => terminal::herdr::session_refused(session),
+        _ => None,
+    }
 }
 
 /// The terminal profile that `name` binds for the host, or a refusal that

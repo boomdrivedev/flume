@@ -1051,6 +1051,17 @@ transitions = [{ when = { final = "passed" }, to = "passed" }]
 final = true
 ```
 
+A place whose kind has no stage of an agent, only command stages and
+decisions, is not set up: no toolchain of the repository's is installed
+before its commands, and no release command of its runs after them. Its
+commands use the computer's own tools. One that needs the repository's
+asks for them itself, as `sluice exec main -- moon run report` does,
+which equips its own run. The first stage with an agent that you add to
+a kind has its places set up, for every stage of theirs.
+
+A command whose program is not there ends with exit 127, and its end
+names the program and where it was looked for.
+
 Its `params` give the command template what it runs:
 
 | Parameter | Meaning | Left out |
@@ -1456,6 +1467,9 @@ So a repository that records `flume/change@1` keeps launching
 step picks a version no lock records, and the launch is refused as
 unlocked. A version installed and not yet locked never runs, and until
 it is locked a launch takes the newest a lock records.
+
+A host can say which kinds it takes, by [`[host] kinds`](/reference/configuration/#host).
+That key bounds the kind, not the code of a repository that runs beside it.
 
 ### `flume kinds lock`
 

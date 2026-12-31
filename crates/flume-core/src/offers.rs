@@ -29,6 +29,7 @@
 //! declines no offer of the launch.
 
 use crate::acts::landed_as;
+use crate::amendments::runs_no_agent;
 use crate::joined::{Passing, SharedState};
 use crate::launch::{Again, Cause, Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
@@ -1149,6 +1150,8 @@ impl Engine {
     /// on unread, and no recipient
     /// (a-launch-carries-parameters-that-flume-never-reads,
     /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+    /// A kind named with its source that the host's settings do not take is
+    /// refused before the clone is looked for.
     /// No clone there is the lack `repository`. No base that the clone gives
     /// is `blocked`, and so is a saved commit that the offer names, since
     /// flume fetches none yet: the launch goes on from it on another host, and is
@@ -1164,6 +1167,7 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Launch, Lacking> {
         let offered = &offer.offer;
+        self.takes_named(&offered.kind)?;
         let folder = self.host.clone_of(&offered.repository).ok_or_else(|| {
             Lack::Repository.of(format!(
                 "this host keeps no clone of {} under the root of its clones",
@@ -1252,7 +1256,12 @@ impl Engine {
     /// reserved. None where it would start; a host with no bound and a
     /// stream with none have room
     /// (flume-takes-a-launch-only-under-a-lease-while-its-stream-has-room).
+    /// A kind with no agent waits for no agent's room and takes none
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     fn room_lacking(&self, place: &PlaceRecord) -> Option<Lacking> {
+        if runs_no_agent(&place.kind) {
+            return None;
+        }
         let queue = self.queue();
         let stream = &place.stream.name;
         if queue

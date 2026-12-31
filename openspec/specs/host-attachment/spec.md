@@ -15,7 +15,7 @@ each-account-takes-its-work-from-the-control-plane-it-names).
 
 `flume host attach --cloud <address> <code>` SHALL attach the host to the
 account of the attach code `<code>` at the cloud at `<address>`, and
-SHALL take `--new-key` and `--json` as its only options. `flume host`
+SHALL take `--new-key`, `--name <name>` and `--json` as its only options. `flume host`
 with no subcommand SHALL run the host's resident as before. A missing
 address or code, an option the command does not take, or `--every` given
 with `attach`, SHALL be a usage error that exits 2 and sends nothing
@@ -144,18 +144,74 @@ SHALL stay as they were (each-account-takes-its-work-from-the-control-plane-it-n
 
 The command SHALL call the cloud under the words of host calls version 1,
 the statement's first word `boomdrive` and the header's scheme
-`BoomdriveHost`, as the cloud's calls name them, and with the machine's
-name, from `gethostname` (weir-attach-takes-the-calls-words-the-path-and-the-machine-from-its-caller).
+`BoomdriveHost`, as the cloud's calls name them, and with the computer's
+name (weir-attach-takes-the-calls-words-the-path-and-the-machine-from-its-caller).
 
 #### Scenario: The words and the machine
 
 - **WHEN** an attach runs on a machine named `studio`
 - **THEN** the cloud is called with the word `boomdrive`, the scheme `BoomdriveHost`, the machine `studio`, the address given and the code given
 
-#### Scenario: The machine's name
+#### Scenario: The system's name
 
-- **WHEN** the machine's name is read
+- **WHEN** the operating system's name for the computer is read
 - **THEN** it is the name that `hostname` prints, whole
+
+### Requirement: The first attach names the computer, and the computer keeps the name
+
+The command SHALL give the cloud the name of `--name`, else the name that the host's attachments keep, the code's account's before another's, else the operating system's. It SHALL keep the name in the account's `host.toml` as `host_name`, a top-level key of flume's own. A `--name` that is not 1 to 255 characters of one line, with no space at either end, SHALL be refused, and nothing sent (a-host-is-named-once-at-its-first-attach).
+
+#### Scenario: Two users of one computer
+
+- **WHEN** the unit test `named_by_the_name_given_else_the_systems` attaches one host with `--name studio-agents`, another with `--name "Studio deploys"` and a third with none, each on a computer that its system names `studio`
+- **THEN** the cloud is called with `studio-agents`, `Studio deploys` and `studio`, and each host's `host.toml` keeps its own
+
+#### Scenario: The name is kept
+
+- **WHEN** a host attached as `studio-agents`, whose system is named `garage` since, attaches again, attaches to a second account and attaches with `--new-key`, with no `--name`
+- **THEN** the cloud is called with `studio-agents` each time, and each `host.toml` keeps it
+
+#### Scenario: A name that is none
+
+- **WHEN** an attach runs with `--name` empty, a space, `studio` with a space after it, two lines, or 256 characters
+- **THEN** each is refused, and the cloud takes no call
+
+### Requirement: flume names the computer by the name that its attach kept
+
+Wherever flume names the computer, as in status and in its telemetry's `host.name`, it SHALL use the name that the first `host.toml` with one keeps, in the order of the accounts' ids, and the operating system's where none keeps one (a-host-is-named-once-at-its-first-attach).
+
+#### Scenario: The name that flume uses
+
+- **WHEN** the end-to-end test `the_name_that_an_attach_kept_is_the_computers` reads the built binary's status with no `host.toml`, with one that keeps no name, and with one that keeps `studio-agents`
+- **THEN** status gives the system's name as not kept, twice, and then `studio-agents` as kept
+
+### Requirement: A computer takes another name only as a new computer
+
+A `--name` other than the code's account's name for the computer SHALL be refused before anything is sent, unless `--new-key` is given or the store keeps no key for the account. One other than another account's name for it SHALL be refused with `--new-key` too. A `host.toml` that keeps no name SHALL count as naming the operating system's. Each refusal SHALL say in one line the account, the name there and what to do.
+
+#### Scenario: Another name for a computer that has one
+
+- **WHEN** a host attached to `acct-1` as `studio` attaches again with `--name studio-deploys`, then with `--name studio`, then with `--name studio-deploys --new-key`, once with its `host.toml` keeping the name and once keeping none
+- **THEN** the first is refused naming `acct-1`, `studio`, `--new-key` and the host's id, with no call and the file as it was; the second stays the same host; and the third is a new host named `studio-deploys`
+
+#### Scenario: One name for every account
+
+- **WHEN** a host attached to `acct-1` as `studio` attaches with a code of `acct-2` and `--name studio-agents`, with `--new-key` and without
+- **THEN** each is refused naming `acct-1` and `studio`, the cloud takes no call, and `--name studio` is taken
+
+### Requirement: An attach says that the account holds its name already, where flume knows it
+
+Where an attach made the computer a new host of an account whose `host.toml` named an earlier one under the same name, the answer SHALL give the earlier host's id as `same_name`, printed as one line that says to remove that host on the account's page. No store that a host syncs holds another host's name, so any other name held twice is the cloud's to refuse, in its own words.
+
+#### Scenario: The name of the host that this computer was
+
+- **WHEN** a host attached as `studio` attaches again, and then with `--new-key`
+- **THEN** the first answer gives no `same_name`, and the second gives the first host's id
+
+#### Scenario: A name that the cloud refuses
+
+- **WHEN** the unit test `named_as_another_computer_the_clouds_words_are_given` has the cloud refuse the attach with its words for a name that another computer holds
+- **THEN** the answer is `refused` with those words, and no key and no file is kept
 
 ### Requirement: An attach again stays the same host
 
@@ -204,7 +260,7 @@ put back (the-hosts-key-is-kept-only-in-the-hosts-credential-store).
 
 Once it attached the host, the command SHALL answer `attached`, naming
 the host's id, its account, the cloud's origin, each drive by its id and
-its name, and the file written, printed for a person or as its JSON with
+its name, the file written and the computer's name, printed for a person or as its JSON with
 `--json`, and SHALL exit 0. No answer and no refusal SHALL hold the code
 or a byte of the key's private half
 (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
@@ -212,12 +268,12 @@ or a byte of the key's private half
 #### Scenario: The JSON answer
 
 - **WHEN** an attach of a scratch host answers as JSON
-- **THEN** the text is `{"attached":{"host":…,"account":"acct-1","cloud":<the cloud's origin>,"drives":[{"id":…,"name":"atlas"}],"file":…}}`, the exit is 0, and the text holds no part of the code
+- **THEN** the text is `{"attached":{"host":…,"account":"acct-1","cloud":<the cloud's origin>,"drives":[{"id":…,"name":"atlas"}],"file":…,"name":"studio"}}`, the exit is 0, and the text holds no part of the code
 
 #### Scenario: The answer for a person
 
 - **WHEN** the same answer is printed for a person
-- **THEN** the text names the host's id, the account, the cloud's origin, `atlas` and the file, and holds no part of the code
+- **THEN** the text names the host's id, the account, the cloud's origin, the computer's name, `atlas` and the file, and holds no part of the code
 
 ### Requirement: A refused attach writes nothing and says why
 

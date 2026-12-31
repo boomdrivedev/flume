@@ -3502,6 +3502,18 @@ pub async fn serves<Q: Subscribes>(
         "{named} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
         socket.display()
     ));
+    // The name that the host goes by and the kinds that it takes, which a
+    // person checks before the host takes work
+    // (a-host-is-named-once-at-its-first-attach).
+    let cores = opened.cores(build.clone());
+    match core(tasks, move || cores().map(|core| core.computer_said())).await {
+        Ok(Ok(lines)) => lines.iter().for_each(|line| say(line)),
+        Ok(Err(words)) | Err(words) => {
+            say(&format!(
+                "the computer's name and kinds were not read: {words}"
+            ));
+        }
+    }
     match crate::served::watch_state(state, changes.clone()) {
         Ok(events) => {
             tasks.spawn(move |stop| async move {

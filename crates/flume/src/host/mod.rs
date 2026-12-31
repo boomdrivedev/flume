@@ -55,8 +55,8 @@ use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
     ContextSource, HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource,
-    HostUsage, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret,
-    SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
+    HostUsage, KindsTaken, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds,
+    Secret, SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -93,6 +93,8 @@ pub struct RealHost {
     config: HostConfig,
     recipient: Option<String>,
     login: Arc<OnceLock<BTreeMap<String, String>>>,
+    /// The name that the host's attachments keep, read once.
+    kept_name: Arc<OnceLock<Option<String>>>,
 }
 
 /// The variables of the host user's own a login shell starts from, all
@@ -128,7 +130,13 @@ impl RealHost {
             config,
             recipient,
             login: Arc::default(),
+            kept_name: Arc::default(),
         }
+    }
+
+    /// The name that the host's attachments keep, read once.
+    fn kept_name(&self) -> Option<&String> {
+        self.kept_name.get_or_init(kept_name).as_ref()
     }
 
     /// The host with exactly `variables` for the host user's login
@@ -239,10 +247,23 @@ pub fn recipient() -> Option<String> {
     crate::commands::asked::var(RECIPIENT).filter(|recipient| !recipient.is_empty())
 }
 
-/// The machine's own name, from `gethostname` through nix, which telemetry
-/// gives as `host.name` and an attach gives the cloud as the machine's
-/// name; empty where the host gives none.
+/// The name that the host's attachments keep; none where none keeps one.
+fn kept_name() -> Option<String> {
+    attach::kept_name(&attach::accounts().ok()?)
+}
+
+/// The computer's name, which telemetry gives as `host.name` and each take
+/// of an answer records: the one that its attachments keep, so two users of
+/// one computer are two computers, else the operating system's
+/// (a-host-is-named-once-at-its-first-attach).
 pub fn machine_name() -> String {
+    kept_name().unwrap_or_else(system_name)
+}
+
+/// The operating system's name for the computer, from `gethostname` through
+/// nix, which a first attach with no name given gives the cloud; empty where
+/// the system gives none.
+pub fn system_name() -> String {
     nix::unistd::gethostname()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -382,7 +403,11 @@ impl Host for RealHost {
     }
 
     fn machine(&self) -> String {
-        machine_name()
+        self.kept_name().cloned().unwrap_or_else(system_name)
+    }
+
+    fn machine_kept(&self) -> bool {
+        self.kept_name().is_some()
     }
 
     fn bound(&self) -> Option<u32> {
@@ -499,6 +524,10 @@ impl Host for RealHost {
     /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     fn usage(&self, path: &str) -> Result<HostUsage, String> {
         usage::read(Path::new(path))
+    }
+
+    fn kinds_taken(&self) -> KindsTaken {
+        self.config.kinds_taken.clone()
     }
 
     /// The sources as this command read the configuration: each command
@@ -721,6 +750,6 @@ mod tests {
             .expect("hostname runs");
         let name = String::from_utf8_lossy(&printed.stdout).trim().to_string();
         assert!(!name.is_empty());
-        assert_eq!(super::machine_name(), name);
+        assert_eq!(super::system_name(), name);
     }
 }

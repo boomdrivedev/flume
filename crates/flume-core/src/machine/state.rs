@@ -14,6 +14,7 @@ use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, SettingsFile,
     StartFile,
 };
+use crate::amendments::runs_no_agent;
 use flume_events::{host, v10, Event};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
@@ -197,6 +198,10 @@ pub struct PlaceState {
     /// The act that made what the place stands on, once it ended done.
     pub made: Option<String>,
     pub setup: LastSetup,
+    /// Whether its repository made the place ready, all of it or a part: what
+    /// removes it is then its repository's teardown
+    /// (flume-removes-a-place-through-its-repositorys-teardown).
+    pub made_ready: bool,
     pub waits: Vec<OpenWait>,
     /// The stages of the statechart whose found work or failure its last
     /// transition took, by their paths, until a `WorkSentBack` counts each.
@@ -687,6 +692,7 @@ impl PlaceState {
             acts: vec![],
             made: None,
             setup: LastSetup::None,
+            made_ready: false,
             waits: vec![],
             finders: vec![],
             failure_cause: None,
@@ -805,6 +811,10 @@ impl PlaceState {
             ExternalCallFinished(of) => self.act_ended(of, files),
             SetupStepFinished(of) => {
                 self.setup = LastSetup::Runs { stepped: true };
+                // An earlier flume had each place equipped, whatever its kind
+                // runs. A step that says why no setup ran is flume's own.
+                self.made_ready |=
+                    *of.passed || of.step.to_string() != crate::launch_ids::NOT_SET_UP;
                 let words = of.output_file.as_deref().and_then(|file| files.file(file));
                 let steps = &mut self.held.readiness.steps;
                 if steps.last().is_some_and(|step| !step.passed) {
@@ -823,6 +833,8 @@ impl PlaceState {
             }
             WorktreeCreated(of) => {
                 self.held.phase = Phase::Live;
+                // A place goes live once its setup ended.
+                self.made_ready |= !runs_no_agent(&self.held.place.kind);
                 at(&of.at)
             }
             V10PlaceEnded(of) => self.ended(of, files),
@@ -1761,7 +1773,13 @@ impl PlaceState {
                 submission.landing_refused = false;
                 submission.before = entry.before.or(submission.before.take());
             }
-            ("run_setup", _) => self.setup = LastSetup::Runs { stepped: false },
+            ("run_setup", _) => {
+                self.setup = LastSetup::Runs { stepped: false };
+                // A setup that began can have stood something up before its
+                // first step ended. One of a kind that runs no agent runs
+                // nothing.
+                self.made_ready |= !runs_no_agent(&self.held.place.kind);
+            }
             ("merge_base_branch", _) => {
                 let take = &mut self.held.take;
                 take.asking = true;
@@ -1865,11 +1883,17 @@ impl PlaceState {
                 let stepped = self.setup == LastSetup::Runs { stepped: true };
                 self.setup = match of.outcome {
                     v10::CallOutcome::TimedOut => {
+                        self.made_ready = true;
                         LastSetup::PastLimit(words.clone().unwrap_or_default())
                     }
                     _ if done || stepped => LastSetup::Ended,
                     _ => LastSetup::CutOff,
                 };
+                // One that passed with no step to run has none of an earlier
+                // one's either.
+                if done && !stepped {
+                    self.held.readiness.steps.clear();
+                }
                 if self.setup == LastSetup::Ended {
                     self.stand_unready(at(&of.at));
                 }

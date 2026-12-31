@@ -180,6 +180,10 @@ impl Place for Bound {
         self.profile().remove(place)
     }
 
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.profile().let_go(place)
+    }
+
     fn remove_branch(
         &self,
         repository: &str,
@@ -1230,6 +1234,32 @@ fn nothing_is_kept_in_the_places_git_directory() {
     );
 }
 
+/// place-profile's "A place let go of": the merge queue is asked to let go of
+/// what it holds, and the repository's teardown is not run.
+#[test]
+fn a_place_let_go_of_runs_no_teardown() {
+    let repository = Repository::new("let-go");
+    let (path, asked) = stand_in_sluice(&repository.scratch, "", 0);
+    let bound = resolver(&repository.scratch, &path)
+        .place(&repository.name(), &binding(Some("sluice")))
+        .expect("the place bound with sluice's data");
+    let place = made(bound.as_ref(), &repository, "let-go");
+    let held = Path::new(&place.location).join("notes.txt");
+    std::fs::write(&held, "notes\n").expect("a file");
+    assert!(
+        matches!(bound.let_go(&place), Removed::Refused { .. }),
+        "a place that holds work was let go of"
+    );
+    std::fs::remove_file(&held).expect("the file removed");
+    assert_eq!(bound.let_go(&place), Removed::Removed);
+    assert_eq!(bound.read(&place), PlaceRead::Gone);
+    let asked = std::fs::read_to_string(&asked).expect("what sluice was asked");
+    assert_eq!(
+        asked.lines().collect::<Vec<_>>(),
+        vec!["release --accept-failure"]
+    );
+}
+
 #[test]
 fn with_no_merge_queue_bound_nothing_runs() {
     let repository = Repository::new("unbound");
@@ -1865,6 +1895,10 @@ impl Place for Asked {
         self.ask("remove").remove(place)
     }
 
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.ask("let_go").let_go(place)
+    }
+
     fn remove_branch(
         &self,
         repository: &str,
@@ -1928,6 +1962,7 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
             "teardown",
             &format!("touch '{}'", mark("teardown").display()),
         )],
+        lets_go: vec![],
         base_remote: None,
     };
     let seam = Arc::new(Asked {

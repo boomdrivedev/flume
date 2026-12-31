@@ -160,7 +160,66 @@ impl Engine {
     /// package that weir refuses is named with its field whether or not a
     /// lock records it, and the hash checked is the one just read
     /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
+    ///
+    /// A kind that the host's settings do not take is refused in their words:
+    /// one named with its source before anything of it is read, and any other
+    /// by the identity that its name resolved to
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
     pub(crate) fn resolve_kind(
+        &self,
+        launch: &Launch,
+        revision: &Revision,
+    ) -> Result<Resolved, Lacking> {
+        self.takes_named(&launch.kind)?;
+        let resolved = self
+            .find_kind(launch, revision)
+            .map_err(|words| Lack::Kind.of(words))?;
+        let identity = &resolved.from.identity;
+        let taken = self.host.kinds_taken();
+        match taken.refuses(&identity.source, &identity.name, Some(identity.version)) {
+            Some(words) => Err(Cause::Untaken.of(words)),
+            None => Ok(resolved),
+        }
+    }
+
+    /// Refuses the kind that `text` names with its source where the host's
+    /// settings do not take it. It reads nothing but them, so an offer is
+    /// judged before its repository's clone is looked for. A name with no
+    /// source, or one that flume does not read, is judged where it resolves,
+    /// and so is one with no version whose settings name a version.
+    pub(crate) fn takes_named(&self, text: &str) -> Result<(), Lacking> {
+        let taken = self.host.kinds_taken();
+        if taken == KindsTaken::Every {
+            return Ok(());
+        }
+        let Ok(named) = self.resolver.kinds().read_named(text) else {
+            return Ok(());
+        };
+        let refused =
+            (named.source).and_then(|source| taken.refuses(&source, &named.name, named.version));
+        refused.map_or(Ok(()), |words| Err(Cause::Untaken.of(words)))
+    }
+
+    /// Why the host's settings, as they stand now, do not take the kind that
+    /// `place` runs, none where they do: a place launched before they named
+    /// its kind starts and resumes no stage, and keeps its work.
+    pub(crate) fn untaken_here(&self, place: &PlaceRecord) -> Option<String> {
+        let source = match (&place.kind_from, place.declared) {
+            (Some(from), _) => from.identity.source.as_str(),
+            (None, Declared::Flume) => OWN_SOURCE,
+            (None, Declared::Repository) => REPO_SOURCE,
+            (None, Declared::Launch) => LAUNCH_SOURCE,
+            // A place whose launch kept no source: no list names it.
+            (None, Declared::Host) => "",
+        };
+        self.host
+            .kinds_taken()
+            .refuses(source, &place.kind.name, Some(place.kind.version))
+    }
+
+    /// The kind that a launch names, whether or not the host's settings take
+    /// it, as [`Engine::resolve_kind`] resolves it.
+    pub(crate) fn find_kind(
         &self,
         launch: &Launch,
         revision: &Revision,
@@ -828,7 +887,9 @@ impl Engine {
         };
         let Resolved {
             kind: fixes, from, ..
-        } = self.resolve_kind(&named, revision).map_err(refused)?;
+        } = self
+            .resolve_kind(&named, revision)
+            .map_err(|lacking| refused(lacking.words))?;
         let at = &from.identity;
         if !fixes.lands {
             return Err(refused(format!(
@@ -977,6 +1038,7 @@ impl Engine {
         }
         limits::Branch::asked("the launch's base", &launch.base)
             .map_err(|words| Cause::Base.of(words))?;
+        self.takes_named(&launch.kind)?;
         let kinds = self.resolver.kinds();
         let read = match resolving {
             // A decision records nothing: it reads the binding at the
@@ -1044,9 +1106,7 @@ impl Engine {
             settings: repository_settings,
             every_kind: repository_agents,
             from,
-        } = self
-            .resolve_kind(launch, &base_revision)
-            .map_err(kind_lacks)?;
+        } = self.resolve_kind(launch, &base_revision)?;
         // The sources that a stage lists are read, and no command of theirs
         // is run, so no launch waits on one
         // (a-launch-answers-without-waiting-on-an-agent).
@@ -2076,7 +2136,7 @@ impl Engine {
             return Ok(held);
         }
         self.making_written(id, SetupBegins)?;
-        let readiness = seam.ready(&held.place.place_ref(), base);
+        let readiness = crate::set_up::readied(seam, &held.place, base);
         self.conclude_ready(id, readiness)
     }
 
@@ -2096,7 +2156,7 @@ impl Engine {
             return self.log(&why);
         }
         let readiness = match self.bound(&read.state.place) {
-            Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
+            Ok(bound) => crate::set_up::readied(bound.place.as_ref(), &read.state.place, base),
             Err(reason) => {
                 self.fix_refused(&read.state, &reason);
                 let reason = self.refuse_launch(&read.state, reason);
@@ -2437,12 +2497,14 @@ pub enum Cause {
     Unbound,
     /// The kind cannot run with what it, the repository and the host declare.
     Unfit,
+    /// The host's settings do not take the kind, whatever the host holds.
+    Untaken,
     /// The stream is declared, and can run no agent.
     StreamUnfit,
 }
 
 impl Cause {
-    const ALL: [Cause; 19] = [
+    const ALL: [Cause; 20] = [
         Cause::Branch,
         Cause::BranchUnread,
         Cause::Elsewhere,
@@ -2461,6 +2523,7 @@ impl Cause {
         Cause::Input,
         Cause::Unbound,
         Cause::Unfit,
+        Cause::Untaken,
         Cause::StreamUnfit,
     ];
 
@@ -2468,9 +2531,14 @@ impl Cause {
     /// none where they name what the host lacks itself.
     pub(crate) fn opening(words: &str) -> Option<Cause> {
         let opens = |cause: &Cause| {
+            // The settings' words are the cause's own, and say what is taken.
+            let then = match cause {
+                Cause::Untaken => " ",
+                _ => ": ",
+            };
             words
                 .strip_prefix(cause.words())
-                .is_some_and(|rest| rest.starts_with(": "))
+                .is_some_and(|rest| rest.starts_with(then))
         };
         Cause::ALL.into_iter().find(opens)
     }
@@ -2491,7 +2559,12 @@ impl Cause {
             | Cause::ChangeLive
             | Cause::ChangeUnread
             | Cause::Earlier => Lack::Blocked,
-            Cause::Name | Cause::Hold | Cause::Input | Cause::Unbound | Cause::Unfit => Lack::Kind,
+            Cause::Name
+            | Cause::Hold
+            | Cause::Input
+            | Cause::Unbound
+            | Cause::Unfit
+            | Cause::Untaken => Lack::Kind,
             Cause::StreamUnfit => Lack::Stream,
         }
     }
@@ -2531,6 +2604,7 @@ impl Cause {
                 "the kind is here, and its repository binds no profile that it needs"
             }
             Cause::Unfit => "the kind is here, and cannot run as it is set up",
+            Cause::Untaken => KINDS_TAKEN,
             Cause::StreamUnfit => "the stream is here, and can run no agent",
         }
     }
@@ -2573,8 +2647,9 @@ impl Lacking {
     /// lack's word alone would send a reader to the wrong place.
     pub fn said(&self) -> String {
         match self.cause {
+            // Its words open with it.
+            Some(Cause::Untaken) | None => self.words.clone(),
             Some(cause) => format!("{}: {}", cause.words(), self.words),
-            None => self.words.clone(),
         }
     }
 }

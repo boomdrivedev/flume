@@ -142,6 +142,11 @@ pub fn scenarios<H: PlaceHarness>() -> Vec<Scenario<H>> {
             run: remove_runs_the_teardown::<H>,
         },
         Scenario {
+            name: "place: let-go removes the place with its repository's teardown not run",
+            cites: &["66", "81"],
+            run: let_go_runs_no_teardown::<H>,
+        },
+        Scenario {
             name: "place: remove-branch keeps a branch holding a change its base lacks, removes it once the base holds that change by a commit of its own, and reads it gone after",
             cites: &["82", "67", "I4"],
             run: remove_branch_judges_by_change::<H>,
@@ -668,6 +673,19 @@ fn remove_runs_the_teardown<H: PlaceHarness>(harness: &H) -> Outcome {
         harness.seam().read(&place),
         PlaceRead::Gone,
         "a removed place"
+    );
+    Ok(())
+}
+
+/// seam-contracts' "Let go of over each place profile".
+fn let_go_runs_no_teardown<H: PlaceHarness>(harness: &H) -> Outcome {
+    let (place, _) = made(harness, "let-go")?;
+    harness.fail_teardown(&place, "pre-remove");
+    ensure_eq!(harness.seam().let_go(&place), Removed::Removed, "let-go");
+    ensure_eq!(
+        harness.seam().read(&place),
+        PlaceRead::Gone,
+        "a place let go of"
     );
     Ok(())
 }

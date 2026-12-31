@@ -36,6 +36,25 @@ failed step (65, 66).
 - **WHEN** the engine scenario `submitters: a failed release of runs and ports keeps the place` has the teardown's `sluice release` fail for a dropped fix, then pass
 - **THEN** the first tidy keeps the place, naming `sluice release` and its words, and the next one removes it (`flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it`)
 
+### Requirement: Only a place that its repository made ready goes through its teardown
+
+The removal of a place that its repository made ready, all of it or a part, SHALL run the repository's teardown. The removal of any other SHALL run no command of the repository: the merge queue lets go of the ports and runs that it holds for the place, and one that does not SHALL keep the place, named with the step. The place's events SHALL say which it is, not its kind (`flume-removes-a-place-through-its-repositorys-teardown@0cc162608e94`).
+
+#### Scenario: A teardown that would fail, and a hold that stays
+
+- **WHEN** the engine scenarios `commands alone: a_removal_runs_no_teardown` and `a_release_that_fails_keeps_the_place` drop a place of commands alone in a repository whose teardown fails, and another whose merge queue does not let go of its hold
+- **THEN** the first place is removed with no teardown run, and the second is kept with the step and its words until its hold is let go
+
+#### Scenario: A place of commands alone that an earlier flume set up
+
+- **WHEN** the engine scenario `commands alone: a_place_that_was_set_up_is_torn_down` drops a place of commands alone whose setup an earlier flume ran and which failed, as it stands and after a retry that set nothing up
+- **THEN** each is removed through its repository's teardown
+
+#### Scenario: A launch that died before its setup
+
+- **WHEN** the engine scenario `commands alone: a_place_never_set_up_is_not_torn_down` settles the place of a fix whose launch died once its worktree stood, in a repository whose teardown fails
+- **THEN** the place is removed, the merge queue lets go of its hold, and no teardown runs
+
 ### Requirement: A tidy reads git itself and never the kept status
 
 Before flume removes a worktree or a branch, the tidy SHALL read the place's tree and judge its branch there and then, through the place seam. It SHALL NOT go by the status that `flume host` keeps, which can be older than what git holds (`flume-host-answers-status-from-the-status-it-keeps`, `a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them`).

@@ -20,7 +20,7 @@ mod kept_status;
 mod kinds_weir;
 mod merge_queue_sluice_documents;
 pub mod pane_stand_in;
-mod place_git_worktree;
+pub(crate) mod place_git_worktree;
 mod session_host;
 mod store_state_dir;
 mod terminal_herdr_shell;

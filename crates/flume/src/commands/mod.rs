@@ -113,6 +113,12 @@ enum HostCommand {
         /// key is kept in place of the earlier one.
         #[arg(long)]
         new_key: bool,
+        /// The name this computer goes by, for the cloud and in what flume
+        /// writes, in place of the operating system's. Two users of one
+        /// computer are two computers, and each needs a name of its own. The
+        /// first attach gives the name, and the computer keeps it.
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
     },
 }
 
@@ -1499,12 +1505,13 @@ fn run_in(
                 cloud,
                 code,
                 new_key,
+                name,
             }),
         ..
     } = &cli.command
     {
-        // "host attach takes the cloud's address and a code": `--new-key`
-        // and `--json` are its only options, so the global `--repository`,
+        // "host attach takes the cloud's address and a code": `--new-key`,
+        // `--name` and `--json` are its only options, so the global `--repository`,
         // which an attach reads nothing by, is a usage error that sends
         // nothing (flume-host-attach-takes-json-and-exits-0-1-or-2).
         if cli.repository.is_some() {
@@ -1518,7 +1525,10 @@ fn run_in(
                 code: u8::try_from(error.exit_code()).unwrap_or(2),
             };
         }
-        return answered(&attach_host(cloud, code, *new_key), cli.json);
+        return answered(
+            &attach_host(cloud, code, *new_key, name.as_deref()),
+            cli.json,
+        );
     }
     if let Command::Host { every, .. } = &cli.command {
         crate::telemetry::forget_callers_exporter();
@@ -1786,9 +1796,10 @@ fn answered(answer: &Answer, json: bool) -> Outcome {
 
 /// `flume host attach`: the host attached to an account of the cloud at
 /// `cloud` by `code`, each key in the host's credential store and each
-/// account's attachment under flume's configuration folder, for the
-/// machine's own name; no core is built and no place read.
-fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
+/// account's attachment under flume's configuration folder, under the name
+/// `given`, else the one the computer goes by; no core is built and no place
+/// read.
+fn attach_host(cloud: &str, code: &str, new_key: bool, given: Option<&str>) -> Answer {
     use crate::host::attach;
     let accounts = match attach::accounts() {
         Ok(accounts) => accounts,
@@ -1820,14 +1831,18 @@ fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
                 let halt = Halt::default();
                 let store = weir_attach::credential_store(std::sync::Arc::new(children), &halt);
                 let store = store.await;
-                let machine = crate::host::machine_name();
+                let system = crate::host::system_name();
+                let names = attach::Names {
+                    given,
+                    system: &system,
+                };
                 let store = store.as_deref().map_err(Clone::clone);
                 attach::attach(
                     cloud,
                     code,
                     new_key,
                     &accounts,
-                    &machine,
+                    names,
                     &attach::TheCloud,
                     store,
                 )
@@ -2439,8 +2454,12 @@ fn launch_command(command: &[String]) -> Outcome {
             .env_remove(flume_core::RECORD_VARIABLE);
     }
     let error = run.exec();
+    let why = match &word.missing {
+        Some(missing) => format!("{missing}, so nothing was run"),
+        None => format!("{program} could not be run: {error}"),
+    };
     Outcome {
-        text: format!("refused: {program} could not be run: {error}"),
+        text: format!("refused: {why}"),
         usage: false,
         code: 127,
     }
