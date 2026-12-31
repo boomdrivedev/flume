@@ -879,7 +879,7 @@ fn a_stream_with_a_stage_waiting_has_no_room(_: &()) -> Outcome {
 
 /// The kind `deliver` of one stage, `main.put`, which runs a command: it has
 /// no agent and lands nothing.
-fn deliver() -> Kind {
+pub(super) fn deliver() -> Kind {
     const DELIVER: &str = r#"[kinds.deliver]
 title = "A delivery"
 

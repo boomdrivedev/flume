@@ -56,6 +56,8 @@ struct PlaceState {
     readiness: BTreeMap<String, Vec<ReadyStep>>,
     holds: BTreeMap<String, Holds>,
     teardown: BTreeMap<String, (String, String)>,
+    /// Why the merge queue lets go of nothing that it holds for a place.
+    held_fast: BTreeMap<String, (String, String)>,
     unreadable: BTreeMap<String, String>,
     refusal: Option<String>,
     /// Why git deletes no branch, where a test says so.
@@ -202,6 +204,18 @@ impl FakePlace {
         lock(&self.state).teardown.remove(location);
     }
 
+    /// The merge queue does not let go of what it holds for the place, at
+    /// `step` with `words`.
+    pub fn fail_let_go(&self, location: &str, step: &str, words: &str) {
+        lock(&self.state)
+            .held_fast
+            .insert(location.into(), (step.into(), words.into()));
+    }
+
+    pub fn mend_let_go(&self, location: &str) {
+        lock(&self.state).held_fast.remove(location);
+    }
+
     /// Every delete of a branch refused with git's words `reason`, or none
     /// refused any more.
     pub fn refuse_branches(&self, reason: Option<&str>) {
@@ -290,6 +304,41 @@ impl FakePlace {
         lock(&self.state)
             .refused_checkouts
             .insert(repository.into(), reason.into());
+    }
+
+    /// The removal of `place`, logged as `operation`, or the step of those that
+    /// `fails` gives that keeps it.
+    fn taken_down(
+        &self,
+        operation: &str,
+        place: &PlaceRef,
+        fails: impl Fn(&PlaceState) -> &BTreeMap<String, (String, String)>,
+    ) -> Removed {
+        self.log.push(format!("{operation} {}", place.location));
+        let gate = lock(&self.remove_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+        let mut state = lock(&self.state);
+        if let Some((step, words)) = fails(&state).get(&place.location) {
+            return Removed::Refused {
+                step: step.clone(),
+                words: words.clone(),
+            };
+        }
+        // Git keeps a worktree that is locked, but for what a cut off make of
+        // the place left.
+        let lock = state.holds.get(&place.location);
+        let lock = lock.and_then(|holds| holds.lock.clone());
+        if let Some(lock) = lock.filter(|lock| lock != "initializing") {
+            return Removed::Refused {
+                step: "remove".into(),
+                words: format!("{} is locked: {lock}", place.location),
+            };
+        }
+        state.worktrees.remove(&place.location);
+        state.holds.remove(&place.location);
+        Removed::Removed
     }
 }
 
@@ -499,31 +548,11 @@ impl Place for FakePlace {
     }
 
     fn remove(&self, place: &PlaceRef) -> Removed {
-        self.log.push(format!("remove {}", place.location));
-        let gate = lock(&self.remove_gate).clone();
-        if let Some(gate) = gate {
-            gate.pass();
-        }
-        let mut state = lock(&self.state);
-        if let Some((step, words)) = state.teardown.get(&place.location) {
-            return Removed::Refused {
-                step: step.clone(),
-                words: words.clone(),
-            };
-        }
-        // Git keeps a worktree that is locked, but for what a cut off make of
-        // the place left.
-        let lock = state.holds.get(&place.location);
-        let lock = lock.and_then(|holds| holds.lock.clone());
-        if let Some(lock) = lock.filter(|lock| lock != "initializing") {
-            return Removed::Refused {
-                step: "remove".into(),
-                words: format!("{} is locked: {lock}", place.location),
-            };
-        }
-        state.worktrees.remove(&place.location);
-        state.holds.remove(&place.location);
-        Removed::Removed
+        self.taken_down("remove", place, |state| &state.teardown)
+    }
+
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.taken_down("let_go", place, |state| &state.held_fast)
     }
 
     fn remove_branch(

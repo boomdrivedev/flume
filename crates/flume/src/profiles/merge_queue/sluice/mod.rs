@@ -1422,7 +1422,9 @@ pub const EQUIP: &str = "sluice equip";
 /// profile, which no profile calls
 /// (a-profile-implements-its-seams-interface-and-nothing-of-the-core): its
 /// readiness, sluice's equipping of it, whose answer [`equipped`] reads;
-/// `sluice release`, its teardown; and the remote the base lands on.
+/// `sluice release`, its teardown, and `sluice release --accept-failure`,
+/// which lets go of a place that was never equipped; and the remote the base
+/// lands on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForPlace {
     /// The readiness, as a shell line: `sluice equip <base> --at
@@ -1431,6 +1433,10 @@ pub struct ForPlace {
     pub equip: Option<String>,
     /// The teardown, as a shell line.
     pub teardown: String,
+    /// What ends the runs that sluice holds for the place and frees its
+    /// ports, and runs neither the toolchain nor the release command of the
+    /// policy, as a shell line.
+    pub lets_go: String,
     pub base_remote: Option<String>,
 }
 
@@ -1447,6 +1453,7 @@ pub fn for_place(
         equip: revision
             .map(|revision| shell::words(["sluice", "equip", base, "--at", &revision.0, "--json"])),
         teardown: "sluice release".into(),
+        lets_go: "sluice release --accept-failure".into(),
         base_remote: base_remote(repository, base)?,
     })
 }

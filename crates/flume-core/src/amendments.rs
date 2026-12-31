@@ -200,13 +200,12 @@ fn past_its_form(amendment: &Amendment) -> Option<String> {
         .map(|refused| refused.to_string())
 }
 
-/// Whether no stage of `kind` runs an agent: it is a base place's, or each
-/// of its stages runs a command
+/// Whether no stage of `kind` runs an agent: it is a base place's, or a
+/// statechart kind with no stage but those that run a command
 /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 pub(crate) fn runs_no_agent(kind: &Kind) -> bool {
-    let commands = |chart: &KindStatechart| {
-        !chart.stages.is_empty() && chart.stages.values().all(|stage| stage.command.is_some())
-    };
+    let commands =
+        |chart: &KindStatechart| chart.stages.values().all(|stage| stage.command.is_some());
     base_place(kind) || kind.statechart.as_ref().is_some_and(commands)
 }
 

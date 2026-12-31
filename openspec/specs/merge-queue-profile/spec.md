@@ -41,6 +41,15 @@ The profile SHALL answer a submit as unanswered, with the words that were said, 
 - **WHEN** the unit test `a_submit_refused_is_never_read_as_unanswered` submits through a stand-in sluice host that answers with an error of the kind `internal`, or with an `error` line, whose words say that a push went unanswered
 - **THEN** each submit is refused, in those words
 
+### Requirement: What lets go of a place runs no release command
+
+The profile SHALL give the place profile, beside the teardown, the step that lets go of a place: `sluice release --accept-failure`, which frees what sluice holds for the place and runs no release command of the policy (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: A policy that names a toolchain and a release
+
+- **WHEN** the walkthrough `a_place_of_commands_alone_runs_no_command_of_the_policy` launches and tidies a place of commands alone, and then one of an agent, where the policy's toolchain command and its release command each write a file
+- **THEN** neither file is there after the first place, and both are after the second
+
 ### Requirement: Read, base and the place's data
 
 The profile SHALL read each branch's newest entry as "One read for every

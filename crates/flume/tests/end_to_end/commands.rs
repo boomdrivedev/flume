@@ -437,6 +437,10 @@ impl Place for Inside {
     fn remove(&self, place: &PlaceRef) -> Removed {
         self.0.remove(place)
     }
+
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.0.let_go(place)
+    }
     fn remove_branch(
         &self,
         repository: &str,

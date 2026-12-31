@@ -22,6 +22,7 @@ pub mod carried_conversations;
 pub mod clones;
 pub mod cloud_order;
 pub mod command_stages;
+pub mod commands_alone;
 pub mod conflict_commands;
 pub mod cut_off;
 pub mod decisions;
@@ -128,6 +129,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(amendments::scenarios());
     every.extend(places::scenarios());
     every.extend(kinds_taken::scenarios());
+    every.extend(commands_alone::scenarios());
     every.extend(host_queue::scenarios());
     every.extend(agent_settings::scenarios());
     every.extend(agent_modes::scenarios());

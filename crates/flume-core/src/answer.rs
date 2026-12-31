@@ -678,6 +678,11 @@ pub struct PlaceStatus {
     pub phase: Phase,
     /// Each readiness step's outcome and words.
     pub readiness: Readiness,
+    /// Why the place is not set up, in words that also say what its commands
+    /// use, where its kind runs no agent; none for any other place
+    /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_set_up: Option<String>,
     pub stages: Vec<StageStatus>,
     /// The stage the place most recently started.
     pub current: Option<String>,

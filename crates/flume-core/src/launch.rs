@@ -2136,7 +2136,7 @@ impl Engine {
             return Ok(held);
         }
         self.making_written(id, SetupBegins)?;
-        let readiness = seam.ready(&held.place.place_ref(), base);
+        let readiness = crate::set_up::readied(seam, &held.place, base);
         self.conclude_ready(id, readiness)
     }
 
@@ -2156,7 +2156,7 @@ impl Engine {
             return self.log(&why);
         }
         let readiness = match self.bound(&read.state.place) {
-            Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
+            Ok(bound) => crate::set_up::readied(bound.place.as_ref(), &read.state.place, base),
             Err(reason) => {
                 self.fix_refused(&read.state, &reason);
                 let reason = self.refuse_launch(&read.state, reason);

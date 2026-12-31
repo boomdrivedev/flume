@@ -61,6 +61,15 @@ read (12, 20).
 - **WHEN** the fake place's readiness passes `toolchain`, `proto install`, `moon --version` and `moon setup` for a change's launch
 - **THEN** construct starts, and status names each step passed, in that order (S89, 12)
 
+### Requirement: A place of commands alone is not set up
+
+A place whose kind has no stage of an agent SHALL get no readiness, whichever way it starts or goes on: a launch, an offer taken, a retry, or a making that a restart left. No key of the kind says so beside its stages. A place whose kind has a stage of an agent SHALL be readied, whatever its other stages run (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: A kind of commands alone, and one with an agent
+
+- **WHEN** the engine scenarios `commands alone:` launch, offer, retry and go on with a place of a kind whose stages all run commands, in a repository whose readiness fails, and launch a kind of one agent's stage and one of a command and an agent
+- **THEN** each command runs with no readiness run, and the two other places are readied
+
 ### Requirement: A launch is refused whole
 
 A launch SHALL be refused, naming why, and SHALL leave no worktree, branch or place that it made, when its place, branch or location already stands, but for a branch that it takes up, when its kind reads a change whose name its base or a live place already holds, or when its base's revision cannot be read. No refusal SHALL remove or rename a branch that the launch did not make, and no launch SHALL be refused for want of room (3, 9, 70).

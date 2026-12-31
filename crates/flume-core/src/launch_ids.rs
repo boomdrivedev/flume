@@ -388,7 +388,7 @@ impl Engine {
         let read = self.bound(place).and_then(|bound| {
             let readiness = match self.untaken_here(place) {
                 Some(words) => setup_failed(words),
-                None => (bound.place).ready(&place.place_ref(), &place.base_revision),
+                None => crate::set_up::readied(bound.place.as_ref(), place, &place.base_revision),
             };
             let readiness = crate::launch::named_steps(readiness);
             let failed = readiness
@@ -433,7 +433,7 @@ impl Engine {
                 }
                 // What a cut off make left on the place's own branch goes, and
                 // the worktree is made anew.
-                if let Removed::Refused { words, .. } = seam.remove(&place.place_ref()) {
+                if let Removed::Refused { words, .. } = crate::set_up::removed(seam, place) {
                     let stands = crate::launch::already_stands(seam, place);
                     return Stood::Refused(format!("{stands}; flume could not clear it: {words}"));
                 }

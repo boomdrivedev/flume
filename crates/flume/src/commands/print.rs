@@ -768,6 +768,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         &place.intent,
     ));
     lines.extend(readiness_lines(&place.readiness));
+    lines.extend(place.not_set_up.iter().map(|words| format!("  {words}")));
     if let Some(chart) = &place.statechart {
         lines.extend(chart_lines(chart));
     }
@@ -7332,6 +7333,7 @@ mod tests {
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
+            not_set_up: None,
             stages: vec![],
             current: Some("code".into()),
             agent: None,
@@ -10496,6 +10498,22 @@ mod tests {
             readiness_lines(&silent),
             vec!["  readiness toolchain: failed".to_string()]
         );
+    }
+
+    /// place-status's "A place that is not set up".
+    #[test]
+    fn a_place_that_is_not_set_up_says_so_once() {
+        let words = "not set up: its kind runs no agent";
+        let said = |not_set_up: Option<&str>| {
+            let place = PlaceStatus {
+                not_set_up: not_set_up.map(str::to_string),
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            let said = |line: &&String| **line == format!("  {words}");
+            lines.iter().filter(said).count()
+        };
+        assert_eq!((said(None), said(Some(words))), (0, 1));
     }
 
     #[test]

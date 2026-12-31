@@ -76,6 +76,15 @@ core.40).
 - **WHEN** a place stands at `<directory>/places/fix--<name>` beside a bare repository's worktrees, as an earlier flume made it
 - **THEN** it is read with its branch and head and removed there, nothing written under flume's data directory, its branch kept while it holds a commit the base lacks
 
+### Requirement: A place let go of
+
+let-go SHALL remove a place as remove does, with the merge queue's step that lets go of what it holds for the place run in the teardown's stead, and no command of the repository. A step that fails SHALL keep the place, named with its words (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: A place let go of
+
+- **WHEN** the profile test `a_place_let_go_of_runs_no_teardown` lets go of a place whose merge queue is a stand-in for sluice, while the place holds an untracked file and once it holds none
+- **THEN** the place is kept with nothing asked, and then sluice is asked `release --accept-failure` and nothing else, and the worktree is gone
+
 ### Requirement: Readiness and teardown as the merge queue declares
 
 The place profile SHALL run the readiness step and the teardown the

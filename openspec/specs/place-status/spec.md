@@ -47,6 +47,15 @@ which names the file holding its environment and holds no value of it
 - **WHEN** the unit test `status_gives_an_agents_observation` renders an agent observed living and working with its record the same, and one observed exited with code 3 whose record holds it living since 09:41
 - **THEN** the JSON form gives the first's `observation` and no `recorded`, and the second's `observation` exited with its code and `recorded` living with its time; the person's form gives `lives, working` and `exited with code 3; recorded living at 09:41`
 
+### Requirement: Status says where a place is not set up
+
+Status SHALL say of a place whose kind has no stage of an agent that it is not set up, and that its commands use the computer's own tools; it SHALL say nothing of it for any other place, a base place among them (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: A place that is not set up
+
+- **WHEN** status is read of a place whose kind's stages all run commands, and of one with a stage of an agent
+- **THEN** the first holds `not_set_up`, which the text prints on a line of its own, and the second does not
+
 ### Requirement: Status says what a waiting place waits on
 
 Status SHALL give a stop-short's words and whether it needs an answer or found work, or a failed submission's words, or a held submission's with the forge's words as the merge queue's record gives them, and, for a place waiting on its caller, the move it waits on and since when, and, for an answer, whether its agent is kept open for it and until when, or when and why it was let go and whether it is ended (56, 112, 130, 198).
