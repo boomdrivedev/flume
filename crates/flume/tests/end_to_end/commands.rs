@@ -437,6 +437,10 @@ impl Place for Inside {
     fn remove(&self, place: &PlaceRef) -> Removed {
         self.0.remove(place)
     }
+
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.0.let_go(place)
+    }
     fn remove_branch(
         &self,
         repository: &str,
@@ -4625,6 +4629,45 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
         !word_text.contains(&own_id) && !word_text.contains(&matched_id),
         "{word_text}"
     );
+}
+
+/// command-stages' "A program that is missing", under the launcher itself.
+#[test]
+fn a_command_whose_program_is_missing_ends_with_its_name_and_where_it_was_looked_for() {
+    let host = Host::of_flume("missing-program");
+    let repository = repository("missing-program", None);
+    let kinds = moving_kinds(&host, "#!/bin/sh\n");
+    let declared = std::fs::read_to_string(&kinds).expect("the declaration");
+    let named = declared.replace("\"bin/move\", \"{{params}}\"", "\"no-such-mover\"");
+    assert_ne!(named, declared, "the command was not replaced");
+    std::fs::write(&kinds, named).expect("the declaration");
+    let launched = host.flume(
+        &repository.dir,
+        &[
+            "launch", "--kind", "moving", "--name", "a", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "moving--a");
+    let line = printed_line(&host, &place, "main.move#1/1");
+    run_as_a_person(&host, &repository.dir, &line);
+    let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
+    let read = |file: &str| std::fs::read_to_string(ran_in.join(file)).expect("a file of the run");
+    let word: Value = serde_json::from_str(&read("launched.json")).expect("the word's JSON");
+    assert_eq!(word["missing"]["program"], json!("no-such-mover"), "{word}");
+    let looked_in = word["missing"]["looked_in"].as_str().expect("the folders");
+    assert!(looked_in.split(':').any(|dir| dir == "/usr/bin"), "{word}");
+    assert_eq!(read("code"), "127\n");
+    let said = format!("its program no-such-mover is in no folder of its PATH, {looked_in}");
+    assert!(read("output.log").contains(&said), "{}", read("output.log"));
+    let settled = host.flume(&repository.dir, &["settle", &place], &[]);
+    assert_eq!(settled.code, 0, "{}", settled.text);
+    let status = host.flume(&repository.dir, &["status", &place], &[]);
+    assert!(status.text.contains(&said), "{}", status.text);
+    // The folders of the PATH can hold any word, so they are left out.
+    let rest = status.text.replace(looked_in, "");
+    assert!(!rest.contains("equip"), "{rest}");
 }
 
 /// A scratch `amp` in `bin` that writes its arguments, its environment

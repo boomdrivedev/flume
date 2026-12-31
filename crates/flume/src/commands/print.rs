@@ -768,6 +768,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         &place.intent,
     ));
     lines.extend(readiness_lines(&place.readiness));
+    lines.extend(place.not_set_up.iter().map(|words| format!("  {words}")));
     if let Some(chart) = &place.statechart {
         lines.extend(chart_lines(chart));
     }
@@ -2887,6 +2888,7 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     for pool in &host.pools {
         lines.extend(pool_lines(pool));
     }
+    lines.extend(host.kinds_taken.iter().map(|words| format!("  {words}")));
     for source in &host.sources {
         lines.extend(source_lines(source));
     }
@@ -6366,6 +6368,28 @@ mod tests {
         );
     }
 
+    /// place-status's "Status says which kinds the host takes".
+    #[test]
+    fn the_kinds_the_host_takes_are_said_once() {
+        let words = "this computer's settings take only timber/apply";
+        let host = |taken: Option<&str>| {
+            host_lines(&HostStatus {
+                kinds_taken: taken.map(str::to_string),
+                ..HostStatus::default()
+            })
+        };
+        let said = |lines: &[String]| {
+            lines
+                .iter()
+                .filter(|line| line.contains("settings take"))
+                .count()
+        };
+        assert_eq!(said(&host(None)), 0);
+        let lines = host(Some(words));
+        assert_eq!(said(&lines), 1);
+        assert!(lines.contains(&format!("  {words}")), "{lines:?}");
+    }
+
     #[test]
     fn the_hosts_sources_with_a_fault() {
         // acme with its file, its directory and the kinds it holds, an
@@ -7309,6 +7333,7 @@ mod tests {
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
+            not_set_up: None,
             stages: vec![],
             current: Some("code".into()),
             agent: None,
@@ -10473,6 +10498,22 @@ mod tests {
             readiness_lines(&silent),
             vec!["  readiness toolchain: failed".to_string()]
         );
+    }
+
+    /// place-status's "A place that is not set up".
+    #[test]
+    fn a_place_that_is_not_set_up_says_so_once() {
+        let words = "not set up: its kind runs no agent";
+        let said = |not_set_up: Option<&str>| {
+            let place = PlaceStatus {
+                not_set_up: not_set_up.map(str::to_string),
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            let said = |line: &&String| **line == format!("  {words}");
+            lines.iter().filter(said).count()
+        };
+        assert_eq!((said(None), said(Some(words))), (0, 1));
     }
 
     #[test]

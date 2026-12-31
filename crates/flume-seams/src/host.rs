@@ -8,9 +8,77 @@
 //! over the room, and a lock over each place's settle. The host is not one
 //! of the seams a repository or a stream binds to a profile.
 
-use crate::{KindSettings, PlaceId, Seconds, Secret, Settings};
+use crate::{KindNamed, KindSettings, PlaceId, Seconds, Secret, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// Which kinds the host's configuration has it take, `[host] kinds`, the
+/// managed layer's alone
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+/// Each is a source and a name, and a version where the entry gives one,
+/// matched on the identity that a kind's name resolved to. An entry with no
+/// version names each version, and one with a version that one alone. A kind
+/// that no list names is refused under `Only` and taken under `Except`, and
+/// the default takes each.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum KindsTaken {
+    #[default]
+    Every,
+    Only(Vec<KindNamed>),
+    Except(Vec<KindNamed>),
+}
+
+/// How each text of [`KindsTaken`] opens.
+pub const KINDS_TAKEN: &str = "this computer's settings take";
+
+impl KindsTaken {
+    /// What the settings take, as status and each refusal say it; none
+    /// where they take every kind.
+    pub fn words(&self) -> Option<String> {
+        let listed = |kinds: &[KindNamed], last: &str| {
+            let kinds: Vec<&str> = kinds.iter().map(|kind| kind.spelled.as_str()).collect();
+            match kinds.as_slice() {
+                [rest @ .., end] if !rest.is_empty() => {
+                    format!("{} {last} {end}", rest.join(", "))
+                }
+                _ => kinds.concat(),
+            }
+        };
+        match self {
+            KindsTaken::Every => None,
+            KindsTaken::Only(kinds) => Some(format!("{KINDS_TAKEN} only {}", listed(kinds, "and"))),
+            KindsTaken::Except(kinds) => Some(format!("{KINDS_TAKEN} no {}", listed(kinds, "or"))),
+        }
+    }
+
+    /// Why the kind `name` of `source` is not taken at `version`, none where
+    /// it is. With no version, one that a name leaves open, it is refused
+    /// only where no version of it is taken. The words add the kind's own
+    /// version where the list takes others of it alone.
+    pub fn refuses(&self, source: &str, name: &str, version: Option<u32>) -> Option<String> {
+        let mut listed = match self {
+            KindsTaken::Every => return None,
+            KindsTaken::Only(kinds) | KindsTaken::Except(kinds) => kinds
+                .iter()
+                .filter(|kind| kind.source.as_deref() == Some(source) && kind.name == name)
+                .map(|kind| kind.version)
+                .peekable(),
+        };
+        let others = listed.peek().is_some();
+        let words = self.words()?;
+        match (self, version) {
+            (KindsTaken::Only(_), None) if others => None,
+            (KindsTaken::Only(_), Some(asked)) if others => {
+                let named = listed.any(|of| of.is_none_or(|of| of == asked));
+                (!named).then(|| format!("{words}, not {source}/{name}@{asked}"))
+            }
+            (KindsTaken::Only(_), _) => Some(words),
+            _ => listed
+                .any(|of| of.is_none() || of == version)
+                .then_some(words),
+        }
+    }
+}
 
 /// The stream every place runs in that nothing names a stream for, which
 /// the host always declares (each-place-runs-in-one-stream-that-the-host-declares).
@@ -1330,6 +1398,12 @@ pub trait Host: Send + Sync {
     /// (workers-within-their-tools-limit). `MAX_SETTLES` by default.
     fn max_settles(&self) -> usize {
         MAX_SETTLES
+    }
+
+    /// The kinds that the host takes, `[host] kinds` as the host's
+    /// configuration stands now; every kind by default.
+    fn kinds_taken(&self) -> KindsTaken {
+        KindsTaken::Every
     }
 
     /// The sources the host's configuration declares, by name, as they

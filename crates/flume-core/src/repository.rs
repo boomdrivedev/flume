@@ -25,6 +25,7 @@ use flume_seams::{
     LockRead, OriginBranch, Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The words for the kinds that `repository` declares at `revision` where
@@ -96,8 +97,8 @@ pub struct MergeQueueBound {
 
 /// A kind flume would run in a repository: its identity, whether it lands
 /// (none where flume could not read the kind), and the words a launch of
-/// it there is refused with by the repository's binding, none where the
-/// binding refuses it nothing.
+/// it there is refused with by the host's settings, which do not take it, or
+/// by the repository's binding, none where neither refuses it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindLands {
     pub kind: String,
@@ -169,9 +170,20 @@ impl Engine {
         HalfRead {
             repository: repository.to_string(),
             merge_queue: self.merge_queue_bound(repository, &committed.binding),
+            untaken: self.untaken_of(&committed),
             committed,
             context: (self.sources_of(repository)).map(|sources| self.sources_shown(&sources)),
         }
+    }
+
+    /// Each kind of `committed` that the host's settings do not take, as they
+    /// stand now, by its identity, with their words. They change with no
+    /// commit, so each read of the part reads them.
+    fn untaken_of(&self, committed: &Committed) -> BTreeMap<String, String> {
+        let kinds = committed.kinds.iter().map(|(kind, _)| kind);
+        kinds
+            .filter_map(|kind| Some((kind.clone(), self.takes_named(kind).err()?.words)))
+            .collect()
     }
 
     /// The merge queue `binding` names, and whether it lands the default
@@ -301,7 +313,7 @@ impl Engine {
                     ..Launch::default()
                 };
                 let kind = self
-                    .resolve_kind(&launch, revision)
+                    .find_kind(&launch, revision)
                     .map(|resolved| resolved.kind);
                 (entry.kind.spelled, kind)
             })
@@ -328,6 +340,7 @@ pub(crate) struct HalfRead {
     pub repository: String,
     pub committed: Arc<Committed>,
     merge_queue: MergeQueueBound,
+    untaken: BTreeMap<String, String>,
     context: ContextShown,
 }
 
@@ -338,6 +351,7 @@ impl HalfRead {
             repository: self.repository,
             committed: self.committed,
             merge_queue: self.merge_queue,
+            untaken: self.untaken,
             context: self.context,
             copies,
             read_at,
@@ -352,6 +366,7 @@ pub struct RepositoryPart {
     repository: String,
     pub(crate) committed: Arc<Committed>,
     merge_queue: MergeQueueBound,
+    untaken: BTreeMap<String, String>,
     context: ContextShown,
     copies: CopiesReading,
     pub(crate) read_at: Seconds,
@@ -366,12 +381,14 @@ impl RepositoryPart {
             .iter()
             .map(|(kind, read)| match read {
                 Ok(declared) => KindLands {
-                    refused: refused(
-                        kind,
-                        declared,
-                        &self.merge_queue,
-                        committed.change.as_deref(),
-                    ),
+                    refused: self.untaken.get(kind).cloned().or_else(|| {
+                        refused(
+                            kind,
+                            declared,
+                            &self.merge_queue,
+                            committed.change.as_deref(),
+                        )
+                    }),
                     kind: kind.clone(),
                     lands: Some(declared.lands),
                 },

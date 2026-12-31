@@ -863,6 +863,19 @@ impl Kinds for Weir {
     }
 }
 
+/// The kind that `text` names by its source and its name, as `flume/fix`,
+/// or by its version too, as `flume/fix@3`, read by weir's reader of a
+/// kind's name; refused where it names no source.
+pub fn named_with_source(text: &str) -> Result<KindNamed, String> {
+    let named = Weir.read_named(text)?;
+    if named.source.is_none() {
+        return Err(format!(
+            "`{text}` names no source: a kind stands here by its source and its name, as `flume/fix`, or by its version too, as `flume/fix@3`"
+        ));
+    }
+    Ok(named)
+}
+
 /// Why `name` cannot be the name of a source the host declares: one weir's
 /// reader refuses as a name, or the source of flume's own kinds, the
 /// repository's or a launch's; none where it can be.
@@ -1473,7 +1486,8 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
 }
 
 /// The seam's kind of a statechart kind weir-kinds read, every problem it
-/// finds pushed onto `problems`: its title, label, branch, whether it
+/// finds pushed onto `problems`: its title, label, branch, whether its first
+/// stage starts in a place that could not be made ready, whether it
 /// lands, its landing fix spelled as a simple kind's is and its bound; its
 /// table, taken from `tables`, the declaration as parsed, spelled again as
 /// a declaration of it alone, which the kinds seam reads back into the
@@ -1485,7 +1499,7 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
 /// `standing` the same way. Each key that the format does not name, in any
 /// of its tables, is a problem (see [`refuse_unknown`]); every
 /// other key of `params` is the template's, and is not judged. Its stages
-/// are none, and it starts ready with no settings of its own
+/// are none, and it has no settings of its own
 /// (flume-defines-no-field-of-the-kind-format).
 fn map_statechart(
     kind: &weir_kinds::StatechartKind,
@@ -1530,7 +1544,7 @@ fn map_statechart(
         name: name.to_string(),
         version,
         branch_prefix: kind.branch.clone(),
-        starts_unready: false,
+        starts_unready: kind.starts_unready,
         lands: kind.lands,
         lands_as: kind.lands_as.clone(),
         agents: KindSettings::default(),
@@ -2904,6 +2918,27 @@ agents = [{ instructions = "keep it short" }]
             Some("keep it short"),
             "the stage's own beside the kind's"
         );
+    }
+
+    /// kinds-profile's "A statechart kind that starts unready".
+    #[test]
+    fn a_statechart_kind_starts_unready_where_it_says_so() {
+        let read = |key: &str| {
+            let text = format!(
+                "[kinds.tend]\ntitle = \"Tend\"\n{key}\n[kinds.tend.regions.main]\ninitial = \"done\"\n\n\
+                 [kinds.tend.regions.main.states.done]\nfinal = true\n"
+            );
+            let read = weir_kinds::read_kinds(&text).expect("the declaration reads");
+            let tables: Table = text.parse().expect("the declaration parses");
+            let mut problems = vec![];
+            let kind = &read.statecharts["tend"];
+            let kind = map_statechart(kind, &tables, &|at| Err(at.into()), false, &mut problems);
+            assert_eq!(problems, Vec::<String>::new());
+            kind.starts_unready
+        };
+        assert!(read("starts_unready = true\n"));
+        assert!(!read("starts_unready = false\n"));
+        assert!(!read(""));
     }
 
     #[test]

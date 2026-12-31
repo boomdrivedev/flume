@@ -93,6 +93,12 @@ them. A repository whose merge queue equips it with no step, or that
 binds none, is ready at once, and the prompt says it declares no
 readiness.
 
+A place whose kind has no stage of an agent is not set up: flume runs
+nothing of the repository in it but the kind's own commands, neither
+before them nor after them, and `flume status` says so. Such a command
+uses the computer's own tools, or asks for the repository's itself
+([command stages](/guides/kinds/#command-stages)).
+
 `flume status` gives each step in one line, passed or failed, and under
 a failed step the last ten lines it printed, its terminal escapes
 stripped:

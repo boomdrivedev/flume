@@ -787,6 +787,11 @@ fn the_modules_files_read_whole() {
         config.plugins["review"], "/opt/agent-plugins/review",
         "where a plugin stands"
     );
+    assert_eq!(
+        config.kinds_taken.words().as_deref(),
+        Some("this computer's settings take only flume/fix and timber/apply"),
+        "the kinds that the host takes"
+    );
     assert_eq!(config.agents, Some(8));
     assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
     assert_eq!(

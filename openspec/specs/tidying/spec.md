@@ -36,6 +36,15 @@ failed step (65, 66).
 - **WHEN** the engine scenario `submitters: a failed release of runs and ports keeps the place` has the teardown's `sluice release` fail for a dropped fix, then pass
 - **THEN** the first tidy keeps the place, naming `sluice release` and its words, and the next one removes it (`flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it`)
 
+### Requirement: A place of commands alone runs no teardown of the repository
+
+The removal of a place whose kind has no stage of an agent SHALL have the merge queue let go of the ports and runs that it holds for the place, and SHALL run no command that the repository declares. A place whose hold is not let go SHALL be kept, naming the step that failed (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: A teardown that would fail, and a hold that stays
+
+- **WHEN** the engine scenarios `commands alone: a_removal_runs_no_teardown` and `a_release_that_fails_keeps_the_place` drop a place of commands alone in a repository whose teardown fails, and another whose merge queue does not let go of its hold
+- **THEN** the first place is removed with no teardown run, and the second is kept with the step and its words until its hold is let go
+
 ### Requirement: A tidy reads git itself and never the kept status
 
 Before flume removes a worktree or a branch, the tidy SHALL read the place's tree and judge its branch there and then, through the place seam. It SHALL NOT go by the status that `flume host` keeps, which can be older than what git holds (`flume-host-answers-status-from-the-status-it-keeps`, `a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them`).

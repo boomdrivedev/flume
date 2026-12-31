@@ -714,6 +714,15 @@ declaration of it alone, and each state's stage parameters (19, 84, 85,
 - **WHEN** one declaration holds a simple kind and a statechart kind, and another a table holding both `stages` and `regions`
 - **THEN** the first gives both kinds, each in its format, and the second is answered as could not be read, naming the field (85, 177; weir 95)
 
+### Requirement: A statechart kind says whether it starts unready
+
+The kinds profile SHALL give a statechart kind's `starts_unready` as its declaration writes it, and `false` where it is left out, as it does a simple kind's (`flume-defines-no-field-of-the-kind-format`).
+
+#### Scenario: A statechart kind that starts unready
+
+- **WHEN** a declaration's statechart kind sets `starts_unready` to true, to false, and not at all
+- **THEN** the seam's kind starts unready in the first case alone
+
 ### Requirement: A stage's prompt is read beside its declaration
 
 The kinds profile SHALL read the `prompt` a stage-template state gives

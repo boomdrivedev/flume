@@ -93,8 +93,8 @@ pub enum PlaceRead {
     },
 }
 
-/// remove: the place removed with its teardown run, or the step that
-/// failed.
+/// remove and let-go: the place removed with its teardown run, or with what
+/// its merge queue holds let go, or the step that failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Removed {
@@ -227,6 +227,15 @@ pub trait Place: Send + Sync {
     /// The place removed through its repository's teardown
     /// (flume-removes-a-place-through-its-repositorys-teardown).
     fn remove(&self, place: &PlaceRef) -> Removed;
+
+    /// The place removed as [`Place::remove`] removes it, but with no
+    /// command of its repository run: its merge queue only lets go of the
+    /// ports and the runs that it holds for the place, and one that does not
+    /// keeps the place, named as a failed teardown is. So a place that was
+    /// never made ready is removed
+    /// (a-place-is-made-ready-only-by-its-merge-queues-equipping,
+    /// flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it).
+    fn let_go(&self, place: &PlaceRef) -> Removed;
 
     /// The branch removed when it holds no commit whose change its base
     /// lacks, judged by change and never by ancestry alone. `ended_at` is

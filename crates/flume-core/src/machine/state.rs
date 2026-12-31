@@ -1870,6 +1870,11 @@ impl PlaceState {
                     _ if done || stepped => LastSetup::Ended,
                     _ => LastSetup::CutOff,
                 };
+                // One that passed with no step to run has none of an earlier
+                // one's either.
+                if done && !stepped {
+                    self.held.readiness.steps.clear();
+                }
                 if self.setup == LastSetup::Ended {
                     self.stand_unready(at(&of.at));
                 }

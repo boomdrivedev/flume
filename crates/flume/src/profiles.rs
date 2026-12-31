@@ -422,7 +422,7 @@ impl Resolver for BuiltIn {
 /// declares for the place's base:
 ///
 /// - the readiness, asked at the revision that the place's launch read
-/// - the teardown
+/// - the teardown, and what lets go of a place in its stead
 /// - where the base lives
 ///
 /// A ready call is given the launch's revision, so a retry readies the
@@ -455,7 +455,7 @@ const POLICY_STEP: &str = "the merge queue's policy";
 /// - the readiness: the merge queue equips the place at `revision`, the
 ///   revision that the launch read, where one is given. Each equipping is
 ///   one step, and the merge queue profile reads what the step printed.
-/// - the teardown
+/// - the teardown, and what lets go of a place in its stead
 /// - where the base lives
 ///
 /// Where no merge queue is bound, the data is empty
@@ -483,6 +483,7 @@ pub fn place_data(
             Ok(PlaceData {
                 readiness,
                 teardown: vec![Step::run(&declared.teardown, &declared.teardown)],
+                lets_go: vec![Step::run(&declared.lets_go, &declared.lets_go)],
                 base_remote: declared.base_remote,
             })
         }
@@ -590,6 +591,16 @@ impl Place for BoundPlace {
     fn remove(&self, place: &PlaceRef) -> Removed {
         match self.data(&place.base, None) {
             Ok(data) => self.bound(data).remove(place),
+            Err(words) => Removed::Refused {
+                step: POLICY_STEP.into(),
+                words,
+            },
+        }
+    }
+
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        match self.data(&place.base, None) {
+            Ok(data) => self.bound(data).let_go(place),
             Err(words) => Removed::Refused {
                 step: POLICY_STEP.into(),
                 words,

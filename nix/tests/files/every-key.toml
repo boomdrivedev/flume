@@ -31,6 +31,9 @@ sources = ["drv-a"]
 terminal_app = "printed"
 view = "terminal"
 
+[host.kinds]
+only = ["flume/fix", "timber/apply"]
+
 [kinds.change]
 undeclared = "passes as written"
 

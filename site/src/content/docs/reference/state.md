@@ -48,7 +48,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
       windows.json                  the usage windows Claude Code last reported in the session, and when flume hook usage took them
       ended                         the SessionEnd hook's mark, Claude Code's own record, which flume reads nothing of
     ran/<identity>/record.json      an agent's start's record, written before its terminal opens it, which `FLUME_RECORD` names and its acks compare it with: its program, its account's name, its mode, the session it resumes, and each variable by name with a digest keyed by the start's secret, never a value
-    ran/<identity>/launched.json    flume's launcher's word of a start, a command's run or an agent's, written once: `at`, `matched`, `differed`, each variable that differed by name, `program`, whether the program differed, and `pid`, the process it became
+    ran/<identity>/launched.json    flume's launcher's word of a start, a command's run or an agent's, written once: `at`, `matched`, `differed`, each variable that differed by name, `program`, whether the program differed, `pid`, the process it became, and `missing`, the program that was not found and where it was looked for
     printed/<identity>              a mark: this start's command was printed once
     printed/<identity>.lease        the start's lease, which flume ack leased holds while its command runs: renewed, until, renewals, then ended with its code
     herdr/<digest>/                 a start's pane shell, and the link putting its program first on PATH
@@ -336,7 +336,8 @@ host does not declare or whose multiplexer flume does not carry;
 and the kind, such as a branch or a change of the same name, a commit
 that cannot be fetched or settings that cannot be read; and `room`, a
 stage waiting for room in the stream, or its agents running not under
-the host's bound and the stream's. Where nothing is in the way, it takes the
+the host's bound and the stream's, which an offer of a kind that runs no
+agent is never declined for. Where nothing is in the way, it takes the
 offer by `LeaseTaken`: the `launch`, the `lease`'s number, a new
 `place`'s id, its `host` and `at`, once for each number. Where something
 is, it declines the offer by `LaunchDeclined`, once for each thing, and

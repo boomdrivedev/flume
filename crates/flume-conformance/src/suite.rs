@@ -227,6 +227,10 @@ impl Place for LaxPlace {
         self.0.place.remove(place)
     }
 
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.0.place.let_go(place)
+    }
+
     fn remove_branch(
         &self,
         repository: &str,

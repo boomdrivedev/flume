@@ -1057,6 +1057,7 @@ impl Engine {
             lands: place.kind.lands,
             phase: held.phase.clone(),
             readiness: held.readiness.clone(),
+            not_set_up: crate::set_up::not_set_up(place),
             stages,
             current: current.map(|index| held.stages[index].name.clone()),
             agent,

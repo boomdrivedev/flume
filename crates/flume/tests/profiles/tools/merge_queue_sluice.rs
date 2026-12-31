@@ -2348,6 +2348,12 @@ fn what_the_policy_says_of_a_place() {
         .map(|step| step.command.as_str())
         .collect();
     assert_eq!(teardown, vec!["sluice release"]);
+    let lets_go: Vec<&str> = data
+        .lets_go
+        .iter()
+        .map(|step| step.command.as_str())
+        .collect();
+    assert_eq!(lets_go, vec!["sluice release --accept-failure"]);
     assert_eq!(data.base_remote.as_deref(), Some("origin"));
 
     // The pinned sluice equips the place as the step asks it, at the

@@ -764,6 +764,20 @@ impl HeldState {
         self.readiness.failed().is_some() && !self.place.kind.starts_unready
     }
 
+    /// Whether the stage at `index` is the place's first: a simple kind's
+    /// first, or a session of the first entry of the stage that a
+    /// statechart's place entered first.
+    pub fn first_stage(&self, index: usize) -> bool {
+        let entered = |index: usize| {
+            let session = self.stages.get(index)?.session.as_ref()?;
+            Some((&session.stage, session.entry))
+        };
+        match self.chart {
+            Some(_) => entered(index).is_some_and(|entry| entered(0) == Some(entry)),
+            None => index == 0,
+        }
+    }
+
     /// The declaration of the stage at `index`: a session's own, else its
     /// kind's stage at that position.
     pub fn declared(&self, index: usize) -> &Stage {
