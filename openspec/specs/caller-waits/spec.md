@@ -107,6 +107,20 @@ A stop ends a program by a signal. Of the exits that its last run recorded with 
 - **WHEN** the engine scenario `cut off: an agent whose program exited by itself just before the computer's stop, with 0 or a code of its own, was not cut off by it, and one that a stop's signal ended, or whose code nothing gives, was` ends code's agent with each code 30 seconds before flume host
 - **THEN** 0, 1, 130 and 139 leave the question "lost", and 129, 137, 143 and an exit with no code have it say the restart
 
+### Requirement: A stop is kept for the whole run after it
+
+flume host SHALL keep in memory the stop that its start found, and SHALL judge by it at each look and at the end of each settle of a place, so its own new watch changes nothing of it. Each time it SHALL judge only the stage that the place waits on, since a place waits on one move at a time.
+
+#### Scenario: Two sessions cut off
+
+- **WHEN** the engine scenario `cut off: of two sessions that ended just before the computer's stop, the one that the place waits on is said to be cut off, and the other once the first was retried` reboots the fake host and then retries the first session
+- **THEN** the first session's question says the restart, and then the second's own, of another id
+
+#### Scenario: A place that reads late
+
+- **WHEN** the engine scenario `cut off: a place that did not read as flume host started is judged at the look that reads it, by the stop before that start` has the place's store refuse its reads until ten minutes after flume host's start
+- **THEN** the look that reads it has its question say the restart
+
 ### Requirement: A stop explains a terminal that fails a start
 
 A stop ends the terminals too. A start that never began in the last run's last moments SHALL be judged once more where its terminal refused the open or the prompt, gave no answer, or never brought the agent up, and the stop's words SHALL take the place of the terminal's in its question. One that flume failed itself, its files not written, SHALL stay as it is.

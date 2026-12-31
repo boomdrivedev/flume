@@ -7,6 +7,7 @@
 use super::question_moves::{fix_asking, fix_lost, store_id};
 use super::restart::starting_when_stopped;
 use super::settling::{deliver_fix, fix_begun, write_change};
+use super::statecharts::listed_sessions;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Answering, Retry};
@@ -103,6 +104,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "cut off: an agent whose program exited by itself just before the computer's stop, with 0 or a code of its own, was not cut off by it, and one that a stop's signal ended, or whose code nothing gives, was",
             cites: &["45", "77", "130"],
             run: a_code_that_no_stop_gives,
+        },
+        Scenario {
+            name: "cut off: of two sessions that ended just before the computer's stop, the one that the place waits on is said to be cut off, and the other once the first was retried",
+            cites: &["45", "49", "77", "130"],
+            run: two_sessions_in_the_last_moments,
+        },
+        Scenario {
+            name: "cut off: a place that did not read as flume host started is judged at the look that reads it, by the stop before that start",
+            cites: &["45", "77", "130"],
+            run: a_place_that_reads_late,
         },
         Scenario {
             name: "cut off: a start that the ending terminal refused, did not answer, never brought up or gave no prompt in the last moments is said to be cut off by the stop, and one whose files were not written, or an hour before, is not",
@@ -652,6 +663,75 @@ fn a_code_that_no_stop_gives(_: &()) -> Outcome {
         computer_restarts(&world);
         waits_on(&world, &id, Waits::Lost, by, words).map_err(|why| format!("{exit:?}: {why}"))?;
     }
+    Ok(())
+}
+
+fn two_sessions_in_the_last_moments(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![listed_sessions(2)]);
+    launched(&world.engine.launch(&launch("one", "a", None)))?;
+    let id = World::id("one", "a");
+    world.settle(&id);
+    host_looks(&world)?;
+    let sessions = ["main.work#1/1", "main.work#1/2"];
+    for session in sessions {
+        world
+            .terminal
+            .kill(&World::identity("one", "a", session, 1));
+    }
+    world.settle(&id);
+    for session in sessions {
+        ensure_eq!(
+            world.stage_state(&id, session),
+            Some(StageState::Lost),
+            session
+        );
+    }
+    world.engine().end_own_watch();
+    let first = waits(&world, &id)?.pop().ok_or("nothing is asked")?;
+    computer_restarts(&world);
+    let cut_off = |named: &str| -> Result<QuestionFacts, String> {
+        let on = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+        ensure_eq!(
+            (on.stage.as_deref(), on.why, on.cut_off_by),
+            (Some(named), Waits::Lost, Some(CutOff::ComputerStopped)),
+            "what the place waits on"
+        );
+        let asked = waits(&world, &id)?;
+        let of = asked.into_iter().find(|asked| asked.key.contains(named));
+        let of = of.ok_or("the store asks nothing of it")?;
+        ensure_eq!(of.words.as_deref(), Some(RESTARTED), "the question's words");
+        Ok(of)
+    };
+    let now = cut_off(sessions[0])?;
+    ensure_eq!(now.id, first.id, "the first question");
+    let answer = retry_of(&world, &id, Retry::Stage(sessions[0].into()), &now.key);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+    world.settle(&id);
+    let second = cut_off(sessions[1])?;
+    ensure!(second.id != first.id, "one question for two sessions");
+    ensure_eq!(opened(&world), 3, "the agents opened");
+    world.restarts_as_it_stood(&id)
+}
+
+fn a_place_that_reads_late(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let stored = store_id(&world, &id)?;
+    ends_before_the_host(&world, &id, 2)?;
+    let away = "its drive is not mounted yet";
+    world.drives.host().unreadable_place(&stored, Some(away));
+    computer_restarts(&world);
+    // A look begins flume host's own watch, in place of the last run's.
+    host_looks(&world)?;
+    world.host.advance(600);
+    world.drives.host().unreadable_place(&stored, None);
+    waits_on(&world, &id, Waits::Lost, None, "lost")?;
+    host_looks(&world)?;
+    let by = Some(CutOff::ComputerStopped);
+    waits_on(&world, &id, Waits::Lost, by, RESTARTED)?;
+    ensure_eq!(reworded(&world), 1, "the changes of its words");
+    ensure_eq!(opened(&world), 1, "the agents opened with no retry");
     Ok(())
 }
 

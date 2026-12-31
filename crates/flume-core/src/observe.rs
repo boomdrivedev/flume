@@ -82,6 +82,20 @@ pub struct Watches {
     /// Whether flume host was asked to end, so it keeps its watch over the
     /// host no more and opens nothing more.
     over: AtomicBool,
+    /// The stop that this run of flume host followed, none where it followed
+    /// none that explains an end of the run before it.
+    stopped: Mutex<Option<Stopped>>,
+}
+
+/// A stop of the computer, or a sign-out of its user, that ended flume host's
+/// last run.
+#[derive(Clone, Copy)]
+struct Stopped {
+    /// When that run ended.
+    ended: Seconds,
+    /// When the computer had started again, or its user signed in.
+    until: Seconds,
+    by: CutOff,
 }
 
 /// An exit that a settle read before anybody was told of it.
@@ -712,7 +726,8 @@ impl Engine {
     /// reads the merge queue; writes each place where a start was observed
     /// unknown, said once; and starts the stages waiting for room once, on
     /// the room the closes freed. Before all that, it judges once more what
-    /// its last run recorded in its last moments
+    /// its last run recorded in its last moments, by the stop that ended that
+    /// run, which it keeps in memory for as long as it runs
     /// ([`Engine::judge_the_last_moments`])
     /// (every-step-of-a-start-reads-whether-its-agent-lives-first,
     /// a-start-holds-room-only-while-its-agent-lives, places-are-independent).
@@ -722,6 +737,7 @@ impl Engine {
         let mut unknown: Vec<PlaceId> = vec![];
         // From here on memory holds every place.
         self.know_every();
+        *lock(&self.watches.stopped) = self.stop_before();
         self.judge_the_last_moments();
         for held in self.known() {
             // A tidied place's tidy ended every agent of it.
@@ -759,52 +775,71 @@ impl Engine {
         started
     }
 
-    /// Judges once more each end that flume host's last run recorded in its
-    /// last moments, where the computer stopped or its user signed out after
-    /// that run. A stop asks every process to end at about one time, so an
+    /// The stop that ended flume host's last run: the computer started again,
+    /// or its user signed in, after that run wrote its end, and the system
+    /// recorded a shutdown or a sign-out as it did. A run that wrote no end,
+    /// as one that was killed, gives none, and neither does one that somebody
+    /// ended by hand, however much later the computer did stop.
+    fn stop_before(&self) -> Option<Stopped> {
+        let ended = self.watched()?.ended?;
+        let followed = |at: Option<Seconds>| at.filter(|at| *at > ended);
+        let (until, by) = followed(self.host.booted_at())
+            .map(|at| (at, CutOff::ComputerStopped))
+            .or_else(|| followed(self.host.signed_in_at()).map(|at| (at, CutOff::UserSignedOut)))?;
+        let from = ended.saturating_sub(STOP_TAKES);
+        let to = ended.saturating_add(STOP_TAKES);
+        let recorded = self.host.stopped_between(from, to);
+        recorded.then_some(Stopped { ended, until, by })
+    }
+
+    /// Judges each place that flume host knows, as [`Engine::judge_place`]
+    /// does. A stop asks every process to end at about one time, so an
     /// agent often ends before flume host, which then records its exit with
     /// nothing yet to explain it, and a terminal that ends fails what flume
     /// host asked it to open. Where nothing else does, the stage's
     /// question says now that the stop cut its agent off
-    /// ([`CutOffFound::explains`]). A run that wrote no end, as one that was
-    /// killed, leaves nothing to judge, and neither does one that ended when
-    /// the system recorded no shutdown and no sign-out
+    /// ([`CutOffFound::explains`]). flume host's start judges, and so does
+    /// each of its looks, since a store that opened late gives its places only
+    /// then
     /// (a-lost-stage-waits-for-its-caller,
     /// each-wait-of-a-place-on-its-caller-is-one-question).
-    fn judge_the_last_moments(&self) {
-        let Some(ended) = self.watched().and_then(|watched| watched.ended) else {
-            return;
-        };
-        let followed = |at: Option<Seconds>| at.filter(|at| *at > ended);
-        let stop = followed(self.host.booted_at())
-            .map(|at| (at, CutOff::ComputerStopped))
-            .or_else(|| followed(self.host.signed_in_at()).map(|at| (at, CutOff::UserSignedOut)));
-        let Some((until, by)) = stop else {
-            return;
-        };
-        // A flume host that somebody ended by hand ended at no stop, however
-        // much later the computer did stop.
-        let (from, to) = (
-            ended.saturating_sub(STOP_TAKES),
-            ended.saturating_add(STOP_TAKES),
-        );
-        if !self.host.stopped_between(from, to) {
+    pub(crate) fn judge_the_last_moments(&self) {
+        if lock(&self.watches.stopped).is_none() {
             return;
         }
         for held in self.known() {
-            for (index, stage) in held.stages.iter().enumerate() {
-                let Some(start) = &stage.start else {
-                    continue;
-                };
-                let found = CutOffFound {
-                    identity: start.identity.clone(),
-                    ended,
-                    until,
-                    by,
-                };
-                if found.explains(&held, index) {
-                    self.ask(&held.place.id, found);
-                }
+            self.judge(&held);
+        }
+    }
+
+    /// Judges once more the end of the stage that the place `id` waits on its
+    /// caller for, where flume host's last run recorded it in its last moments
+    /// and a stop ended that run. A place waits on one stage at a time, so of
+    /// two that the stop cut off, each is judged once its place waits on it.
+    pub(crate) fn judge_place(&self, id: &PlaceId) {
+        if lock(&self.watches.stopped).is_none() {
+            return;
+        }
+        if let Some(read) = self.store.read(id) {
+            self.judge(&read.state);
+        }
+    }
+
+    fn judge(&self, held: &HeldState) {
+        use crate::start::Starts;
+        let Some(Stopped { ended, until, by }) = *lock(&self.watches.stopped) else {
+            return;
+        };
+        for start in held.stages.iter().filter_map(|stage| stage.start.as_ref()) {
+            let found = CutOffFound {
+                identity: start.identity.clone(),
+                ended,
+                until,
+                by,
+            };
+            let index = held.index_of(&found.identity);
+            if index.is_some_and(|index| found.explains(held, index)) {
+                self.ask(&held.place.id, found);
             }
         }
     }

@@ -179,6 +179,7 @@ impl Engine {
         self.watch_begins(bound, || {
             self.say_missed();
             self.know_every();
+            self.judge_the_last_moments();
             self.times_again();
             self.wake_the_hosts_queues();
             (self.moved_by_hand(), vec![])
@@ -732,6 +733,7 @@ impl Engine {
         self.collect_take(id);
         self.contested(id);
         self.forecast_base(id);
+        self.judge_place(id);
         self.stall(id);
         let _settling = self.tell_all(id, settling, tells, true);
         self.show(id);

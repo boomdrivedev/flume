@@ -602,8 +602,9 @@ pub(crate) fn send_refused(identity: &Identity, reason: &str) -> String {
 }
 
 impl CutOffFound {
-    /// Whether nothing but the stop explains how the stage at `index` ended: it
-    /// is lost or never begun, no end of its own words, no act of somebody's
+    /// Whether the place waits on its caller for the stage at `index`, and
+    /// nothing but the stop explains how that stage ended: it is lost or never
+    /// begun, no end of its own words, no act of somebody's
     /// and no close of flume's ended its agent, and in the last moments of that
     /// run its agent's exit was recorded, which does not say why it came, or
     /// its terminal failed to open it or to give it its prompt.
@@ -612,7 +613,10 @@ impl CutOffFound {
         let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
             return false;
         };
-        if !matches!(stage.state, StageState::Lost | StageState::NeverBegun)
+        let waits = held.waiting.as_ref().map(|waiting| &waiting.on);
+        let waited_on = waits.is_some_and(|on| on.stage.as_ref() == Some(&stage.name));
+        if !waited_on
+            || !matches!(stage.state, StageState::Lost | StageState::NeverBegun)
             || start.stop_asked
             || end.unsettled.is_some()
         {
