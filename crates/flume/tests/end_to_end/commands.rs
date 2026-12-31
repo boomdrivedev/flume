@@ -2173,6 +2173,41 @@ fn acme_host(label: &str) -> (Host, PathBuf) {
     (host, acme)
 }
 
+/// command-line's "No flume host" of `flume kinds check`: it reads the
+/// working copy with no flume host, exits 1 naming the key and the closest
+/// one, and 0 with each kind once the key is right, and leaves nothing.
+#[test]
+fn kinds_check_reads_a_working_copy_with_no_flume_host() {
+    let (host, _) = acme_host("kinds-check");
+    let repository = repository("kinds-check", None);
+    let folder = repository.dir.join("kinds/tidy@1");
+    std::fs::create_dir_all(folder.join("prompts")).expect("the package's folder");
+    std::fs::write(folder.join("prompts/code.md"), "{{brief}}").expect("its prompt");
+    let written = |key: &str| {
+        std::fs::write(
+            folder.join("kind.toml"),
+            format!(
+                "[kinds.tidy]\nversion = 1\nbranch = \"tidy\"\n\n[[kinds.tidy.stages]]\nname = \"code\"\nprompt = \"prompts/code.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {key} = \"opus\" }}]\n"
+            ),
+        )
+        .expect("its declaration");
+    };
+    let check = || host.flume(&repository.dir, &["kinds", "check", "kinds", "--json"], &[]);
+    written("modle");
+    let refused = check();
+    assert_eq!(refused.code, 1, "{}", refused.text);
+    assert!(
+        refused.text.contains("agents[0].modle") && refused.text.contains("the closest is model"),
+        "{}",
+        refused.text
+    );
+    written("model");
+    let read = answered(&check(), 0);
+    let kinds = read["checked"]["kinds"].as_array().expect("the kinds");
+    assert!(kinds.contains(&"repo/tidy@1".into()), "{read}");
+    assert!(!host_lock(&host).exists(), "it wrote a lock");
+}
+
 #[test]
 fn kinds_lock_two_writers_at_once_and_a_removal() {
     // Two `flume kinds lock --host` run at once as two processes, each

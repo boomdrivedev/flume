@@ -472,6 +472,12 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
                 lines.push(format!("{lock_file} is as it was"));
             }
         }
+        Answer::Checked { kinds } => {
+            lines.extend(kinds.iter().map(|kind| format!("{kind} reads")));
+            if lines.is_empty() {
+                lines.push("the settings read, and no kind is declared".to_string());
+            }
+        }
         Answer::Lines { lines: places } => {
             lines.extend(places.iter().map(|line| line.full.clone()));
         }

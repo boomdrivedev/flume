@@ -408,7 +408,7 @@ package, in a kind's own table, a stage's, any table of a statechart, or
 settings given to a kind declared elsewhere. Where weir reads the text,
 the refusal SHALL name every such key, beside each fault that flume finds
 (`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`). A
-key inside an `agents` table or a state's `params` is no such key.
+key inside a state's `params` is no such key.
 
 #### Scenario: A launch of a kind with a misspelled key
 
@@ -429,6 +429,25 @@ key inside an `agents` table or a state's `params` is no such key.
 
 - **WHEN** a repository's `[kinds.tidy.agents]` stands beside `[[kinds.tidy.stagse]]` and no other key of `tidy`
 - **THEN** the repository's kinds are refused naming `kinds.tidy.stagse` and the closest key `stages`
+
+### Requirement: A key that flume does not read refuses an agents table
+
+A key that flume does not read SHALL refuse the declaration or package whose agents table holds it: a kind's, a stage's, an entry of a stage's `agents`, or a repository's (`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`). A key whose value is a table SHALL be refused alike, since the table is flume's alone. A key that the host or the launch gives SHALL be refused saying whose it is.
+
+#### Scenario: A misspelled key in each agents table
+
+- **WHEN** a repository gives `modle` in `[agents]`, `efort` in `[kinds.change.agents]`, `subagent` in `[kinds.change.agents.stages.verify]` and `tool` in an entry of a stage's `agents`, and one of its kinds is launched
+- **THEN** the launch is refused naming the file, each key by its path, its table and the closest key, `model`, `effort`, `subagents` and `tools`, and nothing is made
+
+#### Scenario: A table in an agents table
+
+- **WHEN** a package's statechart kind gives a stage `agents = [{ dashboard = { x = 1 } }]`
+- **THEN** the package is refused naming the key's path and that it is taken out or kept in a `note`
+
+#### Scenario: A key that the host gives
+
+- **WHEN** a repository's `[kinds.fix.agents]` gives `session = "x"`, or `servers = "account"`
+- **THEN** a launch of a fix is refused naming the field and that no declaration gives it
 
 ### Requirement: A refusal of a key says what to write
 
