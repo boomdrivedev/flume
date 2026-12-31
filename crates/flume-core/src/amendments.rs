@@ -200,6 +200,16 @@ fn past_its_form(amendment: &Amendment) -> Option<String> {
         .map(|refused| refused.to_string())
 }
 
+/// Whether no stage of `kind` runs an agent: it is a base place's, or each
+/// of its stages runs a command
+/// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+pub(crate) fn runs_no_agent(kind: &Kind) -> bool {
+    let commands = |chart: &KindStatechart| {
+        !chart.stages.is_empty() && chart.stages.values().all(|stage| stage.command.is_some())
+    };
+    base_place(kind) || kind.statechart.as_ref().is_some_and(commands)
+}
+
 /// Why the place `held` keeps no amendment: it runs no agent of a unit.
 pub(crate) fn runs_no_units_agent(held: &HeldState) -> Option<&'static str> {
     let kind = &held.place.kind;
@@ -209,13 +219,7 @@ pub(crate) fn runs_no_units_agent(held: &HeldState) -> Option<&'static str> {
     if held.role.is_some() || !held.place.checkouts.is_empty() {
         return Some("it is a role's place, whose agent works on no unit");
     }
-    let commands = |chart: &KindStatechart| {
-        !chart.stages.is_empty() && chart.stages.values().all(|stage| stage.command.is_some())
-    };
-    kind.statechart
-        .as_ref()
-        .is_some_and(commands)
-        .then_some("each stage of its kind runs a command, and none an agent")
+    runs_no_agent(kind).then_some("each stage of its kind runs a command, and none an agent")
 }
 
 /// Whether the work of `held` is in the merge queue or on its way there, so

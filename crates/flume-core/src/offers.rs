@@ -29,6 +29,7 @@
 //! declines no offer of the launch.
 
 use crate::acts::landed_as;
+use crate::amendments::runs_no_agent;
 use crate::joined::{Passing, SharedState};
 use crate::launch::{Again, Cause, Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
@@ -1255,7 +1256,12 @@ impl Engine {
     /// reserved. None where it would start; a host with no bound and a
     /// stream with none have room
     /// (flume-takes-a-launch-only-under-a-lease-while-its-stream-has-room).
+    /// A kind with no agent waits for no agent's room and takes none
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     fn room_lacking(&self, place: &PlaceRecord) -> Option<Lacking> {
+        if runs_no_agent(&place.kind) {
+            return None;
+        }
         let queue = self.queue();
         let stream = &place.stream.name;
         if queue

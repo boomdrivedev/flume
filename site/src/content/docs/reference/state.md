@@ -336,7 +336,8 @@ host does not declare or whose multiplexer flume does not carry;
 and the kind, such as a branch or a change of the same name, a commit
 that cannot be fetched or settings that cannot be read; and `room`, a
 stage waiting for room in the stream, or its agents running not under
-the host's bound and the stream's. Where nothing is in the way, it takes the
+the host's bound and the stream's, which an offer of a kind that runs no
+agent is never declined for. Where nothing is in the way, it takes the
 offer by `LeaseTaken`: the `launch`, the `lease`'s number, a new
 `place`'s id, its `host` and `at`, once for each number. Where something
 is, it declines the offer by `LaunchDeclined`, once for each thing, and

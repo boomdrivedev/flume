@@ -72,6 +72,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stream_with_a_stage_waiting_has_no_room,
         },
         Scenario {
+            name: "launch offers: a_kind_with_no_agent_waits_for_no_agents_room: an offer of a kind whose stages all run commands, and one of a base place, is taken and started on a host and into a stream whose agents fill their bounds and where a stage waits, and one of a kind that also has an agent's stage is declined for room",
+            cites: &["4", "102"],
+            run: a_kind_with_no_agent_waits_for_no_agents_room,
+        },
+        Scenario {
             name: "launch offers: a_declined_offer_is_taken_once_it_can_be: an offer declined for room is declined once while the stream stays full, and taken once its running agent ends",
             cites: &["4", "102"],
             run: a_declined_offer_is_taken_once_it_can_be,
@@ -869,6 +874,80 @@ fn a_stream_with_a_stage_waiting_has_no_room(_: &()) -> Outcome {
         .map(|(_, _, _, lack, _)| lack)
         .collect();
     ensure_eq!(lacks, vec!["room".to_string()], "the declines' lacks");
+    Ok(())
+}
+
+/// The kind `deliver` of one stage, `main.put`, which runs a command: it has
+/// no agent and lands nothing.
+fn deliver() -> Kind {
+    const DELIVER: &str = r#"[kinds.deliver]
+title = "A delivery"
+
+[kinds.deliver.regions.main]
+initial = "put"
+
+[kinds.deliver.regions.main.states.put]
+machine = "command"
+transitions = [
+  { when = { ev = "stage.exit", is = 0 }, to = "done" },
+  { when = { final = "failed" }, to = "failed" },
+]
+
+[kinds.deliver.regions.main.states.done]
+final = true
+
+[kinds.deliver.regions.main.states.failed]
+final = true
+"#;
+    let put = command_stage(CommandProgram::Named("deliver".into()), &["--yes"], None);
+    chart_kind("deliver", DELIVER, vec![("main.put", put)])
+}
+
+/// launch-offers' "A kind with no agent on a full host".
+fn a_kind_with_no_agent_waits_for_no_agents_room(_: &()) -> Outcome {
+    let world = World::new();
+    with_work(&world);
+    world.host.set_bound(Some(1));
+    let mut kinds = vec![deliver(), finding(), train_naming("mend", None), mend()];
+    let work = stage("work", Some(Deliverable::Commits), "{{brief}}");
+    kinds.push(kind("research", false, vec![work]));
+    world.kinds.set_kinds(REPOSITORY, kinds);
+    let first = placed(&world, "work", "research", "first", 0)?;
+    let second = placed(&world, "work", "research", "second", 0)?;
+    ensure!(running(&world, &first), "the first place runs not");
+    ensure!(waiting(&world, &second), "the second place waits not");
+    let agents = world.terminal.log.count("open");
+    for (lease, kind) in [
+        ("launch-deliver", "deliver"),
+        ("launch-train", "train"),
+        ("launch-update", "update"),
+    ] {
+        world.bring_offer(&offer(&world, lease, |offer| {
+            offer.kind = kind.into();
+            offer.name = "spring".into();
+            offer.stream = Some("work".into());
+            offer.parameters = (kind == "update").then(|| "{}".into());
+        }));
+    }
+    world.decide_offers()?;
+    world.decide_offers()?;
+    let lacks: Vec<(String, String)> = world
+        .declines()
+        .into_iter()
+        .map(|(launch, _, _, lack, _)| (launch, lack))
+        .collect();
+    ensure_eq!(
+        lacks,
+        vec![("launch-update".to_string(), "room".to_string())],
+        "the declines"
+    );
+    let mut takes: Vec<String> = world.takes().into_iter().map(|take| take.0).collect();
+    takes.sort();
+    ensure_eq!(takes, ["launch-deliver", "launch-train"], "the takes");
+    world.engine().settle(None);
+    ensure_eq!(world.terminal.log.count("run"), 1, "commands run");
+    ensure_eq!(world.terminal.log.count("open"), agents, "agents opened");
+    ensure!(waiting(&world, &second), "the waiting stage waits no more");
     Ok(())
 }
 

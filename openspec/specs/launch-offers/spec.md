@@ -240,6 +240,15 @@ A stream SHALL have room for an offer where no stage waits for room in it, and t
 - **WHEN** the engine scenario `a_stream_with_a_stage_waiting_has_no_room` gives the stream `work` a bound of one agent, launches two places there so one stage waits for room, and brings an offer naming `work`
 - **THEN** the host declines it naming `room`
 
+### Requirement: An offer of a kind with no agent waits for no agent's room
+
+An offer of a kind that runs no agent, each of whose stages runs a command or that is a base place's, SHALL be decided with no look at the room of the host or the stream, and no stage that waits there SHALL hold it. A kind with one stage of an agent SHALL need room (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`).
+
+#### Scenario: A kind with no agent on a full host
+
+- **WHEN** the engine scenario `a_kind_with_no_agent_waits_for_no_agents_room` brings offers of a kind of one command, of a base place and of a kind of a command and an agent, to a host and a stream each at its bound of one agent, where a stage waits
+- **THEN** the first two are taken, the command runs and no agent opens, and the third is declined naming `room`
+
 ### Requirement: A host declines a lease once for each thing in the way
 
 flume host SHALL commit a decline of a lease only where no decline of its own of that lease names the same thing, also where two things come and go in turn. No room SHALL be one thing, whatever its words, and other details in the words SHALL make no new decline. Once nothing is in the way, it SHALL take the offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
