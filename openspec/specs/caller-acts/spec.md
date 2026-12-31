@@ -697,7 +697,7 @@ stopped, so nothing resumes it after (42, 51, 212).
 
 ### Requirement: A message to a hibernating stage resumes it
 
-A message naming a place whose stage hibernates SHALL resume the stage at once: recorded at its agent's address, what waits there the resumed agent's prompt, each with its confirm; or, where the stage waits on its answer, recorded as that answer on its stop-short alone, the prompt the question, its words and then what waits (53, 198, 213).
+A message naming a place whose stage hibernates SHALL resume the stage: recorded at its agent's address, what waits there the resumed agent's prompt, each with its confirm; or, where the stage waits on its answer, recorded as that answer on its stop-short alone, the prompt the question, its words and then what waits (53, 198, 213).
 
 #### Scenario: A message to a hibernating stage
 

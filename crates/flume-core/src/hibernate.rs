@@ -230,16 +230,17 @@ impl Engine {
             question: question.clone(),
         };
         let told = crate::acts::given_words(&held, &recorded.key, act, words);
+        let resume = match act {
+            Act::Message => Engine::resume_told,
+            _ => Engine::resume_stage,
+        };
         let resumed = self.telling(&held, &of, &asked(&question, &told), |words| {
-            self.resume_stage(
-                place,
-                index,
-                ResumedBy::Answer,
-                Some(words.to_string()),
-                Resuming::Answered(Box::new(recorded)),
-            )
+            let with = Resuming::Answered(Box::new(recorded));
+            let words = Some(words.to_string());
+            resume(self, place, index, ResumedBy::Answer, words, with)
         });
         match resumed {
+            Ok(()) if act == Act::Message => self.message_status(place),
             Ok(()) => self.acted(act, place),
             Err(reason) => Answer::refused(reason),
         }
@@ -256,6 +257,53 @@ impl Engine {
     /// written in the same write, which is not made where it records
     /// nothing.
     pub(crate) fn resume_stage(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        by: ResumedBy,
+        words: Option<String>,
+        with: Resuming,
+    ) -> Result<(), String> {
+        self.wait_to_resume(place, index, by, words.clone(), with)?;
+        match self.start_stage(place, index, words) {
+            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
+                Ok(())
+            }
+            Start::Refused(part) => Err(format!(
+                "the resumed stage's prompt asks for {}, which has nothing to fill it",
+                part.name()
+            )),
+            Start::Holds(words) => Err(words),
+            Start::NotOpened(reason) => {
+                Err(format!("the terminal did not open the agent: {reason}"))
+            }
+            Start::Unanswered(words) => Err(words),
+            Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
+            Start::Unresolved(reason) => Err(reason),
+            Start::NoPlace => Err(self.no_place(place)),
+        }
+    }
+
+    /// [`Engine::resume_stage`] for a message. While flume host keeps watch, it
+    /// ends once the stage waits for room, and flume host starts it as it
+    /// starts each that waits, since a start can stand on the claim store
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    pub(crate) fn resume_told(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        by: ResumedBy,
+        words: Option<String>,
+        with: Resuming,
+    ) -> Result<(), String> {
+        match self.attended() {
+            true => self.resume_stage(place, index, by, words, with),
+            false => self.wait_to_resume(place, index, by, words, with),
+        }
+    }
+
+    /// The first step of [`Engine::resume_stage`]: the stage waits for room.
+    fn wait_to_resume(
         &self,
         place: &PlaceId,
         index: usize,
@@ -292,23 +340,7 @@ impl Engine {
                 "the place {place} moved before its hibernating stage was resumed"
             ));
         }
-        match self.start_stage(place, index, words) {
-            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
-                Ok(())
-            }
-            Start::Refused(part) => Err(format!(
-                "the resumed stage's prompt asks for {}, which has nothing to fill it",
-                part.name()
-            )),
-            Start::Holds(words) => Err(words),
-            Start::NotOpened(reason) => {
-                Err(format!("the terminal did not open the agent: {reason}"))
-            }
-            Start::Unanswered(words) => Err(words),
-            Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
-            Start::Unresolved(reason) => Err(reason),
-            Start::NoPlace => Err(self.no_place(place)),
-        }
+        Ok(())
     }
 
     /// Keeps in the place's own folder that the stage at `index` goes on in the
