@@ -1683,6 +1683,8 @@ fn hibernated_over_a_message_while_kept_open(_: &()) -> Outcome {
         "the message once code hibernated"
     );
     hibernation::taken(&world.engine().message(&id, "use notes.md"))?;
+    // Its resume starts behind the message, by flume host.
+    world.engine().start_waiting();
     let start = hibernation::start_now(&world, &id, "code")?;
     ensure_eq!(
         (
