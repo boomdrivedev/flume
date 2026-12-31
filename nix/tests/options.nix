@@ -404,15 +404,22 @@ in
   # host-module's "The kinds rendered" and "A kind out of its form":
   # `host.kinds` in each of its two forms renders under `[host.kinds]`, left
   # unset it renders nothing, and a list of no kind, a bare name, a version
-  # and a star fail.
+  # that is no whole number from 1 and a star fail.
   "The kinds the host takes" =
     lib.concatMap
       (
         form:
         let
-          rendered = text [ { host.kinds.${form} = [ "timber/apply" ]; } ];
+          rendered = text [
+            {
+              host.kinds.${form} = [
+                "timber/apply"
+                "timber/apply@1"
+              ];
+            }
+          ];
         in
-        t.expect (lib.hasInfix "[host.kinds]\n${form} = [\"timber/apply\"]\n" rendered) "settings.host.kinds.${form} = [ \"timber/apply\" ] renders ${builtins.toJSON rendered}"
+        t.expect (lib.hasInfix "[host.kinds]\n${form} = [\"timber/apply\", \"timber/apply@1\"]\n" rendered) "settings.host.kinds.${form} = [ \"timber/apply\" \"timber/apply@1\" ] renders ${builtins.toJSON rendered}"
       )
       [
         "only"
@@ -432,7 +439,8 @@ in
         [
           [ ]
           [ "fix" ]
-          [ "flume/fix@3" ]
+          [ "fix@3" ]
+          [ "flume/fix@0" ]
           [ "flume/*" ]
         ];
 

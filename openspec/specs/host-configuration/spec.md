@@ -399,16 +399,21 @@ The host's configuration SHALL read `[host] main_checkouts`, the folder that hol
 
 ### Requirement: The managed layer says which kinds the host takes
 
-The host's configuration SHALL read `[host] kinds` from the managed layer alone: a table of one list, `only` or `except`, of one kind at least, each a source and a name, `flume/fix`. Under `only` the host takes no kind that is not named, under `except` each one, and with no key every kind. Any other form SHALL be refused naming `host.kinds` (C.7; `a-launch-is-offered-only-to-hosts-that-can-take-it`).
+The host's configuration SHALL read `[host] kinds` from the managed layer alone: a table of one list, `only` or `except`, of one kind at least, each a source and a name, with a version or none. Under `only` the host takes no kind that is not named, under `except` each one, and with no key every kind. An entry with no version names each version. Any other form SHALL be refused naming `host.kinds` (C.7; `a-launch-is-offered-only-to-hosts-that-can-take-it`).
 
 #### Scenario: Each of the two forms
 
 - **WHEN** the unit test `the_kinds_the_host_takes_are_the_managed_layers` reads `kinds = { only = ["timber/apply"] }`, then `except` naming it and `flume/fix`, then no `kinds`
 - **THEN** a kind that no list names is refused under the first and taken under the second, the kinds named the other way about, the third takes every kind, and status gives `host.kinds.only` from the managed layer
 
+#### Scenario: A version
+
+- **WHEN** the unit test `a_version_of_an_entry_names_that_version_alone` reads `timber/apply@1` under `only` and under `except`, and `timber/apply@1` beside `timber/apply@2`
+- **THEN** version 2 is refused under the first, taken under the second and taken under the third, and another kind is refused under the first alone
+
 #### Scenario: Any other form
 
-- **WHEN** the unit test `kinds_taken_in_any_other_form_are_refused` reads both lists, neither, an empty one, another key, a value that is no list, a bare name, a version or a star
+- **WHEN** the unit test `kinds_taken_in_any_other_form_are_refused` reads both lists, neither, an empty one, another key, a value that is no list, a bare name, a version that is no whole number from 1 or a star
 - **THEN** the configuration is refused naming `host.kinds`
 
 #### Scenario: Kinds in the local layer

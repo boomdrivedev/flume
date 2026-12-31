@@ -863,28 +863,17 @@ impl Kinds for Weir {
     }
 }
 
-/// The kind that `text` names by its source and its name at any version, as
-/// `flume/fix`, read by weir's reader of a kind's name; refused where it
-/// names no source, or a version.
-pub fn source_and_name(text: &str) -> Result<KindNamed, String> {
-    let named: weir_kinds::NamedKind = text
-        .parse()
-        .map_err(|refusal: weir_kinds::NameRefusal| refusal.to_string())?;
-    let why = match (named.source(), named.version()) {
-        (Some(_), None) => {
-            return Ok(KindNamed {
-                source: named.source().map(str::to_string),
-                name: named.name().to_string(),
-                version: None,
-                spelled: named.to_string(),
-            })
-        }
-        (None, _) => "names no source",
-        (_, Some(_)) => "names a version",
-    };
-    Err(format!(
-        "`{text}` {why}: a kind stands here by its source and its name alone, as `flume/fix`"
-    ))
+/// The kind that `text` names by its source and its name, as `flume/fix`,
+/// or by its version too, as `flume/fix@3`, read by weir's reader of a
+/// kind's name; refused where it names no source.
+pub fn named_with_source(text: &str) -> Result<KindNamed, String> {
+    let named = Weir.read_named(text)?;
+    if named.source.is_none() {
+        return Err(format!(
+            "`{text}` names no source: a kind stands here by its source and its name, as `flume/fix`, or by its version too, as `flume/fix@3`"
+        ));
+    }
+    Ok(named)
 }
 
 /// Why `name` cannot be the name of a source the host declares: one weir's

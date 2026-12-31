@@ -502,16 +502,16 @@ The module SHALL declare `host.main_checkouts`, an absolute path or one beginnin
 
 ### Requirement: settings declares the kinds the host takes
 
-The module SHALL declare `host.kinds` with `only` and `except`, each a list of one kind at least, a source and a name with no version, whose descriptions say what becomes of a kind that is not named, that every kind is taken where it is unset, and that the managed layer alone gives it. It SHALL be null unless set, and left out of the file where null.
+The module SHALL declare `host.kinds` with `only` and `except`, each a list of one kind at least, a source and a name, with a version or none, whose descriptions say what becomes of a kind that is not named, that every kind is taken where it is unset, and that the managed layer alone gives it. It SHALL be null unless set, and left out of the file where null.
 
 #### Scenario: The kinds rendered
 
-- **WHEN** `nix:test` renders `settings` holding `host.kinds.only = [ "timber/apply" ]`, then `except` of the same, then `settings` that leaves `host.kinds` unset
+- **WHEN** `nix:test` renders `settings` holding `host.kinds.only = [ "timber/apply" "timber/apply@1" ]`, then `except` of the same, then `settings` that leaves `host.kinds` unset
 - **THEN** the first two hold the list under `[host.kinds]`, and the third holds no `kinds`
 
 #### Scenario: A kind out of its form
 
-- **WHEN** `nix:test` evaluates `host.kinds.only` holding no kind, `"fix"`, `"flume/fix@3"` or `"flume/*"`
+- **WHEN** `nix:test` evaluates `host.kinds.only` holding no kind, `"fix"`, `"fix@3"`, `"flume/fix@0"` or `"flume/*"`
 - **THEN** evaluation fails
 
 ### Requirement: settings declares the host's selectors

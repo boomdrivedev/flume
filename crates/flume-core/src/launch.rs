@@ -176,7 +176,7 @@ impl Engine {
             .map_err(|words| Lack::Kind.of(words))?;
         let identity = &resolved.from.identity;
         let taken = self.host.kinds_taken();
-        match taken.refuses(&identity.source, &identity.name) {
+        match taken.refuses(&identity.source, &identity.name, Some(identity.version)) {
             Some(words) => Err(Cause::Untaken.of(words)),
             None => Ok(resolved),
         }
@@ -185,7 +185,8 @@ impl Engine {
     /// Refuses the kind that `text` names with its source where the host's
     /// settings do not take it. It reads nothing but them, so an offer is
     /// judged before its repository's clone is looked for. A name with no
-    /// source, or one that flume does not read, is judged where it resolves.
+    /// source, or one that flume does not read, is judged where it resolves,
+    /// and so is one with no version whose settings name a version.
     pub(crate) fn takes_named(&self, text: &str) -> Result<(), Lacking> {
         let taken = self.host.kinds_taken();
         if taken == KindsTaken::Every {
@@ -194,7 +195,8 @@ impl Engine {
         let Ok(named) = self.resolver.kinds().read_named(text) else {
             return Ok(());
         };
-        let refused = (named.source).and_then(|source| taken.refuses(&source, &named.name));
+        let refused =
+            (named.source).and_then(|source| taken.refuses(&source, &named.name, named.version));
         refused.map_or(Ok(()), |words| Err(Cause::Untaken.of(words)))
     }
 
@@ -210,7 +212,9 @@ impl Engine {
             // A place whose launch kept no source: no list names it.
             (None, Declared::Host) => "",
         };
-        self.host.kinds_taken().refuses(source, &place.kind.name)
+        self.host
+            .kinds_taken()
+            .refuses(source, &place.kind.name, Some(place.kind.version))
     }
 
     /// The kind that a launch names, whether or not the host's settings take

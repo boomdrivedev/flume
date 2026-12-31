@@ -7,7 +7,7 @@
 //! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 //! `[host] kinds`, the managed layer's alone, says which kinds the host
 //! takes, `{ only = [..] }` or `{ except = [..] }`, each kind a source and
-//! a name, every kind where it is left out
+//! a name, with a version or none, every kind where it is left out
 //! (a-launch-is-offered-only-to-hosts-that-can-take-it).
 //!
 //! The configuration's `[host] agents` is the bound on agents running
@@ -151,7 +151,7 @@
 //! is no source, and one that cannot be listed fails the configuration as
 //! a `config.toml` that cannot be read does. flume writes nothing there.
 
-use crate::profiles::kinds::weir::{source_and_name, source_fault};
+use crate::profiles::kinds::weir::{named_with_source, source_fault};
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, ContextSource, HostConfiguration, HostSource,
     HostSourceRead, KindSessions, KindSettings, KindsTaken, LabelFrom, LabelHeld, LeftOut,
@@ -2613,10 +2613,10 @@ fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
 
 /// `[host] kinds`, the kinds that the host takes: a table of one list, `only`
 /// or `except`, of one kind at least, each a source and a name, `flume/fix`,
-/// read by weir's reader of a kind's name; every kind where the table gives
-/// none. A name with no source or with a version is refused, since the list
-/// is matched on the source and the name that a kind resolved to, and so is
-/// each other form, naming its key.
+/// with a version or none, read by weir's reader of a kind's name; every kind
+/// where the table gives none. A name with no source is refused, since the
+/// list is matched on the identity that a kind resolved to, and so is each
+/// other form, naming its key.
 fn kinds_taken_of(host: &Table) -> Result<KindsTaken, String> {
     const FORMS: &str =
         "it is { only = [\"flume/fix\"] } or { except = [\"flume/fix\"] }, one of the two";
@@ -2637,7 +2637,7 @@ fn kinds_taken_of(host: &Table) -> Result<KindsTaken, String> {
             let text = kind
                 .as_str()
                 .ok_or_else(|| refused(format!("{kind} is not a kind's name")))?;
-            source_and_name(text).map_err(refused)
+            named_with_source(text).map_err(refused)
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(match key.as_str() {
@@ -3628,9 +3628,9 @@ mod tests {
             HostConfig::layers("[host]\nkinds = { only = [\"timber/apply\"] }\n", None).unwrap();
         let only = "this computer's settings take only timber/apply";
         assert_eq!(config.kinds_taken.words().as_deref(), Some(only));
-        assert_eq!(config.kinds_taken.refuses("timber", "apply"), None);
+        assert_eq!(config.kinds_taken.refuses("timber", "apply", Some(1)), None);
         for (source, name) in [("flume", "fix"), ("timber", "tomorrow"), ("repo", "apply")] {
-            let refused = config.kinds_taken.refuses(source, name);
+            let refused = config.kinds_taken.refuses(source, name, Some(1));
             assert_eq!(refused.as_deref(), Some(only), "{source}/{name}");
         }
         assert_eq!(
@@ -3642,12 +3642,12 @@ mod tests {
         let config = HostConfig::layers(except, None).unwrap();
         let no = "this computer's settings take no timber/apply or flume/fix";
         for (source, name) in [("timber", "apply"), ("flume", "fix")] {
-            let refused = config.kinds_taken.refuses(source, name);
+            let refused = config.kinds_taken.refuses(source, name, Some(1));
             assert_eq!(refused.as_deref(), Some(no), "{source}/{name}");
         }
         for (source, name) in [("timber", "tomorrow"), ("repo", "apply")] {
             assert_eq!(
-                config.kinds_taken.refuses(source, name),
+                config.kinds_taken.refuses(source, name, Some(1)),
                 None,
                 "{source}/{name}"
             );
@@ -3656,7 +3656,39 @@ mod tests {
         let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
         assert_eq!(none.kinds_taken, KindsTaken::Every);
         assert_eq!(none.kinds_taken.words(), None);
-        assert_eq!(none.kinds_taken.refuses("timber", "apply"), None);
+        assert_eq!(none.kinds_taken.refuses("timber", "apply", Some(1)), None);
+    }
+
+    /// The same requirement's "A version": an entry with one names that
+    /// version alone, and one without names each.
+    #[test]
+    fn a_version_of_an_entry_names_that_version_alone() {
+        let read = |kinds: &str| {
+            HostConfig::parse(&format!("[host]\nkinds = {{ {kinds} }}\n"))
+                .unwrap()
+                .kinds_taken
+        };
+        let one = "this computer's settings take only timber/apply@1";
+        let only = read("only = [\"timber/apply@1\"]");
+        assert_eq!(only.refuses("timber", "apply", Some(1)), None);
+        let said = format!("{one}, not timber/apply@2");
+        assert_eq!(only.refuses("timber", "apply", Some(2)), Some(said));
+        assert_eq!(only.refuses("flume", "fix", Some(1)).as_deref(), Some(one));
+        // No version named yet: it is judged once it resolves.
+        assert_eq!(only.refuses("timber", "apply", None), None);
+
+        let except = read("except = [\"timber/apply@1\"]");
+        assert_eq!(
+            except.refuses("timber", "apply", Some(1)).as_deref(),
+            Some("this computer's settings take no timber/apply@1")
+        );
+        assert_eq!(except.refuses("timber", "apply", Some(2)), None);
+        assert_eq!(except.refuses("timber", "apply", None), None);
+
+        // Old and new side by side, and an entry of each version.
+        let both = read("only = [\"timber/apply@1\", \"timber/apply@2\", \"flume/fix\"]");
+        assert_eq!(both.refuses("timber", "apply", Some(2)), None);
+        assert_eq!(both.refuses("flume", "fix", Some(9)), None);
     }
 
     /// The same requirement's "Any other form".
@@ -3673,7 +3705,9 @@ mod tests {
             "{ only = \"flume/fix\" }",
             "{ only = [3] }",
             "{ only = [\"fix\"] }",
-            "{ only = [\"flume/fix@3\"] }",
+            "{ only = [\"fix@3\"] }",
+            "{ only = [\"flume/fix@0\"] }",
+            "{ only = [\"flume/fix@*\"] }",
             "{ only = [\"flume/*\"] }",
             "{ except = [\"*\"] }",
             "{ except = [\"flume/fix\", \"\"] }",

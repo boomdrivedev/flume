@@ -64,6 +64,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_older_places_setup_is_not_run_again,
         },
         Scenario {
+            name: "kinds taken: an_entry_with_a_version_is_judged_by_the_version_that_a_name_resolves_to: the version that the locks choose is refused under `only` of another and under `except` of it, an offer's too, the words naming both versions where they differ",
+            cites: &["4", "102"],
+            run: an_entry_with_a_version_is_judged_by_the_version_that_a_name_resolves_to,
+        },
+        Scenario {
+            name: "kinds taken: an_older_places_version_is_judged_at_its_next_start_and_resume: a place whose version the settings left out starts and resumes no stage, and goes on once an entry names it",
+            cites: &["27", "32"],
+            run: an_older_places_version_is_judged_at_its_next_start_and_resume,
+        },
+        Scenario {
             name: "kinds taken: status_says_once_which_kinds_the_host_takes: the host's part gives the settings' words, none where they take every kind, and a repository's part refuses each kind that is not taken",
             cites: &["4"],
             run: status_says_once_which_kinds_the_host_takes,
@@ -71,15 +81,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// The kinds `spelled`, each `<source>/<name>`, as the host's settings list
+/// The kinds `spelled`, each `<source>/<name>` or `<source>/<name>@<version>`, as the host's settings list
 /// them.
 fn listed(spelled: &[&str]) -> Vec<KindNamed> {
     let named = |spelled: &&str| {
-        let (source, name) = spelled.split_once('/').expect("a source and a name");
+        let (source, rest) = spelled.split_once('/').expect("a source and a name");
+        let (name, version) = match rest.split_once('@') {
+            Some((name, version)) => (name, Some(version.parse().expect("a version"))),
+            None => (rest, None),
+        };
         KindNamed {
             source: Some(source.into()),
             name: name.into(),
-            version: None,
+            version,
             spelled: spelled.to_string(),
         }
     };
@@ -281,8 +295,8 @@ fn an_older_places_next_start_is_refused_and_keeps_its_work(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
-    let work = world.commit("fix/one", &["src/lib.rs"]);
     taken(&world.engine().stop(&id, true))?;
+    let work = world.commit("fix/one", &["src/lib.rs"]);
     only(&world, &["timber/apply"]);
     world.terminal.log.clear();
     let retry = || {
@@ -363,6 +377,96 @@ fn an_older_places_setup_is_not_run_again(_: &()) -> Outcome {
     let waiting = world.status(&id)?.waiting_on.ok_or("it waits on nothing")?;
     let words = waiting.words.unwrap_or_default();
     ensure!(words.contains(ONLY_APPLY), "what it waits on: {words}");
+    Ok(())
+}
+
+fn an_entry_with_a_version_is_judged_by_the_version_that_a_name_resolves_to(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    holds(
+        &world,
+        "acme",
+        "/kinds/acme",
+        &[("review", 1, '1'), ("review", 2, '2')],
+    );
+    let entries = || {
+        vec![
+            entry("acme", "review", 1, &hash_of('1')),
+            entry("acme", "review", 2, &hash_of('2')),
+        ]
+    };
+    host_locks(&world, entries());
+    world.kinds.set_lock(REPOSITORY, entries());
+    // The locks choose review@2 for a name with no version.
+    let one = "this computer's settings take only acme/review@1";
+    let differs = format!("{one}, not acme/review@2");
+    only(&world, &["acme/review@1"]);
+    for kind in ["acme/review", "acme/review@2"] {
+        let words = refused(&world.engine.launch(&launch(kind, "one", Some("x"))))?;
+        ensure_eq!(words, differs, kind);
+    }
+    let words = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(words.as_str(), one, "another kind's refusal");
+    let mut offer = Offer::new("launch-review", 1, world.host.now() + 30 * 60);
+    offer.kind = "acme/review".into();
+    world.bring_offer(&offer);
+    world.decide_offers()?;
+    let declines = world.declines();
+    ensure!(
+        matches!(declines.as_slice(), [(_, _, _, lack, words)]
+            if lack == "kind" && words.starts_with(&format!("{differs}. "))),
+        "the declines: {declines:?}"
+    );
+    launched(
+        &world
+            .engine
+            .launch(&launch("acme/review@1", "one", Some("x"))),
+    )?;
+
+    except(&world, &["acme/review@2"]);
+    let words = refused(
+        &world
+            .engine
+            .launch(&launch("acme/review", "two", Some("x"))),
+    )?;
+    ensure_eq!(
+        words.as_str(),
+        "this computer's settings take no acme/review@2",
+        "the refusal under `except`"
+    );
+    launched(
+        &world
+            .engine
+            .launch(&launch("acme/review@1", "two", Some("x"))),
+    )?;
+    Ok(())
+}
+
+fn an_older_places_version_is_judged_at_its_next_start_and_resume(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = hibernated_talk(&world, "one")?;
+    let from = world
+        .held(&id)
+        .and_then(|held| held.place.kind_from.clone())
+        .ok_or("the place names no kind")?;
+    let at = &from.identity;
+    let next = format!("{}/{}@{}", at.source, at.name, at.version + 1);
+    only(&world, &[&next]);
+    world.terminal.log.clear();
+    let differs = format!("this computer's settings take only {next}, not {at}");
+    let words = refused(&world.engine().resume(&id))?;
+    ensure!(words.contains(&differs), "the resume's refusal: {words}");
+    let retry = || {
+        world
+            .engine()
+            .retry(&id, Retry::Stage("talk".into()), None, false)
+    };
+    let words = refused(&retry())?;
+    ensure!(words.contains(&differs), "the start's refusal: {words}");
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    only(&world, &[&next, &at.to_string()]);
+    taken(&retry())?;
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened then");
     Ok(())
 }
 

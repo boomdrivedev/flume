@@ -15,9 +15,11 @@ use std::collections::BTreeMap;
 /// Which kinds the host's configuration has it take, `[host] kinds`, the
 /// managed layer's alone
 /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
-/// Each is a source and a name, at any version, matched on the identity
-/// that a kind's name resolved to. A kind that no list names is refused
-/// under `Only` and taken under `Except`, and the default takes each.
+/// Each is a source and a name, and a version where the entry gives one,
+/// matched on the identity that a kind's name resolved to. An entry with no
+/// version names each version, and one with a version that one alone. A kind
+/// that no list names is refused under `Only` and taken under `Except`, and
+/// the default takes each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum KindsTaken {
     #[default]
@@ -49,19 +51,32 @@ impl KindsTaken {
         }
     }
 
-    /// Why the kind `name` of `source` is not taken, none where it is.
-    pub fn refuses(&self, source: &str, name: &str) -> Option<String> {
-        let names = |kinds: &[KindNamed]| {
-            kinds
+    /// Why the kind `name` of `source` is not taken at `version`, none where
+    /// it is. With no version, one that a name leaves open, it is refused
+    /// only where no version of it is taken. The words add the kind's own
+    /// version where the list takes others of it alone.
+    pub fn refuses(&self, source: &str, name: &str, version: Option<u32>) -> Option<String> {
+        let mut listed = match self {
+            KindsTaken::Every => return None,
+            KindsTaken::Only(kinds) | KindsTaken::Except(kinds) => kinds
                 .iter()
-                .any(|kind| kind.source.as_deref() == Some(source) && kind.name == name)
+                .filter(|kind| kind.source.as_deref() == Some(source) && kind.name == name)
+                .map(|kind| kind.version)
+                .peekable(),
         };
-        let taken = match self {
-            KindsTaken::Every => true,
-            KindsTaken::Only(kinds) => names(kinds),
-            KindsTaken::Except(kinds) => !names(kinds),
-        };
-        self.words().filter(|_| !taken)
+        let others = listed.peek().is_some();
+        let words = self.words()?;
+        match (self, version) {
+            (KindsTaken::Only(_), None) if others => None,
+            (KindsTaken::Only(_), Some(asked)) if others => {
+                let named = listed.any(|of| of.is_none_or(|of| of == asked));
+                (!named).then(|| format!("{words}, not {source}/{name}@{asked}"))
+            }
+            (KindsTaken::Only(_), _) => Some(words),
+            _ => listed
+                .any(|of| of.is_none() || of == version)
+                .then_some(words),
+        }
     }
 }
 
