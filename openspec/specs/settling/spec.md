@@ -1893,7 +1893,7 @@ A read of the status that waits for another tool about one place for 5 seconds S
 
 #### Scenario: Ten statuses over a silent claim store
 
-- **WHEN** the unit test `a_status_answers_while_the_claim_store_stays_silent` has the fake claim store hold every ask, changes the priority of a place that delivers claims and of a fix, and asks status ten times, with the keeper's bounds a fraction of a second
+- **WHEN** the unit test `a_status_answers_while_the_claim_store_stays_silent` changes the priority of a place that delivers claims and of a fix, has the fake claim store hold every ask, and asks status ten times, with the keeper's bounds a fraction of a second
 - **THEN** each answer comes in time with both priorities, the place that delivers claims says that a tool has not answered and the fix does not, one read alone waits for the store, a later change of the fix shows, and once the store answers the first place is given as read anew
 
 ### Requirement: An ask's read of the status ends within 20 seconds
@@ -1902,7 +1902,7 @@ An ask SHALL wait for one read of the status 20 seconds at most, whatever holds 
 
 #### Scenario: A silent merge queue holds the whole read
 
-- **WHEN** the unit test `a_status_answers_while_the_merge_queue_stays_silent` has the fake merge queue hold each read of a repository before anything was read, asks status, lets it answer, holds it again, changes a place and asks ten times
+- **WHEN** the unit test `a_status_answers_while_the_merge_queue_stays_silent` has the fake merge queue hold each read of a repository before anything was read, asks status, lets it answer, changes a place, holds it again and asks ten times
 - **THEN** the first ask is refused in time, each of the ten gives the place as read last, one read alone waits, and once the merge queue answers the status holds the change
 
 ### Requirement: No wait on another tool about one place holds another place
@@ -1911,8 +1911,8 @@ An ask SHALL wait for one read of the status 20 seconds at most, whatever holds 
 
 #### Scenario: A silent claim store holds no other place
 
-- **WHEN** the unit test `a_silent_claim_store_holds_no_message_and_no_other_place` holds the settle of a place that delivers claims at the fake claim store, and settles another place whose stage delivered
-- **THEN** the other place moves on while the first settle is held
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_and_no_other_place` holds the settle of a place that delivers claims at the fake claim store, and settles a place of a repository that binds none, whose stage delivered
+- **THEN** the other place's next stage begins while the first settle is held
 
 #### Scenario: A silent claim store holds no other start
 

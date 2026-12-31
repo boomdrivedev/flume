@@ -1378,6 +1378,8 @@ pub(crate) mod tests {
     /// host's own runtime and the system's clock.
     fn on_the_clock<F: Future<Output = ()>>(world: World, test: impl FnOnce(Host) -> F) {
         let runtime = weir_resident::tasks::runtime(crate::resident::BLOCKING);
+        // flume host keeps the watch, so an act settles nothing before it.
+        world.keep_watch();
         runtime.expect("flume host's runtime").block_on(async {
             let tasks = Tasks::new();
             let host = Host::over(world, &tasks);
@@ -1418,10 +1420,13 @@ pub(crate) mod tests {
             let before = in_time(&host).await;
             assert_eq!(of(&before, &draft), (0, false));
 
-            // The store takes each ask from now on and answers none.
-            let gate = Opens(host.world.claim_store.hold_asks());
+            // The store takes each ask from now on and answers none. The acts
+            // come first, since the answer of each asks the store itself.
             for place in [&draft, &fix] {
                 host.prioritise(place, 5).await;
+            }
+            let gate = Opens(host.world.claim_store.hold_asks());
+            for place in [&draft, &fix] {
                 host.changes.tell([Named::Place(place.0.clone())]);
             }
             for n in 0..10 {
@@ -1475,9 +1480,10 @@ pub(crate) mod tests {
             assert!(!late(&in_time(&host).await[0]));
 
             // Each ask gives what was read, and starts no read beside the one
-            // that waits.
-            let gate = Opens(host.world.queue.hold_repository_reads());
+            // that waits. The act comes first, since its answer asks the merge
+            // queue itself.
             host.prioritise(&one, 5).await;
+            let gate = Opens(host.world.queue.hold_repository_reads());
             host.changes.tell([Named::Place(one.0.clone())]);
             for n in 0..10 {
                 assert!(late(&in_time(&host).await[0]), "ask {n}");

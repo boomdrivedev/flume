@@ -7634,8 +7634,9 @@ mod tests {
     #[test]
     fn a_silent_claim_store_holds_no_message_and_no_other_place() {
         use flume_conformance::engine::proposing_stages::paper;
-        use flume_conformance::engine::world::{kind, stage, World, REPOSITORY};
-        use flume_seams::{Deliverable, StageState};
+        use flume_conformance::engine::world::{kind, launch, launched, stage, World, REPOSITORY};
+        use flume_seams::{Binding, Deliverable, Launch, StageState};
+        const OTHER: &str = "/other";
         let world = Arc::new(World::new());
         world.bind_claims();
         let commits = || Some(Deliverable::Commits);
@@ -7643,10 +7644,27 @@ mod tests {
             stage("one", commits(), "{{brief}}"),
             stage("two", commits(), "{{brief}}"),
         ];
-        let kinds = vec![paper(true), kind("beta", false, stages)];
-        world.kinds.set_kinds(REPOSITORY, kinds);
+        world.kinds.set_kinds(REPOSITORY, vec![paper(true)]);
         let a = launched_place(&world, "paper", "a", "draft");
-        let b = launched_place(&world, "beta", "b", "one");
+        // The other repository binds no claim store, so no start of B asks one.
+        world.git.init(OTHER, "main");
+        world
+            .kinds
+            .set_kinds(OTHER, vec![kind("beta", false, stages)]);
+        let bound = world.held(&a).expect("A").place.binding;
+        let none = Binding {
+            claims: None,
+            ..bound
+        };
+        world.kinds.set_binding(OTHER, none);
+        let given = Launch {
+            repository: OTHER.into(),
+            ..launch("beta", "b", Some("do it"))
+        };
+        let b = launched(&world.engine.launch(&given)).expect("B").place;
+        world.settle(&b);
+        assert!(at(&world, &b, "one", StageState::Begun));
+        world.host.advance(60);
         world.keep_watch();
         let gate = Opens(world.claim_store.hold_asks());
         delivers(&world, "paper", "a", "a.md");
@@ -7670,18 +7688,15 @@ mod tests {
             let settle = {
                 let (world, b) = (world.clone(), b.clone());
                 core(&tasks, move || {
-                    world.commit("beta/b", &["b.rs"]);
+                    world.git.commit(OTHER, "beta/b", &["b.rs"]);
+                    world.settle(&b);
                     world.settle(&b);
                 })
             };
             let settled = tokio::time::timeout(WITHIN, settle).await;
             let settled = settled.expect("B's settle waits for the claim store");
             settled.expect("a core");
-            assert_ne!(
-                world.stage_state(&b, "one"),
-                Some(StageState::Begun),
-                "B moved on"
-            );
+            assert!(at(&world, &b, "two", StageState::Begun), "B moved on");
             assert!(!settling.is_finished(), "A's settle is held");
             gate.0.open();
             let settled = settling.await.expect("A's settle ends");
