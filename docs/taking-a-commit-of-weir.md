@@ -34,6 +34,7 @@ Then:
 
 - **LiveStore.** Where weir's `Cargo.toml` names another commit of
   `livestore-contrib`, move flume's the same way, so both build one crate.
+  `.config/headwater.toml` names the branch that must hold that commit.
 - **A crate that came or went.** Give it its entry in
   `nix/packages/git-crates.nix`, or take the entry out. `nix:test` names it.
 - **The generated Rust.** Where weir's generator changed, write it again:

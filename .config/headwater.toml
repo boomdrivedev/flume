@@ -10,3 +10,9 @@ identities = [
   "pkg:github/boomdrivedev/weir",
 ]
 branch = "main"
+
+# LiveStore's Rust crates, at the commit that weir takes. That commit is on
+# this branch and not on the repository's main.
+[[git]]
+identities = ["pkg:github/afterthought/livestore-contrib"]
+branch = "rust-write-cost-for-pins"

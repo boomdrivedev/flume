@@ -270,10 +270,11 @@ a Markdown file for its words or its form, a record's number among them
 ### Requirement: Main holds no commit that a producer's main lacks
 
 `root:pins` SHALL run `headwater check` over `.config/headwater.toml`,
-which names the branch `main` for each repository of the family that a
-lock of Cargo, devenv or the flake records. The task SHALL carry no
-layer. `main` alone SHALL require it, by its name, and `main`'s list
-SHALL hold it as a comment until the gate can reach GitHub
+which names `main` for each repository of the family that a lock of
+Cargo, devenv or the flake records, and `rust-write-cost-for-pins` for
+`livestore-contrib`. The task SHALL carry no layer. `main` alone SHALL
+require it, by its name, and `main`'s list SHALL hold it as a comment
+until the gate can reach GitHub
 (`each-pin-on-main-is-on-its-dependency-channel`).
 
 #### Scenario: A commit of another repository's bolt
