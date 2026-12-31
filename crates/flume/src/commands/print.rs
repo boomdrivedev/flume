@@ -2868,8 +2868,16 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
             "  stream {}, priority {}: {room}",
             stream.name, stream.priority
         ));
+        let known_as = stream
+            .known_as
+            .as_ref()
+            .map(|name| {
+                let terminal = &stream.multiplexer.profile;
+                format!(", which {terminal} knows as {name}")
+            })
+            .unwrap_or_default();
         lines.push(format!(
-            "    its agents open in {}",
+            "    its agents open in {}{known_as}",
             session_words(&stream.session)
         ));
         lines.extend(named_lines(stream));
@@ -3735,6 +3743,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4430,6 +4439,7 @@ mod tests {
             reserves: Reserves::None,
             refused: refused.map(str::to_string),
             view_refused: view_refused.map(str::to_string),
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4500,6 +4510,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4539,6 +4550,17 @@ mod tests {
                 "    it names the session work-design for the kind inquiry (from managed), the kind research (from managed) and the stage release.review (from local)",
                 "    it names the session work-review for the stage change.verify (from managed)",
             ]
+        );
+        let known = host_lines(&HostStatus {
+            streams: vec![StreamStatus {
+                known_as: Some("work-1".into()),
+                ..stream(vec![], vec![])
+            }],
+            ..HostStatus::default()
+        });
+        assert_eq!(
+            known[2],
+            "    its agents open in the session work, the stream's name, which mux knows as work-1"
         );
         let other = "streams.work.kinds.research.pool: a stream's table for a kind holds the session its agents open in and its stages' tables alone";
         let theirs = "streams.work.kinds.release.stages.review.session: the session office the stream work names for the stage release.review is the stream personal's, its own session, and a session a stream names for a kind or a stage is that stream's alone";
@@ -9138,6 +9160,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -9181,6 +9204,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -9224,6 +9248,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -9659,6 +9684,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -9880,6 +9906,7 @@ mod tests {
             reserves,
             refused: refused.map(str::to_string),
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -10021,6 +10048,7 @@ mod tests {
             reserves: Reserves::Held,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -10152,6 +10180,7 @@ mod tests {
             reserves: Reserves::Held,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: Some("work".into()),
             threshold: None,
@@ -10279,6 +10308,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: pool.map(str::to_string),
             threshold,

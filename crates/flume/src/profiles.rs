@@ -674,6 +674,16 @@ pub fn terminal_profiles() -> Vec<String> {
     ]
 }
 
+/// Why the terminal profile `terminal` can give no session the name
+/// `session`, with what may stand in one; none for a name that its terminal
+/// takes, and for a terminal that no profile here checks a name for.
+pub fn session_refused(terminal: &str, session: &str) -> Option<String> {
+    match terminal {
+        terminal::herdr::NAME => terminal::herdr::session_refused(session),
+        _ => None,
+    }
+}
+
 /// The terminal profile that `name` binds for the host, or a refusal that
 /// names the profiles there are. The profile keeps what it makes in the
 /// records that `records` gives by its name, and the files that another

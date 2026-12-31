@@ -148,10 +148,24 @@ the stream
 - **WHEN** the engine scenario `a_drives_stream_takes_the_hosts_settings` gives `[host] agents = 4` and `pool = "work"`, attaches the host to `drv-a`, named `vpp`, and launches a fix naming `drv-a`
 - **THEN** its agent opens in the session `vpp`, from `stream-name`, on an account of `work`, and status gives `vpp` at priority zero with no bound of its own, its multiplexer from `host` and its title `vpp` from `stream-name`
 
+#### Scenario: Drives of any name
+
+- **WHEN** the engine scenario `drives_of_any_name_beside_each_other` attaches the host to `drv-a`, named `Test bakery`, which the terminal knows by another name, and to `drv-b`, named `Test-bakery`, and launches a fix naming each
+- **THEN** each fix's agent opens in the session of its drive's name, an open of each name shows it under that name as its title, and status gives the terminal's name for `Test bakery` alone
+
 #### Scenario: The host declares the drive's stream
 
 - **WHEN** the engine scenario `a_declared_drives_stream_keeps_its_settings` declares `[streams.vpp]` with `agents = 1`, attaches the host to `drv-a`, named `vpp`, and launches two fixes naming `drv-a`
 - **THEN** both fixes run in `vpp`, from `drive`, one agent runs, and the other fix waits on the host naming `vpp`'s bound of one
+
+### Requirement: A drive given another name keeps its running sessions
+
+Where a drive gets another name while a place of it lives, the place SHALL keep its stream, and each agent of it, a later stage's among them, SHALL open in that stream's session. An open by that session's name SHALL show it, though the host no longer has the stream, until the place's work is over. A place launched after SHALL run in the stream of the new name (`each-place-runs-in-one-stream-that-the-host-declares`).
+
+#### Scenario: A change across a new name
+
+- **WHEN** the engine scenario `a_drive_given_another_name` launches a change on `vpp`, and names the drive `atlas` before its next stage
+- **THEN** that stage's agent opens in `vpp`, an open of `vpp` shows it, a new fix opens in `atlas`, and once the change is dropped an open of `vpp` is refused
 
 ### Requirement: A stream states a threshold on its pool's accounts
 

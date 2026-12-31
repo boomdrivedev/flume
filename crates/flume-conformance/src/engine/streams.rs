@@ -124,6 +124,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_drives_stream_takes_the_hosts_settings,
         },
         Scenario {
+            name: "streams: a drive's stream the host does not declare has the drive's name as it is, whatever a person wrote, two alike beside each other each in its own session, and status gives the name a terminal knows it by where that differs",
+            cites: &["143", "56"],
+            run: drives_of_any_name_beside_each_other,
+        },
+        Scenario {
+            name: "streams: a drive given another name leaves a place's agents, the next stage's too, in the session they run in, which a person opens until the place is over, and a new place takes the new name's",
+            cites: &["143", "186"],
+            run: a_drive_given_another_name,
+        },
+        Scenario {
             name: "streams: a drive's stream the host declares keeps its own bound, a second place of the drive waiting on it",
             cites: &["143", "70"],
             run: a_declared_drives_stream_keeps_its_settings,
@@ -1119,6 +1129,99 @@ fn a_drives_stream_takes_the_hosts_settings(_: &()) -> Outcome {
             }
         ),
         "vpp's multiplexer and title"
+    );
+    Ok(())
+}
+
+/// streams' "Drives of any name": `Test bakery` and `Test-bakery`, the
+/// first known to the terminal by another name.
+fn drives_of_any_name_beside_each_other(_: &()) -> Outcome {
+    let (one, two) = ("Test bakery", "Test-bakery");
+    let world = drives_named(&["drv-a", "drv-b"], &[("drv-a", one), ("drv-b", two)]);
+    world.host.set_host_display(Some("fake"), None, None);
+    world.terminal.knows_as(one, "Test-bakery-1");
+    for (short, drive, name) in [("one", "drv-a", one), ("two", "drv-b", two)] {
+        launched(&world.engine.launch(&naming(short, Some(drive))))?;
+        world.settle(&World::id("fix", short));
+        ensure_eq!(
+            world
+                .terminal
+                .opened_at(&World::identity("fix", short, "code", 1)),
+            Some(OpenIn::Session { name: name.into() }),
+            "where the fix of {name} opened"
+        );
+        let Answer::Opened(opened) = world.engine.open_session(Some(name)) else {
+            return Err(format!("the open of {name} opened nothing"));
+        };
+        ensure_eq!(
+            opened.title.map(|title| title.title),
+            Some(name.to_string()),
+            "the title of {name}'s window"
+        );
+    }
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered no status".into());
+    };
+    let known: Vec<(&str, &str, Option<&str>)> = host
+        .streams
+        .iter()
+        .filter(|stream| stream.name != DEFAULT_STREAM)
+        .map(|stream| {
+            (
+                stream.name.as_str(),
+                stream.title.title.as_str(),
+                stream.known_as.as_deref(),
+            )
+        })
+        .collect();
+    ensure_eq!(
+        known,
+        vec![(one, one, Some("Test-bakery-1")), (two, two, None)],
+        "each stream, its title and the name its terminal knows it by"
+    );
+    Ok(())
+}
+
+/// streams' "A drive given another name": a change of `vpp` whose next
+/// stage starts once the drive is `atlas`.
+fn a_drive_given_another_name(_: &()) -> Outcome {
+    let world = drives_named(&["drv-a"], &[("drv-a", "vpp")]);
+    launched(&world.engine.launch(&Launch {
+        drive: Some("drv-a".into()),
+        ..launch("change", "one", Some("plan it"))
+    }))?;
+    let id = World::id("change", "one");
+    world.settle(&id);
+    world.host.name_drive("drv-a", "atlas");
+    write_change(&world, "one");
+    world.settle(&id);
+    world.settle(&id);
+    let code = World::identity("change", "one", "code", 1);
+    ensure_eq!(
+        world.terminal.opened_at(&code),
+        Some(OpenIn::Session { name: "vpp".into() }),
+        "where the next stage's agent opened"
+    );
+    let Answer::Opened(opened) = world.engine.open_session(Some("vpp")) else {
+        return Err("the open of the session the place runs in opened nothing".into());
+    };
+    ensure_eq!(opened.stream.as_str(), "vpp", "the stream opened");
+    launched(&world.engine.launch(&naming("two", Some("drv-a"))))?;
+    world.settle(&World::id("fix", "two"));
+    ensure_eq!(
+        world
+            .terminal
+            .opened_at(&World::identity("fix", "two", "code", 1)),
+        Some(OpenIn::Session {
+            name: "atlas".into()
+        }),
+        "where a new place's agent opened"
+    );
+    world.engine.drop_place(&id, true);
+    world.settle(&id);
+    ensure!(
+        !matches!(world.engine.open_session(Some("vpp")), Answer::Opened(_)),
+        "a session no place runs in and no stream names opened"
     );
     Ok(())
 }

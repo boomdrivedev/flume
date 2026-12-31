@@ -885,6 +885,15 @@ pub trait Terminal: Send + Sync {
         Ok(None)
     }
 
+    /// The name that the terminal knows the part named `session` by. Every
+    /// call that names a part takes flume's name for it, and a profile whose
+    /// terminal does not take every name makes one from it here: always the
+    /// same for one name, and another for each other name. By default it is
+    /// `session` itself.
+    fn session_name(&self, session: &str) -> String {
+        session.to_string()
+    }
+
     /// The part named `session`, the terminal's own when none, shown to
     /// a person in `view`: a terminal view answers a command or a
     /// refusal, and the app's view shown or a refusal.

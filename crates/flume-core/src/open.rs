@@ -53,7 +53,10 @@ impl Engine {
             }
             Some(session) => match found(session, &streams, &declared) {
                 Ok(found) => found,
-                Err(refused) => return Answer::refused(refused),
+                Err(refused) => match self.found_of_a_place(session, &streams) {
+                    Some(found) => found,
+                    None => return Answer::refused(refused),
+                },
             },
         };
         let named = streams.get(&found.stream).and_then(|room| {
@@ -63,6 +66,27 @@ impl Engine {
                 .find(|named| named.name == name)
         });
         self.show_session(found, named)
+    }
+
+    /// The session `session` where it is the own one of a stream that a
+    /// live place still runs in and that the host no longer has, as a
+    /// drive's stream once the drive has another name: the place's agents
+    /// stay in that session, so a person can still open it.
+    fn found_of_a_place(
+        &self,
+        session: &str,
+        streams: &BTreeMap<String, StreamRoom>,
+    ) -> Option<Found> {
+        let stands = !streams.contains_key(session)
+            && self
+                .every_held()
+                .iter()
+                .any(|held| held.phase == Phase::Live && held.place.stream.name == session);
+        stands.then(|| Found {
+            stream: session.to_string(),
+            session: StreamRoom::default().own_session(session),
+            title: own_title(session, None),
+        })
     }
 
     /// The session `found` shows, in its stream's view, through its

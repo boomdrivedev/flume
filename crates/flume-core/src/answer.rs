@@ -2208,6 +2208,10 @@ impl RoomWanted {
 pub struct StreamStatus {
     pub name: String,
     pub session: SessionHeld,
+    /// The name that the stream's terminal knows `session` by, where it is
+    /// another than the session's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_as: Option<String>,
     #[serde(default)]
     pub sessions: Vec<NamedSession>,
     #[serde(default)]
