@@ -43,8 +43,8 @@
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
 use crate::machine::asks::runs::{
-    AgentStarted, BegunAfter, DialogKept, EndedQuiet, FailureAdded, OpenSeen, OutlivesBegun,
-    OutlivesReported, PromptReceived, SendingClaimed, SendingTaken, StartEnds,
+    send_refused, AgentStarted, BegunAfter, DialogKept, EndedQuiet, FailureAdded, OpenSeen,
+    OutlivesBegun, OutlivesReported, PromptReceived, SendingClaimed, SendingTaken, StartEnds,
 };
 use crate::observe::room_words;
 use crate::reading::shown;
@@ -315,8 +315,7 @@ impl Engine {
             match answer {
                 Sent::Sent | Sent::Unknown { .. } => sent = true,
                 Sent::Refused { reason } => {
-                    let failure =
-                        format!("the terminal did not send {identity} its prompt: {reason}");
+                    let failure = send_refused(identity, &reason);
                     self.never_begun(id, &held, &start);
                     self.ask(id, FailureAdded { failure });
                     return true;

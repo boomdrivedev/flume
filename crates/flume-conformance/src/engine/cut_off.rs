@@ -95,6 +95,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_end_that_is_explained,
         },
         Scenario {
+            name: "cut off: a start that the ending terminal refused, did not answer, never brought up or gave no prompt in the last moments is said to be cut off by the stop, and one whose files were not written, or an hour before, is not",
+            cites: &["45", "77", "130"],
+            run: a_start_that_the_terminal_failed,
+        },
+        Scenario {
             name: "cut off: once flume host was asked to end, room that an agent's end frees starts no stage that waits for it, a delivered stage's next one starts nothing, and both start by themselves at the next run",
             cites: &["45", "77", "130"],
             run: nothing_opens_at_the_end,
@@ -555,6 +560,96 @@ fn an_end_that_is_explained(_: &()) -> Outcome {
         "what a place whose caller stopped its agent waits on"
     );
     ensure_eq!(reworded(&world), 0, "the changes of a question's words");
+    Ok(())
+}
+
+/// How a terminal that ends fails a start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fails {
+    Refused,
+    Unanswered,
+    NotUp,
+    NoPrompt,
+    /// flume's own failure: a file of the start's was not written.
+    NoFiles,
+}
+
+/// A place whose code never began, since its start failed as `fails` says,
+/// `before` seconds before flume host ended.
+fn failed_before_the_host(world: &World, fails: Fails, before: Seconds) -> Result<PlaceId, String> {
+    host_looks(world)?;
+    let id = World::id("fix", "one");
+    match fails {
+        Fails::Refused => world.terminal.refuse_opens("the terminal ends"),
+        Fails::Unanswered => world.terminal.leave_next_unanswered("the terminal ends"),
+        Fails::NotUp => world.terminal.opens_never_come_up("nothing"),
+        Fails::NoPrompt => world.terminal.answer_sends(Some(Sent::Refused {
+            reason: "the terminal ends".into(),
+        })),
+        Fails::NoFiles => world.agent.own_file_at("/elsewhere/own.json"),
+    }
+    let answer = world.engine.launch(&launch("fix", "one", Some("a brief")));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        format!("code whose start fails, {fails:?}: {answer:?}")
+    );
+    let on = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+    ensure_eq!(
+        (on.why, on.cut_off_by),
+        (Waits::NeverBegun, None),
+        format!("what the place waits on before the stop, {fails:?}")
+    );
+    let since = world
+        .held(&id)
+        .and_then(|held| held.stages[0].since)
+        .ok_or("code has no since")?;
+    let gone = world.host.now().saturating_sub(since);
+    ensure!(gone <= before, "the settle took {gone} seconds");
+    world.host.advance(before - gone);
+    world.engine().end_own_watch();
+    Ok(id)
+}
+
+fn a_start_that_the_terminal_failed(_: &()) -> Outcome {
+    let says = "never begun: The computer restarted before the agent began.";
+    for fails in [
+        Fails::Refused,
+        Fails::Unanswered,
+        Fails::NotUp,
+        Fails::NoPrompt,
+    ] {
+        let world = World::new();
+        let id = failed_before_the_host(&world, fails, 60)?;
+        let asked = waits(&world, &id)?.pop().ok_or("nothing is asked")?;
+        world
+            .terminal
+            .left_nothing(&World::identity("fix", "one", "code", 1));
+        let opens = opened(&world);
+        computer_restarts(&world);
+        let by = Some(CutOff::ComputerStopped);
+        let now = waits_on(&world, &id, Waits::NeverBegun, by, says)
+            .map_err(|why| format!("{fails:?}: {why}"))?;
+        ensure_eq!(now.id, asked.id, format!("the question, {fails:?}"));
+        ensure_eq!(opened(&world), opens, format!("the opens, {fails:?}"));
+        world
+            .restarts_as_it_stood(&id)
+            .map_err(|why| format!("{fails:?}: {why}"))?;
+    }
+    for (fails, before) in [(Fails::NoFiles, 60), (Fails::Refused, 3600)] {
+        let world = World::new();
+        let id = failed_before_the_host(&world, fails, before)?;
+        let words = world.status(&id)?.waiting_on.and_then(|on| on.words);
+        computer_restarts(&world);
+        let on = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+        ensure_eq!(
+            (on.why, on.cut_off_by, on.words),
+            (Waits::NeverBegun, None, words),
+            format!("what the place waits on after the stop, {fails:?}")
+        );
+        ensure_eq!(reworded(&world), 0, "the changes of a question's words");
+    }
     Ok(())
 }
 

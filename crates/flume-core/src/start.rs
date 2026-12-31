@@ -15,9 +15,9 @@ use crate::batch::Carries;
 use crate::context::{asks_a_command, ContextUnread, ContextWanted, StartContext};
 use crate::joined::LeftOpen;
 use crate::machine::asks::runs::{
-    AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered, OpeningEnded,
-    PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening, StageClaimed,
-    StartEnded, StartEnds,
+    open_refused, AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered,
+    OpeningEnded, PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening,
+    StageClaimed, StartEnded, StartEnds,
 };
 use crate::open_sessions::told;
 use crate::prompt::{
@@ -1878,7 +1878,7 @@ impl Engine {
                 Start::NeverBegun(identity)
             }
             Opened::Refused { reason } => {
-                let failure = format!("the terminal did not open {identity}: {reason}");
+                let failure = open_refused(&identity, &reason);
                 self.not_opened(id, &identity, failure);
                 Start::NotOpened(reason)
             }

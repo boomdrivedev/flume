@@ -763,7 +763,8 @@ impl Engine {
     /// last moments, where the computer stopped or its user signed out after
     /// that run. A stop asks every process to end at about one time, so an
     /// agent often ends before flume host, which then records its exit with
-    /// nothing yet to explain it. Where nothing else does, the stage's
+    /// nothing yet to explain it, and a terminal that ends fails what flume
+    /// host asked it to open. Where nothing else does, the stage's
     /// question says now that the stop cut its agent off
     /// ([`CutOffFound::explains`]). A run that wrote no end, as one that was
     /// killed, leaves nothing to judge
@@ -773,25 +774,25 @@ impl Engine {
         let Some(ended) = self.watched().and_then(|watched| watched.ended) else {
             return;
         };
-        let followed = |at: Option<Seconds>| at.is_some_and(|at| at > ended);
-        let by = if followed(self.host.booted_at()) {
-            CutOff::ComputerStopped
-        } else if followed(self.host.signed_in_at()) {
-            CutOff::UserSignedOut
-        } else {
+        let followed = |at: Option<Seconds>| at.filter(|at| *at > ended);
+        let stop = followed(self.host.booted_at())
+            .map(|at| (at, CutOff::ComputerStopped))
+            .or_else(|| followed(self.host.signed_in_at()).map(|at| (at, CutOff::UserSignedOut)));
+        let Some((until, by)) = stop else {
             return;
         };
         for held in self.known() {
-            for stage in &held.stages {
+            for (index, stage) in held.stages.iter().enumerate() {
                 let Some(start) = &stage.start else {
                     continue;
                 };
                 let found = CutOffFound {
                     identity: start.identity.clone(),
                     ended,
+                    until,
                     by,
                 };
-                if found.explains(stage) {
+                if found.explains(&held, index) {
                     self.ask(&held.place.id, found);
                 }
             }

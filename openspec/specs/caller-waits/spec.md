@@ -67,7 +67,7 @@ Where a stage was lost, or never began, because the computer stopped or its user
 
 ### Requirement: An end just before a stop is judged once more
 
-A stop asks every process to end at about one time, so an agent can end before flume host. At its first start after the computer started, or its user signed in, flume host SHALL judge once more each lost or never begun stage whose exit its last run recorded at most 90 seconds before that run's end. Where nothing else explains the exit, the stop cut the agent off, and the question SHALL say so by `QuestionWordsChanged`, under its id (`each-wait-of-a-place-on-its-caller-is-one-question`).
+A stop asks every process to end at about one time, so an agent can end before flume host. At its first start after the computer started, or its user signed in, flume host SHALL judge once more each stage that its last run recorded lost or never begun at most 90 seconds before that run's end. Where nothing else explains it, the stop cut the agent off, and the question SHALL say so by `QuestionWordsChanged` (`each-wait-of-a-place-on-its-caller-is-one-question`).
 
 #### Scenario: An agent that ended two seconds before flume host
 
@@ -88,6 +88,15 @@ A stop asks every process to end at about one time, so an agent can end before f
 
 - **WHEN** the engine scenario `cut off: an agent that ended in the last moments before a sign-out is said to be cut off by it, and one never begun by the computer's stop` ends each two seconds before flume host
 - **THEN** the first question says "You signed out while the agent was at work.", and the second "The computer restarted before the agent began."
+
+### Requirement: A stop explains a terminal that fails a start
+
+A stop ends the terminals too. A start that never began in the last run's last moments SHALL be judged once more where its terminal refused the open or the prompt, gave no answer, or never brought the agent up, and the stop's words SHALL take the place of the terminal's in its question. One that flume failed itself, its files not written, SHALL stay as it is.
+
+#### Scenario: A terminal that ends
+
+- **WHEN** the engine scenario `cut off: a start that the ending terminal refused, did not answer, never brought up or gave no prompt in the last moments is said to be cut off by the stop, and one whose files were not written, or an hour before, is not` fails a start in each way before flume host ends and the fake host reboots
+- **THEN** each of the first four questions says "The computer restarted before the agent began." under its id, the last two keep their words, and nothing is opened
 
 ### Requirement: flume host opens nothing once it was asked to end
 

@@ -585,35 +585,81 @@ pub(crate) const STOP_TAKES: Seconds = 90;
 pub(crate) struct CutOffFound {
     pub identity: Identity,
     pub ended: Seconds,
+    /// When the computer had started again, or its user signed in: what was
+    /// recorded from then on is a later run's.
+    pub until: Seconds,
     pub by: CutOff,
 }
 
+/// Why a start was not opened, where the terminal refused it for `reason`.
+pub(crate) fn open_refused(identity: &Identity, reason: &str) -> String {
+    format!("the terminal did not open {identity}: {reason}")
+}
+
+/// Why a start got no prompt, where the terminal refused it for `reason`.
+pub(crate) fn send_refused(identity: &Identity, reason: &str) -> String {
+    format!("the terminal did not send {identity} its prompt: {reason}")
+}
+
 impl CutOffFound {
-    /// Whether nothing but the stop explains how `stage` ended: it is lost or
-    /// never begun, no end of its own words, no act of somebody's and no close
-    /// of flume's ended its agent, its exit does not say why it came, and it
-    /// was recorded at most [`STOP_TAKES`] before that run ended.
-    pub(crate) fn explains(&self, stage: &StageHeld) -> bool {
+    /// Whether nothing but the stop explains how the stage at `index` ended: it
+    /// is lost or never begun, no end of its own words, no act of somebody's
+    /// and no close of flume's ended its agent, and in the last moments of that
+    /// run its agent's exit was recorded, which does not say why it came, or
+    /// its terminal failed to open it or to give it its prompt.
+    pub(crate) fn explains(&self, held: &HeldState, index: usize) -> bool {
+        let stage = &held.stages[index];
         let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
             return false;
         };
-        let unsaid = end.words.is_none() && end.unsettled.is_none();
+        if !matches!(stage.state, StageState::Lost | StageState::NeverBegun)
+            || start.stop_asked
+            || end.unsettled.is_some()
+        {
+            return false;
+        }
+        if terminal_failed(held, stage) {
+            return stage.since.is_some_and(|at| self.in_the_last_moments(at));
+        }
         let by_itself =
-            !start.stop_asked && start.ended_quiet_at.is_none() && start.outlives_since.is_none();
-        let exited = start.observed.as_ref().is_some_and(|of| {
-            let unexplained = matches!(
-                of.observation,
-                Observation::Exited {
-                    exit: Exit::Code { .. } | Exit::Ended | Exit::Gone
-                }
-            );
-            unexplained && of.at.saturating_add(STOP_TAKES) >= self.ended
-        });
-        matches!(stage.state, StageState::Lost | StageState::NeverBegun)
-            && unsaid
-            && by_itself
-            && exited
+            end.words.is_none() && start.ended_quiet_at.is_none() && start.outlives_since.is_none();
+        by_itself
+            && start.observed.as_ref().is_some_and(|of| {
+                let unexplained = matches!(
+                    of.observation,
+                    Observation::Exited {
+                        exit: Exit::Code { .. } | Exit::Ended | Exit::Gone
+                    }
+                );
+                unexplained && self.in_the_last_moments(of.at)
+            })
     }
+
+    /// Whether `at` is at most [`STOP_TAKES`] before that run ended, and
+    /// before the next one could begin.
+    fn in_the_last_moments(&self, at: Seconds) -> bool {
+        at.saturating_add(STOP_TAKES) >= self.ended && at < self.until
+    }
+}
+
+/// Whether the terminal failed the start of `stage`, which never began, as one
+/// that is ending does: it refused the open, gave no answer to it, never
+/// brought the agent up, or refused the prompt. A file of the start that was
+/// not written is no failure of the terminal's.
+fn terminal_failed(held: &HeldState, stage: &StageHeld) -> bool {
+    let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+        return false;
+    };
+    if stage.state != StageState::NeverBegun {
+        return false;
+    }
+    let begins = |words: &str, by: String| words.starts_with(&by);
+    if start.named {
+        let sends = |failure: &String| begins(failure, send_refused(&start.identity, ""));
+        return end.words.is_none() && held.failures.iter().any(sends);
+    }
+    let refused = |words: &String| begins(words, open_refused(&start.identity, ""));
+    start.unanswered.is_some() || end.words.as_ref().is_none_or(refused)
 }
 
 impl Decides for CutOffFound {
@@ -624,11 +670,11 @@ impl Decides for CutOffFound {
         let Some(index) = held.index_of(&self.identity).filter(|_| live) else {
             return Step::Keep(());
         };
-        let stage = &mut held.stages[index];
         // Its caller may have retried it since it was read.
-        if !self.explains(stage) {
+        if !self.explains(held, index) {
             return Step::Keep(());
         }
+        let stage = &mut held.stages[index];
         let begun = stage.state == StageState::Lost;
         if let Some(end) = &mut stage.end {
             end.words = Some(self.by.words(begun).to_string());
