@@ -456,7 +456,11 @@ the act refused after it took the move, its words say so. A claim that
 the act never took changed nothing, and the move is not done, with
 the act's words, as an answer that the terminal does not hand to the
 agent kept open for it. A move the act did not claim is not done, with
-the reason. A claim goes with its move's answer. A move
+the reason. A claim goes with its move's answer. An `answer`, a
+`retry` or an `ask` that comes while a retry that names the question is
+being taken, and each move that flume host did not take as it ends, gets
+no answer yet: flume host does it at its next look, or once it runs
+again, so nobody makes it twice. A move
 of a place the store does not hold is the store's error, and flume host
 says it once while it stands. A tidied place stays registered while it
 holds one, as it does for its pending ends.

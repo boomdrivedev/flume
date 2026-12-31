@@ -218,6 +218,20 @@ The act's claim SHALL reserve the move in the place, and the act's first write t
 - **WHEN** a move is taken, its act then refuses, and flume host stops before the answer
 - **THEN** the move is answered done after the start, without the act's words, which memory alone held
 
+### Requirement: A move that comes at a wrong moment waits
+
+A member's `answer`, `retry` or `ask` that flume host reads while a retry of its place that names its question runs, and any move not taken once flume host was asked to end, SHALL get no answer and SHALL change nothing. flume host SHALL say so in a line. Its next run that finds neither SHALL do the move while its question takes it, so nobody sends the words again.
+
+#### Scenario: While a retry runs
+
+- **WHEN** the unit test `a_members_words_wait_while_a_retry_that_names_its_question_runs` makes a member's `answer` to a stop-short, and a member's `retry` of a lost stage, and has the moves read while a retry that names the question runs, and once more after it
+- **THEN** the first reading answers neither and leaves the place as it was, and the second does each once, the answer with the member's words
+
+#### Scenario: While flume host ends
+
+- **WHEN** the unit test `a_members_words_wait_for_the_next_run_while_flume_host_ends` makes the same moves, and has the moves read once flume host was asked to end, and again by its next run
+- **THEN** the store holds each with no answer until the next run does it once
+
 ### Requirement: An answer the store refuses is answered again
 
 Where the store refuses a move's answer, flume host SHALL say so in a line, and SHALL answer the move again at its next run. A move of a place the store does not hold is the store's error: flume host SHALL say it in one line while it stands, and not again at each run.

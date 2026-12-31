@@ -173,11 +173,14 @@ pub(crate) async fn end(tasks: &Tasks) {
 /// be written, before it ends its tasks.
 const SAYS_WITHIN: Duration = Duration::from_secs(1);
 
-/// Writes, as flume host stops, that its own watch over the host ended, with a
-/// core of `build`, within [`SAYS_WITHIN`]. It is done before anything else of
-/// the stop, so the time is that of the stop and a task that ends late does
-/// not hold it back (a-lost-stage-waits-for-its-caller).
-async fn say_the_end(tasks: &Tasks, build: Build) {
+/// Has flume host, asked to end, open nothing more, by `watches`, and writes
+/// that its own watch over the host ended, with a core of `build`, within
+/// [`SAYS_WITHIN`]. The first waits for no task and no core, so nothing opens
+/// while the write waits for one. It is done before anything else of the stop,
+/// so the time is that of the stop and a task that ends late does not hold it
+/// back (a-lost-stage-waits-for-its-caller).
+async fn say_the_end(tasks: &Tasks, watches: &flume_core::Watches, build: Build) {
+    watches.over();
     let said = core(tasks, move || build().map(|core| core.end_own_watch()));
     let why = match tokio::time::timeout(SAYS_WITHIN, said).await {
         Ok(Ok(Ok(()))) => return,
@@ -3833,8 +3836,7 @@ fn hosted<Q: Subscribes>(
                     return Err(format!("flume host ends, and its service starts it again: {why}"));
                 }
             };
-            stores.watches.over();
-            say_the_end(&tasks, ending).await;
+            say_the_end(&tasks, &stores.watches, ending).await;
             end(&tasks).await;
             Ok(signal)
         })
@@ -7515,7 +7517,8 @@ mod tests {
             assert!(held.by.is_some(), "{held:?}");
             world.host.advance(7);
             let now = flume_seams::Host::now(&*world.host);
-            say_the_end(&tasks, cores).await;
+            let memory = flume_core::Watches::default();
+            say_the_end(&tasks, &memory, cores).await;
             assert!(watch_once(&watch).await, "a look that the stop overtook");
             for _ in 0..2 {
                 let held = watched(&world).expect("the watch once flume host stopped");
@@ -7534,11 +7537,41 @@ mod tests {
             assert!(held.by.is_some() && !held.own, "{held:?}");
             world.host.advance(7);
             let now = flume_seams::Host::now(&*world.host);
-            say_the_end(&tasks, world_cores(&world)).await;
+            let memory = flume_core::Watches::default();
+            say_the_end(&tasks, &memory, world_cores(&world)).await;
             world.restart();
             let held = watched(&world).expect("the watch once flume host stopped");
             assert!(held.own, "{held:?}");
             assert_eq!((held.by, held.ended), (None, Some(now)));
+        });
+    }
+
+    /// caller-waits' "A stop whose core cannot be built": from the moment that
+    /// flume host is asked to end it starts nothing, also where no core comes
+    /// to write the end of its watch.
+    #[test]
+    fn a_stop_starts_nothing_also_where_no_core_is_built() {
+        use flume_seams::StageState;
+        let world = two_kinds();
+        let id = launched_place(&world, "alpha", "a", "code");
+        world
+            .terminal
+            .kill(&flume_conformance::engine::world::World::identity(
+                "alpha", "a", "code", 1,
+            ));
+        world.settle(&id);
+        assert!(at(&world, &id, "code", StageState::Lost));
+        let memory = Arc::new(flume_core::Watches::default());
+        on_host(|tasks| async move {
+            let none: Build = Arc::new(|| Err("no core".to_string()));
+            say_the_end(&tasks, &memory, none).await;
+            let engine = world.engine().with_watches(memory);
+            let retry = flume_core::Retry::Stage("code".into());
+            let answer = core(&tasks, move || engine.retry(&id, retry, None, false)).await;
+            let answer = answer.expect("the retry's answer");
+            let why = answer.refusal().expect("no retry is taken now");
+            assert!(why.contains("asked to end"), "{why}");
+            assert_eq!(world.terminal.log.count("open"), 1, "the agents opened");
         });
     }
 

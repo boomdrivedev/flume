@@ -26,11 +26,11 @@ pub struct MemberMove {
 }
 
 /// One run of the moves with no answer: each move answered, by its id,
-/// with its answer; the words of each answer the store refused, and of
-/// each place that could not be read; each move of a place
-/// the store does not hold, the store's error, by its id with its words,
-/// which flume host says once while it stands; and the id of each move
-/// left for the host that holds its place.
+/// with its answer; the words of each answer the store refused, of each
+/// place that could not be read, and of each move that waits for the next
+/// run; each move of a place the store does not hold, the store's error, by
+/// its id with its words, which flume host says once while it stands; and
+/// the id of each move left for the host that holds its place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovesDone {
     pub answered: Vec<(String, MoveAnswerFacts)>,
@@ -40,9 +40,9 @@ pub struct MovesDone {
 }
 
 /// What flume host makes of one move: it leaves it for the host that
-/// registered its place, cannot read what it needs, so the next run reads the
-/// move again, answers it, done or not, with what flume says of it, or
-/// answered it in the turn that did it.
+/// registered its place, cannot read what it needs or do the move at this
+/// moment, so the next run reads the move again, answers it, done or not,
+/// with what flume says of it, or answered it in the turn that did it.
 enum Outcome {
     Left,
     Unread(String),
@@ -409,7 +409,9 @@ impl Engine {
     /// after it took the move; or not done, with the act's words, where it
     /// claimed the move and took it in no change of the place, or claimed
     /// none. While the place cannot be read, before the act or after it, the
-    /// move is not answered.
+    /// move is not answered. Nor is it where a retry that names its question
+    /// runs, or flume host was asked to end before the act took the move: the
+    /// next run does it, so nobody sends it again.
     fn move_outcome(
         &self,
         of: &str,
@@ -466,6 +468,17 @@ impl Engine {
         if let Some(words) = unanswering(&asked, made) {
             return not_done(words);
         }
+        // A retry refuses each other act that would run beside it, and a person's
+        // words are never lost for that: the move is left for the next run, and
+        // no retry that names its question begins until this one is over.
+        let decides = matches!(asked.asked, Asked::Decision { .. });
+        let retries = !decides && made.r#move != "drop";
+        let beside = retries.then(|| self.watches.retries(&held.place.id, false));
+        if matches!(beside, Some(None)) {
+            return Outcome::Unread(format!(
+                "a retry of the place {place} that names its question is being taken now"
+            ));
+        }
         let claim = MemberMove {
             id: made.id.clone(),
             question: question.key.clone(),
@@ -475,7 +488,7 @@ impl Engine {
         let answer = self.act_of_move(&held, &asked, made, &claim);
         let refusal = answer.refusal().map(str::to_string);
         // The turn that takes an answer to a decision answers its move.
-        if matches!(asked.asked, Asked::Decision { .. }) {
+        if decides {
             match self.drives.store(of).place(place) {
                 Ok(now) => {
                     let answer = now.and_then(|now| now.move_of(&made.id)?.answer.clone());
@@ -515,6 +528,9 @@ impl Engine {
                     words: refusal,
                 }
             }
+            // flume host's end refuses what it would start. The next run does
+            // the move, and a claim of it that no act took serves it then.
+            _ if self.watches.are_over() => Outcome::Unread(untaken()),
             // An act that claimed the move and refused before it changed
             // the place did nothing. The answer ends the claim.
             _ => not_done(untaken()),

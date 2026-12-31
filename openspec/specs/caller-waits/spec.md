@@ -148,6 +148,11 @@ Once flume host was asked to end, it SHALL open no agent and no command's run, s
 - **WHEN** the engine scenario `cut off: once flume host was asked to end, room that an agent's end frees starts no stage that waits for it, a delivered stage's next one starts nothing, and both start by themselves at the next run` ends an agent, and then delivers a stage, once flume host was asked to end
 - **THEN** the terminal is asked to open nothing, the first place's next stage still waits for room and the second's is not reached, a retry is refused, and both stages start by themselves after the reboot
 
+#### Scenario: A stop whose core cannot be built
+
+- **WHEN** the unit test `a_stop_starts_nothing_also_where_no_core_is_built` stops flume host while no core can be built to write the end of its watch, and a caller then retries a lost stage
+- **THEN** the retry is refused, and the terminal opens nothing
+
 ### Requirement: A stop explains only the ends of its last moments
 
 The 90 seconds are the longest that a stop gives a process: systemd's default for the system and for a user, where macOS gives an app 45 and a service 20. An exit recorded earlier SHALL stay as it is, and so SHALL each that follows a run of flume host that wrote no end. A stage that ended short in its agent's words, whose agent somebody stopped or flume closed, or that began without its settings SHALL never be judged once more.
