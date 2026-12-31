@@ -717,6 +717,7 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
             }
         }
         (_, Act::Done, _) => lines.push(format!("- make the move: flume done {short}")),
+        (_, Act::Finish, _) => lines.push(format!("- make the move: flume finish {short}")),
         (_, Act::Answer, _) => {
             lines.push("- make the move: answer the dialog in its agent's own pane".into());
         }

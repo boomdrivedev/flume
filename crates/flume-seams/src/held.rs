@@ -378,9 +378,17 @@ pub struct ChartHeld {
     /// last write, so a wait reads them from held state alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<DecisionHeld>,
+    /// The manual stages at work in `state` whose pass takes their region to a
+    /// final state, by their paths, as the engine read them at its last write.
+    /// Such a stage passes once it delivered, and its place waits for its
+    /// caller's word at the run's end; any other waits for it where it is
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last: Vec<String>,
     /// The session that a retry took up again after the run's end, by its
-    /// name, so that an agent has each amendment: it works though its entry
-    /// is over, until the place is submitted or a region moves.
+    /// name, so that an agent has each amendment or its caller's words: it
+    /// works though its entry is over, until the place is submitted or a
+    /// region moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<String>,
 }
@@ -916,6 +924,8 @@ impl WaitingOn {
     pub fn move_words(&self) -> String {
         match (self.act, &self.stage) {
             (Act::Done, _) => "done".into(),
+            (Act::Finish, Some(stage)) => format!("a finish of {stage}"),
+            (Act::Finish, None) => "a finish".into(),
             (Act::Answer, _) => "a person's answer to its agent's dialog".into(),
             (Act::Decide, Some(region)) => format!("an answer to the decision at {region}"),
             (Act::Decide, None) => "an answer to a decision".into(),
@@ -992,7 +1002,11 @@ pub enum Waits {
     /// refused it, or its records hold nothing of it. The wait's words say
     /// which.
     Submission,
-    /// The last stage delivered, and the kind does not land.
+    /// A manual stage delivered. The last one of a kind that does not land
+    /// waits for its caller's done, and that of one that lands for the finish
+    /// that has it submitted. A statechart's with another after it waits for
+    /// the finish that has the place go on
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
     Delivered,
     /// The work is done but for an amendment that no agent of the place has:
     /// a retry of the newest stage that ran an agent gives it to one

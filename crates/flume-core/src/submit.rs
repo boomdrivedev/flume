@@ -2129,18 +2129,14 @@ pub(crate) fn waits_on_its_submission(held: &HeldState) -> bool {
         && stages_over(held)
 }
 
-/// Whether no stage of the live place runs or comes: each delivered or
-/// finished, a statechart's run over and a base place's always.
+/// Whether no stage of the live place runs or comes, so that its head may be
+/// sent ([`may_send`]); not where the close of its elaboration left it nothing
+/// more to do.
 pub(crate) fn stages_over(held: &HeldState) -> bool {
     held.phase == Phase::Live
         && held.live_start().is_none()
-        && match &held.chart {
-            Some(chart) => chart.over && chart.again.is_none(),
-            None => {
-                !crate::elaborations::runs_nothing_more(held)
-                    && crate::sending::stage_to_come(held).is_none()
-            }
-        }
+        && !crate::elaborations::runs_nothing_more(held)
+        && may_send(held).is_ok()
 }
 
 /// Whether a stage of the place runs again, or comes, since flume submitted

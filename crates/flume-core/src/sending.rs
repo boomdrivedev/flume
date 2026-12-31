@@ -5,6 +5,7 @@
 //! none of them reads the head for itself.
 
 use crate::base::base_place;
+use crate::machine::asks::runs::{finish_words, holds_for_word, owed_before_submission};
 use crate::Engine;
 use flume_seams::*;
 
@@ -16,11 +17,13 @@ pub(crate) enum MaySend {
 }
 
 /// What of the place `held` may go to the merge queue now: its head, once
-/// each stage that its kind names has delivered; else why nothing may, naming
-/// the stage still to come. The kind's list of stages against those delivered
-/// decides it, and never whether an agent is live, since none is between two
-/// stages. A base place has no stage
-/// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
+/// each stage that its kind names has delivered and its caller finished each
+/// manual one that waits for that word; else why nothing may, naming the
+/// stage. The kind's list of stages against those delivered decides it, and
+/// never whether an agent is live, since none is between two stages. A base
+/// place has no stage
+/// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict,
+/// a-stages-end-takes-the-policy-auto-or-manual).
 pub(crate) fn may_send(held: &HeldState) -> Result<MaySend, String> {
     let place = &held.place.id;
     if let Some(at) = stage_to_come(held) {
@@ -39,6 +42,9 @@ pub(crate) fn may_send(held: &HeldState) -> Result<MaySend, String> {
             "not submitted: {name} is still to come. flume submits the place {place} by itself once each of its stages has delivered{ends}"
         ));
     }
+    if let Some(at) = word_owed(held) {
+        return Err(format!("not submitted: {}", finish_words(held, at)));
+    }
     if held.chart.as_ref().is_some_and(|chart| !chart.over) {
         return Err(format!(
             "not submitted: the run of its statechart is not over. flume submits the place {place} by itself once it is"
@@ -47,10 +53,23 @@ pub(crate) fn may_send(held: &HeldState) -> Result<MaySend, String> {
     Ok(MaySend::Head)
 }
 
+/// The index of the manual stage of `held` that delivered and whose word its
+/// caller owes, before the stage after it or before the submission. None where
+/// the close of its elaboration left it nothing more to do.
+fn word_owed(held: &HeldState) -> Option<usize> {
+    if crate::elaborations::runs_nothing_more(held) {
+        return None;
+    }
+    (0..held.stages.len())
+        .find(|at| holds_for_word(held, *at))
+        .or_else(|| owed_before_submission(held))
+}
+
 /// The index of the first stage of `held` that its kind names and that has not
 /// delivered, but for one that the close of its elaboration leaves out. A
 /// statechart names its stages as its run goes, so there it is the first
-/// session at work, and none once the run is over.
+/// session at work, and once the run is over the one that a retry took up
+/// again.
 pub(crate) fn stage_to_come(held: &HeldState) -> Option<usize> {
     if base_place(&held.place.kind) || crate::elaborations::runs_nothing_more(held) {
         return None;
@@ -62,7 +81,8 @@ pub(crate) fn stage_to_come(held: &HeldState) -> Option<usize> {
         );
         !ended
             && match &held.chart {
-                Some(chart) => !chart.over && crate::chart::is_at(held, *at),
+                Some(chart) if chart.over => crate::amendments::works_again(held, *at),
+                Some(_) => crate::chart::is_at(held, *at),
                 None => !crate::elaborations::passes(held, held.declared(*at)),
             }
     };

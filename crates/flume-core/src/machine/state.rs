@@ -9,7 +9,7 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
-use super::asks::runs::says_it_owes_nothing;
+use super::asks::runs::{give_word, says_it_owes_nothing, waits_for_word};
 use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, Sent,
     SettingsFile, StartFile,
@@ -21,18 +21,27 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What stands in a statechart's state, as the family's engine reads it of the
+/// statechart and its template.
+pub struct StandingRead {
+    pub decisions: Vec<DecisionHeld>,
+    /// Whether its run is over.
+    pub over: bool,
+    /// The manual stages at work whose pass ends their region
+    /// ([`ChartHeld::last`]).
+    pub last: Vec<String>,
+}
+
 /// What a place's state is built with beside its events.
 pub trait Reads {
     /// The text of a material by its fingerprint, none where this computer
     /// has none.
     fn file(&self, fingerprint: &str) -> Option<String>;
 
-    /// The decisions that stand in `chart`, a place's of the kind `kind`,
-    /// and whether its run is over, as the family's engine reads them of
-    /// the statechart and its template
+    /// What stands in `chart`, a place's of the kind `kind`
     /// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
     /// None where they cannot be read.
-    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)>;
+    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<StandingRead>;
 }
 
 type Files<'a> = &'a dyn Reads;
@@ -555,6 +564,7 @@ impl PlaceState {
             words: None,
             over: false,
             decisions: vec![],
+            last: vec![],
             again: None,
         });
         let held = HeldState {
@@ -1028,9 +1038,10 @@ impl PlaceState {
                         chart.state.applied.push(id);
                     }
                     let standing = files.standing(&self.held.place.kind, chart);
-                    if let Some((decisions, over)) = standing {
-                        chart.decisions = decisions;
-                        chart.over = over;
+                    if let Some(read) = standing {
+                        chart.decisions = read.decisions;
+                        chart.over = read.over;
+                        chart.last = read.last;
                     }
                 }
                 let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
@@ -1331,6 +1342,13 @@ impl PlaceState {
                             stage.since = Some(at);
                         }
                     }
+                } else if let Some(index) = waits_for_word(&self.held).filter(|index| {
+                    let run = of.run_id.0.as_deref();
+                    run.is_none() || run == self.current_run(*index)
+                }) {
+                    // It gives the word that a manual stage waits for.
+                    give_word(&mut self.held, index);
+                    self.held.stages[index].since = Some(at);
                 }
                 at
             }

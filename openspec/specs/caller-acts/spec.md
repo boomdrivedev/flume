@@ -197,6 +197,24 @@ A finish of a manual stage that waits on its question SHALL be the word that the
 - **WHEN** the terminal does not end the agent at such a finish
 - **THEN** the place is live and nothing more starts, and the settle that ends the agent makes the place's work over
 
+### Requirement: A finish of a statechart's delivered manual stage has it pass
+
+A finish of a statechart place whose manual stage delivered and has another after it SHALL end that session finished, and its stage SHALL then pass, so the next stage starts and nothing is submitted. A retry of the submission before that finish SHALL be refused, naming the finish (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The finish, then another
+
+- **WHEN** such a stage waits, its caller finishes the place, and finishes it again
+- **THEN** the next stage's session starts at the first finish, and the second is refused
+
+### Requirement: A finish of a delivered manual last stage submits its place
+
+A finish of a place whose kind lands and whose manual last stage delivered SHALL end that stage finished and have the place submitted. A retry of its submission before that finish SHALL be refused, naming the finish (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A retry of the submission, then the finish
+
+- **WHEN** the one stage of a kind that lands, manual, of either format, delivers, and its caller retries the submission, and then finishes the place, and finishes it again
+- **THEN** the retry is refused with `flume finish` in its words and nothing is submitted, the first finish submits the place, and the second is refused
+
 ### Requirement: A finish of a question counts from the stage's entry
 
 A finish of a stage that waits on its question SHALL count its
@@ -807,12 +825,17 @@ A stage that a retry of a later one passed over SHALL be still to come. Where th
 
 ### Requirement: One decision says which commit may be sent
 
-Which commit of a place may go to the merge queue SHALL be one decision, made from what the place holds: the head of its branch, once each stage before the submission has delivered. Each way to the merge queue SHALL ask it, and none SHALL read the head for itself.
+Which commit of a place may go to the merge queue SHALL be one decision, made from what the place holds: the head of its branch, once each stage before the submission has delivered and its caller has finished each manual one that waits for that word (`a-stages-end-takes-the-policy-auto-or-manual`). Each way to the merge queue SHALL ask it, and none SHALL read the head for itself.
 
 #### Scenario: A retry, and flume's own step
 
 - **WHEN** the engine scenario `a_submission_before_the_last_stage` has a caller ask early, and flume submit by itself once check has delivered
 - **THEN** the first sends nothing, and the second sends the head
+
+#### Scenario: A manual last stage
+
+- **WHEN** the engine scenario `a_submission_before_a_manual_last_stage` asks for the submission before a fix's manual last stage has delivered, asks again once it has, and then finishes it
+- **THEN** the first refusal names the stage as still to come, the second names `flume finish`, and the finish submits the head
 
 ### Requirement: A submission asked for too early is refused and not kept
 

@@ -100,7 +100,7 @@ fn standing(of: Of, state: State) -> Result<(World, PlaceId), String> {
         name: "mend".into(),
         branch_prefix: "mend".into(),
         lands: true,
-        ..patch_that_hibernates()
+        ..ends_by_itself(patch_that_hibernates())
     };
     world.kinds.set_kinds(
         REPOSITORY,

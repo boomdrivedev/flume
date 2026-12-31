@@ -1066,6 +1066,7 @@ fn a_statechart_places_held_state() {
     chart.stages = vec![session(1, "personas/a.md"), session(2, "personas/b.md")];
     chart.chart = Some(ChartHeld {
         again: Some("test#1/1".into()),
+        last: vec!["stages.test".into()],
         state: ObjectHeld {
             regions: BTreeMap::from([
                 ("stages".into(), "test".into()),

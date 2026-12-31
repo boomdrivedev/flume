@@ -1503,11 +1503,13 @@ fn waits(turn: &mut Turn, next: &HeldState) {
                 .stage
                 .clone()
                 .filter(|stage| next.stages.iter().any(|held| held.name == *stage)),
-            on_move: Some(match on.act {
-                Act::Retry => "retry",
-                Act::Done => "drop",
-                _ => "answer",
-            }),
+            // No move of the store's is a finish.
+            on_move: match on.act {
+                Act::Retry => Some("retry"),
+                Act::Done => Some("drop"),
+                Act::Finish => None,
+                _ => Some("answer"),
+            },
             // One with no time begins in this turn.
             since: on.since.unwrap_or(turn.now()),
             words: on.words.clone(),

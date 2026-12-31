@@ -85,6 +85,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_that_a_retry_passed_over,
         },
         Scenario {
+            name: "stages to come: a submission asked for before a manual last stage is refused naming that stage until it delivered, then naming its caller's finish, which submits the place",
+            cites: &["49", "66", "111", "130"],
+            run: a_submission_before_a_manual_last_stage,
+        },
+        Scenario {
             name: "stages to come: a statechart place whose run is not over refuses a submission naming the stage that works",
             cites: &["49", "111", "176"],
             run: a_submission_before_a_run_is_over,
@@ -549,6 +554,44 @@ fn a_stage_that_a_retry_passed_over(_: &()) -> Outcome {
     let last = world.commit(FIX, &["again.rs"]);
     world.settle(&id);
     world.settle(&id);
+    submitted_at(&world, &id, &last, 1)
+}
+
+fn a_submission_before_a_manual_last_stage(_: &()) -> Outcome {
+    let world = World::new();
+    world.with_own("fix", |fix| {
+        let mut check = fix.stages[0].clone();
+        check.name = "check".into();
+        check.policy = Policy::Manual;
+        fix.stages.push(check);
+    });
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_for_ops(&world, "one")?;
+    deliver_fix(&world, &id);
+    refused_before(&world, &id, "check", "between the stages")?;
+    world.settle(&id);
+    let last = world.commit(FIX, &["checked.rs"]);
+    for _ in 0..3 {
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.stage_state(&id, "check"),
+        Some(StageState::Delivered),
+        "check"
+    );
+    let asked = world.engine().retry(&id, Retry::Submission, None, false);
+    let why = asked.refusal().ok_or("it was submitted with no word")?;
+    ensure!(
+        why.contains("not submitted: check delivered") && why.contains("flume finish"),
+        "the refusal: {why}"
+    );
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        0,
+        "submits before the word"
+    );
+    let finished = world.engine().finish(&id, false);
+    ensure!(finished.refusal().is_none(), "the finish: {finished:?}");
     submitted_at(&world, &id, &last, 1)
 }
 

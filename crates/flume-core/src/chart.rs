@@ -18,7 +18,9 @@
 
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::charts::{ChartFailed, ChartTicked};
-use crate::machine::asks::runs::StartEnds;
+use crate::machine::asks::runs::{
+    holds_for_word, owed_before_submission, waits_at_the_end, StartEnds,
+};
 use crate::{atoms, Engine};
 use flume_seams::limits::Name;
 use flume_seams::*;
@@ -298,10 +300,12 @@ impl Engine {
         // merge queue's words. The tick that turns the run over holds the
         // outcome of the submission before it went back, which no
         // transition could take: that run is submitted again.
-        let untaken =
-            (over && chart.over && held.submission.waiting.is_none() && !held.submission.due)
-                .then(|| failure_words(&held.submission))
-                .flatten();
+        // So does the run over again whose manual last stage waits for its
+        // caller's finish.
+        let submits = held.submission.due || owed_before_submission(&held).is_some();
+        let untaken = (over && chart.over && held.submission.waiting.is_none() && !submits)
+            .then(|| failure_words(&held.submission))
+            .flatten();
         // A run over that the tick takes back into a stage, on its
         // submission's failure or conflict, is one going-back of the
         // submission, as the engine decided it
@@ -402,6 +406,7 @@ impl Engine {
                 next: ObjectHeld::of(&tick.next),
                 over,
                 decisions,
+                last: last_at_work(statechart, &charts, &tick.next),
                 untaken,
                 sent_back_by_submission,
                 sent_back,
@@ -452,7 +457,9 @@ impl Engine {
     ) -> Option<String> {
         let mut held = held.clone();
         let (read_as, ticks) = match end.ran.as_ref().and_then(|ran| ran.exit) {
-            Some(0) => (StageState::Delivered, 1),
+            // Read as though its caller had given the word that a manual one
+            // waits for, since where its exit leads is asked before that.
+            Some(0) => (StageState::Finished, 1),
             _ => (StageState::Failed, TICKS_TO_A_STAGE),
         };
         held.stages[index].state = read_as;
@@ -536,15 +543,19 @@ impl Engine {
             else {
                 continue;
             };
-            let Some(run) = held.stages.iter().find(|stage| {
+            let Some(index) = held.stages.iter().position(|stage| {
                 stage.session.as_ref().is_some_and(|session| {
                     session.stage == *path && session.entry == recorded.entry
                 })
             }) else {
                 continue;
             };
+            let run = &held.stages[index];
             let failed = match run.state {
-                StageState::Delivered => false,
+                // The exit of one that waits for its caller's word leads
+                // nowhere before it.
+                StageState::Delivered if holds_for_word(held, index) => continue,
+                StageState::Delivered | StageState::Finished => false,
                 StageState::Failed | StageState::Exited => true,
                 _ => continue,
             };
@@ -837,6 +848,65 @@ pub(crate) fn is_over(chart: &weir_engine::Statechart, state: &weir_engine::Obje
     })
 }
 
+/// The manual stages of `kind` that work in `state` and whose pass takes their
+/// top region to a final state, by their paths. The engine says it of
+/// `charts`, asked with no evidence, so the same state always gives the same
+/// stages: a pass that evidence takes to an end is no such pass here
+/// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
+pub(crate) fn last_at_work(
+    kind: &KindStatechart,
+    charts: &Charts,
+    state: &weir_engine::ObjectState,
+) -> Vec<String> {
+    let works = |path: &str| {
+        let region = template_region(path);
+        state.is_live(&region)
+            && state.regions.get(&region).map(String::as_str) == Some(atoms::WORKING)
+    };
+    kind.stages
+        .iter()
+        .filter(|(path, stage)| stage.policy == Policy::Manual && works(path))
+        .filter(|(path, _)| passes_to_an_end(charts, state, path))
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
+/// Whether the top region of the stage at `path` holds a final state once that
+/// stage passed in `state`.
+fn passes_to_an_end(charts: &Charts, state: &weir_engine::ObjectState, path: &str) -> bool {
+    let Some((name, _)) = path.rsplit_once('.') else {
+        return false;
+    };
+    let Some(region) = charts.chart.regions.get(name) else {
+        return false;
+    };
+    let proofs = BTreeMap::from([(
+        atoms::START_SESSIONS.to_string(),
+        atoms::STAGE_STARTED.to_string(),
+    )]);
+    let snapshot = weir_engine::Snapshot {
+        at: time_at(0),
+        evidence: BTreeMap::new(),
+        regions: BTreeMap::new(),
+        responses: vec![],
+        owner: None,
+        children: vec![],
+    };
+    let mut state = state.clone();
+    let passed = atoms::PASSED.to_string();
+    state.regions.insert(template_region(path), passed);
+    for _ in 0..TICKS_TO_A_STAGE {
+        let tick = weir_engine::tick(&charts.chart, &charts.templates, &proofs, &state, &snapshot);
+        let Some(tick) = tick.ok().filter(|tick| !tick.fired.is_empty()) else {
+            break;
+        };
+        state = tick.next;
+    }
+    let held = state.regions.get(name);
+    held.and_then(|held| region.states.get(held))
+        .is_some_and(|state| state.is_final)
+}
+
 pub(crate) fn entry_of(state: &weir_engine::ObjectState, path: &str) -> u32 {
     let prefix = format!("{path}#");
     let aside = state
@@ -952,7 +1022,10 @@ pub(crate) fn commands_delivered(held: &HeldState) -> Vec<ChartSession> {
         ran.is_some_and(|ran| ran.went_to.is_some())
     };
     (0..held.stages.len())
-        .filter(|index| held.stages[*index].state == StageState::Delivered && works(held, *index))
+        .filter(|index| {
+            let state = held.stages[*index].state;
+            matches!(state, StageState::Delivered | StageState::Finished) && works(held, *index)
+        })
         .filter(|index| !took_its_exit(&held.stages[*index]))
         .filter_map(|index| held.stages[index].session.clone())
         .filter(|session| !session.command.is_empty())
@@ -981,7 +1054,10 @@ pub(crate) fn over(held: &HeldState, index: usize) -> Option<String> {
     // that ran an agent stands beside nothing: it gives an amendment to an
     // agent.
     let owed = crate::amendments::owed(held).and_then(|owed| owed.stage);
-    if works(held, index) || owed.as_ref() == Some(&held.stages[index].name) {
+    // So does one of the session whose word the place waits for there
+    // (a-stages-end-takes-the-policy-auto-or-manual).
+    let named = owed.as_ref() == Some(&held.stages[index].name);
+    if works(held, index) || named || waits_at_the_end(held, index) {
         return None;
     }
     let working: Vec<&str> = held
@@ -1115,8 +1191,10 @@ fn goes_to_an_end(chart: &weir_engine::Statechart, tick: &weir_engine::Tick, pat
 /// own where it names none; else stopped where one found work, where its
 /// rule gave no session, or where too few of its sessions are left that
 /// were not stopped for its join; else passed where its join is met by
-/// sessions delivered; else none. A session that asks, is lost, stuck or
-/// never begun keeps its stage working. A command stage of `read`, the
+/// sessions delivered; else none. A manual stage's session with a deliverable
+/// counts as delivered once its caller finished it, where the stage does not
+/// end its region (a-stages-end-takes-the-policy-auto-or-manual). A session
+/// that asks, is lost, stuck or never begun keeps its stage working. A command stage of `read`, the
 /// statechart as read back at the tick, reads from its one session:
 /// passed where it delivered, and failed where it failed, its state has a
 /// transition reading `{ final = "failed" }` and its failures taken are
@@ -1143,23 +1221,25 @@ pub(crate) fn stage_ends(
         let Some(stage) = statechart.stages.get(path) else {
             continue;
         };
-        let sessions: Vec<&StageHeld> = held
-            .stages
-            .iter()
-            .filter(|held| {
-                held.session.as_ref().is_some_and(|session| {
+        let of: Vec<usize> = (0..held.stages.len())
+            .filter(|index| {
+                let session = held.stages[*index].session.as_ref();
+                session.is_some_and(|session| {
                     session.stage == *path && session.entry == recorded.entry
                 })
             })
             .collect();
+        let sessions: Vec<&StageHeld> = of.iter().map(|index| &held.stages[*index]).collect();
         let found = sessions.iter().find(|session| {
             session.state == StageState::EndedShort
                 && session.end.as_ref().and_then(|end| end.needs) == Some(StopKind::FoundWork)
         });
-        let delivered = sessions
-            .iter()
-            .filter(|session| matches!(session.state, StageState::Delivered | StageState::Finished))
-            .count();
+        let done = |index: &usize| {
+            let state = held.stages[*index].state;
+            matches!(state, StageState::Delivered | StageState::Finished)
+                && !holds_for_word(held, *index)
+        };
+        let delivered = of.iter().filter(|index| done(index)).count();
         let left = sessions
             .iter()
             .filter(|session| session.state != StageState::Stopped)
@@ -1169,7 +1249,7 @@ pub(crate) fn stage_ends(
         let ended = |end: &'static str, words: Option<String>| StageEnded { end, words };
         if commands.contains(path) {
             let end = sessions.first().and_then(|run| match run.state {
-                StageState::Delivered => Some(ended(atoms::PASSED, None)),
+                _ if delivered > 0 => Some(ended(atoms::PASSED, None)),
                 StageState::Failed | StageState::Exited
                     if takes_failure(read, path) && recorded.send_backs < limit =>
                 {
@@ -1317,6 +1397,9 @@ fn snapshot_of(
         // A submission due is one in flight: the outcome of the one before
         // it is no longer the newest.
         _ if submission.due => Some("open"),
+        // So it is once the run is over again and waits for its caller's
+        // finish to be submitted.
+        Some(_) if owed_before_submission(held).is_some() => Some("open"),
         Some(verdict) => Some(verdict_word(verdict)),
         None if submission.submits > 0 => Some("open"),
         None => None,
