@@ -503,8 +503,14 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             cloud,
             drives,
             file,
+            name,
+            same_name,
         } => {
-            lines.push(format!("attached {host} to {account} at {cloud}"));
+            let named = name
+                .as_ref()
+                .map(|name| format!(" as {name}"))
+                .unwrap_or_default();
+            lines.push(format!("attached {host} to {account} at {cloud}{named}"));
             if drives.is_empty() {
                 lines.push("  no drive".to_string());
             }
@@ -515,6 +521,11 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
                 });
             }
             lines.push(format!("wrote {file}"));
+            if let (Some(name), Some(earlier)) = (name, same_name) {
+                lines.push(format!(
+                    "the account {account} holds the name {name} twice, for {earlier} too, which this computer was until now: remove {earlier} on the account's page"
+                ));
+            }
         }
         Answer::CloneRead(clone) => match &clone.folder {
             Some(folder) => {
@@ -2896,7 +2907,11 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     for pool in &host.pools {
         lines.extend(pool_lines(pool));
     }
-    lines.extend(host.kinds_taken.iter().map(|words| format!("  {words}")));
+    lines.extend(
+        flume_core::computer_lines(host.computer.as_ref(), host.kinds_taken.as_deref())
+            .iter()
+            .map(|words| format!("  {words}")),
+    );
     for source in &host.sources {
         lines.extend(source_lines(source));
     }
@@ -6396,6 +6411,10 @@ mod tests {
         let words = "this computer's settings take only timber/apply";
         let host = |taken: Option<&str>| {
             host_lines(&HostStatus {
+                computer: Some(flume_core::ComputerName {
+                    name: "studio".into(),
+                    kept: true,
+                }),
                 kinds_taken: taken.map(str::to_string),
                 ..HostStatus::default()
             })
@@ -6406,10 +6425,36 @@ mod tests {
                 .filter(|line| line.contains("settings take"))
                 .count()
         };
-        assert_eq!(said(&host(None)), 0);
+        let every = host(None);
+        assert_eq!(said(&every), 1);
+        let taken = "  this computer's settings take every kind".to_string();
+        assert!(every.contains(&taken), "{every:?}");
         let lines = host(Some(words));
         assert_eq!(said(&lines), 1);
         assert!(lines.contains(&format!("  {words}")), "{lines:?}");
+    }
+
+    /// place-status's "Status says the host's name": a name that an attach
+    /// kept, and the system's with the way to another.
+    #[test]
+    fn the_hosts_name_is_said_above_the_kinds_it_takes() {
+        let lines = |kept| {
+            let computer = flume_core::ComputerName {
+                name: "studio-agents".into(),
+                kept,
+            };
+            let lines = host_lines(&HostStatus {
+                computer: Some(computer),
+                ..HostStatus::default()
+            });
+            let kinds = lines.iter().position(|line| line.contains("settings take"));
+            lines[kinds.expect("the kinds") - 1].clone()
+        };
+        assert_eq!(lines(true), "  this computer's name is studio-agents");
+        assert_eq!(
+            lines(false),
+            "  this computer's name is studio-agents, the system's own: its first `flume host attach` can give it another, with --name"
+        );
     }
 
     #[test]
@@ -10771,11 +10816,23 @@ mod tests {
                 },
             ],
             file: "/home/me/.config/flume/accounts/acct-1/host.toml".into(),
+            name: Some("studio-agents".into()),
+            same_name: None,
         };
+        let printed =
+            "attached hst-1 to acct-1 at https://cloud.example as studio-agents\n  drive \
+             atlas (drv-1)\n  drive drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml";
+        assert_eq!(person(&attached), printed);
+
+        // host-attachment's "The name of the host that this computer was":
+        // one line more, with what to do.
+        let mut twice = attached;
+        if let Answer::Attached { same_name, .. } = &mut twice {
+            *same_name = Some("hst-0".into());
+        }
         assert_eq!(
-            person(&attached),
-            "attached hst-1 to acct-1 at https://cloud.example\n  drive atlas (drv-1)\n  drive \
-             drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml"
+            person(&twice),
+            format!("{printed}\nthe account acct-1 holds the name studio-agents twice, for hst-0 too, which this computer was until now: remove hst-0 on the account's page")
         );
     }
 

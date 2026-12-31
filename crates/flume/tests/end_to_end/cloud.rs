@@ -11,7 +11,7 @@
 //! each account's socket with.
 
 use crate::common::{cores_of_no_place, relays_of_no_place, stopped, KeyRead};
-use flume::host::attach::{attach, labels, Accounts, TheCloud};
+use flume::host::attach::{attach, labels, Accounts, Names, TheCloud};
 use flume::host::socket::{self, Attached, Capacities};
 use flume::resident::Say;
 use flume_core::{Answer, HostCapacity, StreamCapacity};
@@ -152,7 +152,10 @@ fn an_attach_to_a_running_cloud() {
         &code,
         false,
         &accounts,
-        "studio",
+        Names {
+            given: None,
+            system: "studio",
+        },
         &TheCloud,
         Ok(&store),
     ));
@@ -215,7 +218,10 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
         &code,
         false,
         &folder,
-        "studio",
+        Names {
+            given: None,
+            system: "studio",
+        },
         &TheCloud,
         Ok(store.as_ref()),
     ));

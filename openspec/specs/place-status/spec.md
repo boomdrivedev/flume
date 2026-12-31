@@ -313,12 +313,26 @@ cannot, each read when asked (56, 159, 191; core.15).
 
 ### Requirement: Status says which kinds the host takes
 
-Status's host part SHALL say once which kinds the host's settings take, in the words that a refusal gives, and nothing where they take every kind. A repository's part SHALL give each kind that the settings do not take as refused, with those words (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+Status's host part SHALL say once which kinds the host's settings take, in the words that a refusal gives. Where they take every kind, the text for a person SHALL say so, and the JSON's `kinds_taken` SHALL be left out. A repository's part SHALL give each kind that the settings do not take as refused, with those words (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
 
 #### Scenario: The kinds in status
 
 - **WHEN** the engine scenario `status_says_once_which_kinds_the_host_takes` and the unit test `the_kinds_the_host_takes_are_said_once` read status with no `[host] kinds`, with `only` and with `except`
-- **THEN** the first says nothing of it, the others say it once, and a repository's kind that is not taken is refused with the same words
+- **THEN** the first prints "this computer's settings take every kind" and gives no `kinds_taken`, the others say theirs once, and a repository's kind that is not taken is refused with the same words
+
+### Requirement: Status says the host's name
+
+Status's host part SHALL give the name that the host goes by as `computer`, its `name` and whether an attach `kept` it, printed for a person in the line above the kinds that it takes. Where no attach kept it, the line SHALL say so, and that the first attach can give another with `--name`. flume host SHALL say both lines once at each start, before it takes any offer (`a-host-is-named-once-at-its-first-attach`).
+
+#### Scenario: The name in status
+
+- **WHEN** the engine scenario `status_says_the_hosts_name` and the unit test `the_hosts_name_is_said_above_the_kinds_it_takes` read status of a host whose system names it, and of one whose attach kept its name
+- **THEN** each gives the name and whether it was kept, and only the first's line names `--name`
+
+#### Scenario: The name at flume host's start
+
+- **WHEN** the end-to-end test `the_name_that_an_attach_kept_is_the_computers` starts flume host with `[host] kinds` of two kinds alone
+- **THEN** it says the computer's name and "this computer's settings take only timber/publish and timber/apply", once each
 
 ### Requirement: Status gives an agent's own settings
 

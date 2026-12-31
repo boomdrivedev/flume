@@ -993,6 +993,10 @@ fn holding_start() -> HoldingStart {
 
 fn host_status() -> HostStatus {
     HostStatus {
+        computer: Some(ComputerName {
+            name: "studio-agents".into(),
+            kept: true,
+        }),
         kinds_taken: Some("this computer's settings take only timber/apply".into()),
         undelivered: vec![UndeliveredMessage {
             address: "place/fix--two/0a1b2c3d".into(),

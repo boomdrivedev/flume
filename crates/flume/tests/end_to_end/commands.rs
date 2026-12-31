@@ -23,6 +23,8 @@ mod silent_queue;
 
 #[path = "cut_off.rs"]
 mod cut_off;
+#[path = "../profiles/two_computers.rs"]
+mod two_computers;
 
 use crate::common::{self, git, Repository, Scratch};
 use flume::commands;

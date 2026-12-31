@@ -78,6 +78,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["4"],
             run: status_says_once_which_kinds_the_host_takes,
         },
+        Scenario {
+            name: "kinds taken: Status says the host's name: the system's as not kept, then the one that its attach kept, each as every other act names the host",
+            cites: &["4"],
+            run: status_says_the_hosts_name,
+        },
     ]
 }
 
@@ -497,6 +502,23 @@ fn status_says_once_which_kinds_the_host_takes(_: &()) -> Outcome {
         host(&world)?.kinds_taken,
         Some("this computer's settings take no timber/apply or flume/fix".to_string()),
         "`except`"
+    );
+    Ok(())
+}
+
+fn status_says_the_hosts_name(_: &()) -> Outcome {
+    let world = World::new();
+    let named = || -> Result<(String, bool), String> {
+        let computer = host(&world)?.computer.ok_or("status names no computer")?;
+        ensure_eq!(computer.name, world.host.machine(), "the name of its acts");
+        Ok((computer.name, computer.kept))
+    };
+    ensure!(!named()?.1, "no attach kept the system's name");
+    world.host.keep_machine("studio-agents");
+    ensure_eq!(
+        named()?,
+        ("studio-agents".to_string(), true),
+        "the name kept"
     );
     Ok(())
 }

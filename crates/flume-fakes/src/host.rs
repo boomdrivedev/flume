@@ -219,6 +219,8 @@ struct HostState {
     sources: BTreeMap<String, HostSource>,
     /// The kinds the configuration has the host take.
     kinds_taken: KindsTaken,
+    /// Whether an attach kept the host's name.
+    machine_kept: bool,
     /// Whether a start's hold makes a scope, false until set.
     scope: bool,
     /// Why a start's hold makes no scope, in the host's words, none until
@@ -366,6 +368,7 @@ impl Default for FakeHost {
                 usage: BTreeMap::new(),
                 sources: BTreeMap::new(),
                 kinds_taken: KindsTaken::Every,
+                machine_kept: false,
                 configuration: HostConfiguration::default(),
                 scope: false,
                 unscoped: None,
@@ -508,6 +511,12 @@ impl FakeHost {
     /// The name the host's machine gives it, which a take records.
     pub fn set_machine(&self, name: &str) {
         lock(&self.state).machine = name.to_string();
+    }
+
+    /// The host goes by `name`, which its attach kept.
+    pub fn keep_machine(&self, name: &str) {
+        self.set_machine(name);
+        lock(&self.state).machine_kept = true;
     }
 
     /// The bound on agents the host's configuration states, or none.
@@ -1003,6 +1012,10 @@ impl Host for FakeHost {
 
     fn machine(&self) -> String {
         lock(&self.state).machine.clone()
+    }
+
+    fn machine_kept(&self) -> bool {
+        lock(&self.state).machine_kept
     }
 
     fn bound(&self) -> Option<u32> {

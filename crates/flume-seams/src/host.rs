@@ -1249,12 +1249,19 @@ pub trait Host: Send + Sync {
     /// (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name).
     fn alive(&self, command: &str) -> bool;
 
-    /// The host's own name, as its machine gives it, which a take on a
-    /// stop-short's answer records, so a command reads whether the take's
-    /// command lives only on the host it was taken on. Empty by default, a
-    /// host that gives none, whose takes no host reads as its own.
+    /// The host's own name, the one that its attach kept, else the one that
+    /// its system gives (a-host-is-named-once-at-its-first-attach), which a
+    /// take on a stop-short's answer records, so a command reads whether the
+    /// take's command lives only on the host it was taken on. Empty by
+    /// default, a host that gives none, whose takes no host reads as its own.
     fn machine(&self) -> String {
         String::new()
+    }
+
+    /// Whether [`Host::machine`] is the name that an attach kept. False by
+    /// default, a host whose name is its system's.
+    fn machine_kept(&self) -> bool {
+        false
     }
 
     /// The bound on agents running that the host's configuration states,

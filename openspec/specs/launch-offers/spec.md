@@ -213,6 +213,11 @@ An offer of a kind that `[host] kinds` does not take SHALL be declined as `kind`
 - **WHEN** the engine scenario `an_offer_of_a_kind_the_settings_do_not_take_is_declined` brings an offer of `timber/apply` whose repository has no clone, under `except`, then one of `fix` under `only`, and then has the settings take every kind
 - **THEN** each is declined once as `kind` in the settings' words, and the second's lease is then taken with no new offer
 
+#### Scenario: Two hosts of one drive on one computer
+
+- **WHEN** the end-to-end test `two_users_of_one_computer_share_a_drive_by_their_kinds` gives two hosts, each with its own state, settings, data and clone of one bare origin, the stores of one drive, the settings of one `only` a publish and a deploy, those of the other `except` the two, and offers a chore, a talk, a publish and a deploy
+- **THEN** each launch is taken by the host whose settings take its kind and declined once by the other, as `kind` in the words of its settings, and the host that declined asked no merge queue to equip anything and made no branch, worktree or place of it
+
 ### Requirement: A decline says its cause apart from its reason
 
 Where something other than a lack is in the way, a decline's words SHALL open with it. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue, a change of the name or an older place that stands; `kind` for the name, a hold, or a kind that cannot run or settings do not take; and `stream` for one that is here and runs no agent. flume host's log SHALL call a thing lacking only where it is (`a-wait-or-a-failure-shows-where-the-person-acted`).
