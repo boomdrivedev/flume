@@ -91,6 +91,9 @@ new agent starts. One more `flume retry` tries the session again, such as after
 the reset of its account. Where it still can't go on, that retry starts a new
 agent, with the notes and the words that waited, and with what was said so
 far: each question with its answer, your messages and the versions that wait.
+Of a long talk it gets the newest part, and the commands that read the rest.
+Where a question of the talk still had no answer, the new agent puts it to you
+once more.
 
 [In an elaboration](/guides/kinds/#in-an-elaboration) has the whole table.
 
@@ -107,7 +110,8 @@ Each of these reaches the same agent, which wakes for it:
   week. No clock ends the talk meanwhile. Its agent is kept open for an hour,
   then sleeps and holds no room, and the answer goes on in the same session.
 - **A member's message.** It answers no question: where the agent sleeps on
-  one, it wakes for the message, and the question stays open. The member
+  one, it wakes for the message, and the question stays open. An answer that
+  you give while it wakes waits until its agent has begun. The member
   presses "Go on" with new words that came in about the shop's hours. flume
   checks their signature
   ([a member's message](/guides/callers-and-waits/#a-members-message)).

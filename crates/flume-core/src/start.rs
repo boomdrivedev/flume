@@ -1127,15 +1127,15 @@ impl Engine {
             }
             .into());
         }
+        // A new agent is told nothing of the session that its stage slept in.
+        let woke = words.as_deref().is_some_and(crate::hibernate::wakes_asking);
+        let kept_words = words.as_deref().and_then(crate::hibernate::without_waking);
         let fresh = if lost {
-            Some(then_words(StartReason::Lost.words(), words.as_deref()))
+            Some(then_words(StartReason::Lost.words(), kept_words))
         } else if hibernated {
-            Some(then_words(
-                StartReason::Hibernated.words(),
-                words.as_deref(),
-            ))
+            Some(then_words(StartReason::Hibernated.words(), kept_words))
         } else {
-            words.clone()
+            kept_words.map(str::to_string)
         };
         // The hibernated start a carried resume resumes: its identity's
         // next resume, and what it was given and took over.
@@ -1288,11 +1288,18 @@ impl Engine {
                 // for a bare resume where neither is, and the way to stop
                 // short, and keeps the words its start was given.
                 Some(_) if hibernated => {
-                    let resumed = match (&words, batch) {
-                        (Some(words), _) => then_batch(words.clone()),
-                        (None, Some(batch)) => batch.to_string(),
-                        (None, None) => StartReason::Woken.words(),
+                    // A question that flume's own end replaced takes no answer
+                    // any more, so its session is told to put it again.
+                    let again = crate::said::left_open(held, index, true, woke)
+                        .map(|end| crate::said::put_again(end, words.is_some()));
+                    let first = match (&words, &again, batch) {
+                        (Some(words), ..) => Some(words.clone()),
+                        (None, None, Some(_)) => None,
+                        (None, ..) => Some(StartReason::Woken.words()),
                     };
+                    let parts = [first, again, batch.map(str::to_string)];
+                    let resumed = parts.into_iter().flatten().collect::<Vec<_>>();
+                    let resumed = resumed.join("\n\n");
                     let given = resumes.as_ref().and_then(|from| from.words.clone());
                     Ok((way(resumed), given))
                 }
@@ -1314,10 +1321,17 @@ impl Engine {
                     // start says it once, as it stands then.
                     let given = [own.as_deref(), batch].map(Option::unwrap_or_default);
                     let given = given.join("\n\n");
-                    let own = match self.said_so_far(held, index, &given) {
-                        Some(said) => Some(then_words(said, own.as_deref())),
-                        None => own,
-                    };
+                    let retried = after
+                        .as_ref()
+                        .is_some_and(|after| after.resumed_by.is_none());
+                    let again = crate::said::left_open(held, index, false, woke)
+                        .filter(|end| !crate::said::gives_question(&given, end));
+                    let said = self.said_so_far(held, index, &given, again);
+                    let again = again
+                        .map(|end| crate::said::put_again(end, retried && kept_words.is_some()));
+                    let parts = [said, own, again];
+                    let parts = parts.into_iter().flatten().collect::<Vec<_>>();
+                    let own = (!parts.is_empty()).then(|| parts.join("\n\n"));
                     self.fill(
                         held,
                         index,

@@ -41,7 +41,7 @@ use crate::machine::asks::runs::{
 };
 use crate::machine::closing::not_ended;
 use crate::message::is_message_key;
-use crate::open_sessions::waits_on_answer;
+use crate::open_sessions::{last_question, waits_on_answer};
 use crate::start::{Start, StartReason};
 use crate::talk_round::{elaborates, sleeps};
 use crate::{Answer, Engine, ANSWER_BOUND};
@@ -732,6 +732,51 @@ pub(crate) fn wakes_asking(words: &str) -> bool {
     words.starts_with(WOKEN_ASKING)
 }
 
+/// How the words of [`woken_told`] end.
+const TOLD_LAST: &str = "Then end your turn, and wait: the answer reaches you here.";
+
+/// How the words of [`woken_asking`] end.
+const ASKING_LAST: &str =
+    "If this session does not hold the work that led to the question, ask it again.";
+
+/// What `words` hold for an agent that does not go on with the session whose
+/// question is open: a retry's own words, where they follow flume's that wake
+/// that session. An answer to that question never reaches the new agent, so it
+/// is not told to wait for one.
+pub(crate) fn without_waking(words: &str) -> Option<&str> {
+    if !wakes_asking(words) {
+        return Some(words);
+    }
+    let ends = [TOLD_LAST, ASKING_LAST]
+        .into_iter()
+        .filter_map(|last| Some(words.find(last)? + last.len()));
+    let rest = words[ends.min()?..].trim_start_matches('\n');
+    (!rest.is_empty()).then_some(rest)
+}
+
+/// Whether the stage at `index` is on its way back to its own session with the
+/// question `key` still open, from its wait for room until its agent has begun.
+/// The question takes no move meanwhile, and takes each again after.
+pub(crate) fn wakes_on(held: &HeldState, index: usize, key: &str) -> bool {
+    let stage = &held.stages[index];
+    let opens = matches!(stage.state, StageState::Starting | StageState::Started);
+    let resumed = |start: &StartHeld| !start.exited() && !start.resumes.is_empty();
+    let under_way = resume_waits(held, index) || opens && stage.start.as_ref().is_some_and(resumed);
+    let open = || held.phase == Phase::Live && is_at(held, index);
+    under_way && open() && still_asked(held, index).is_some_and(|of| of.to_string() == key)
+}
+
+/// The key of the question that the start of the stage at `index` asked and
+/// that takes its answer once its agent runs; none where it has none.
+pub(crate) fn still_asked(held: &HeldState, index: usize) -> Option<EndKey> {
+    let end = last_question(held, index)?;
+    let key = end.of.end_key();
+    let start = held.stages[index].start.as_ref()?;
+    let same = matches!(&key, EndKey::Stage { start: n, answered, .. }
+        if *n == start.n && *answered == start.answered);
+    same.then_some(key)
+}
+
 /// The talk of an open elaboration that `held` is at, where its agent sleeps on
 /// its question, with the words that wake it while the question stays open.
 pub(crate) fn asleep_asking(held: &HeldState) -> Option<(usize, String)> {
@@ -744,14 +789,14 @@ pub(crate) fn asleep_asking(held: &HeldState) -> Option<(usize, String)> {
 /// yet.
 fn woken_told(question: &str) -> String {
     format!(
-        "{WOKEN_ASKING}for the messages below. Your question is still open, and nobody has answered it: {question}\n\nA message is no answer to it. Read the messages, and do what they ask where that needs no answer to your question. Where they change what you ask, ask it again, which takes the place of the open question. Then end your turn, and wait: the answer reaches you here."
+        "{WOKEN_ASKING}for the messages below. Your question is still open, and nobody has answered it: {question}\n\nA message is no answer to it. Read the messages, and do what they ask where that needs no answer to your question. Where they change what you ask, ask it again, which takes the place of the open question. {TOLD_LAST}"
     )
 }
 
 /// The words that wake an agent whose `question` nobody answered yet.
 fn woken_asking(question: &str) -> String {
     format!(
-        "{WOKEN_ASKING}so that a person can talk to you. Your question is still open, and nobody has answered it: {question}\n\nDo no work on your stage before it is answered. End your turn now, and wait: what a person types here comes with the ways to take it, and an answer that they give elsewhere reaches you here. If this session does not hold the work that led to the question, ask it again."
+        "{WOKEN_ASKING}so that a person can talk to you. Your question is still open, and nobody has answered it: {question}\n\nDo no work on your stage before it is answered. End your turn now, and wait: what a person types here comes with the ways to take it, and an answer that they give elsewhere reaches you here. {ASKING_LAST}"
     )
 }
 

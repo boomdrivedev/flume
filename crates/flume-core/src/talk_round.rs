@@ -773,6 +773,12 @@ impl Engine {
         self.talk_read(id).waits
     }
 
+    /// The key of the message that told the agent of `id` of the notes that it
+    /// still owes an answer to; none where it owes none, or a resume told it.
+    pub(crate) fn owed_message(&self, id: &PlaceId) -> Option<String> {
+        self.talk_read(id).owed?.key
+    }
+
     /// Makes `change` of what [`Engine::talk_read`] gives, one change of a
     /// place at a time, and writes it where it changed something.
     fn change_talk_read<T>(

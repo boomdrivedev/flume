@@ -478,6 +478,18 @@ fn unanswered(held: &HeldState, index: usize) -> Option<&EndHeld> {
     })
 }
 
+/// The newest question that an agent of the stage at `index` asked, whichever
+/// start it was of, where nobody answered it or asked back on it.
+pub(crate) fn last_question(held: &HeldState, index: usize) -> Option<&EndHeld> {
+    let name = &held.stages.get(index)?.name;
+    let asked = held.ends.iter().rev().find(|end| {
+        matches!(&end.of, EndOf::Stage { stage, state: StageState::EndedShort, end: of, .. }
+            if stage == name && of.needs == Some(StopKind::NeedsAnswer))
+            && !flumes_own(end)
+    });
+    asked.filter(|end| end.answer.is_none())
+}
+
 /// Ends the stage at `index` short again with the question that its start
 /// still has open, its agent, woken with none of a person's words, having
 /// begun: the same question under the same key, its agent kept open for its

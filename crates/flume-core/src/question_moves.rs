@@ -50,6 +50,16 @@ enum Outcome {
     InTurn(MoveAnswerFacts),
 }
 
+/// Whether the agent that asked the question `key` of `held` is being woken with
+/// it open, so that it takes each of its moves again once that agent has begun.
+fn wakes(held: &HeldState, key: &str) -> bool {
+    (0..held.stages.len()).any(|index| crate::hibernate::wakes_on(held, index, key))
+}
+
+fn woken_first(place: &str, key: &str) -> String {
+    format!("the agent of the place {place} that asked the question {key} is being woken, and the question takes its moves again once that agent has begun")
+}
+
 fn not_done(words: String) -> Outcome {
     Outcome::Answered {
         done: false,
@@ -463,6 +473,9 @@ impl Engine {
         }
         let asked = match taking(&held, &question.key, &made.r#move) {
             Ok(asked) => asked,
+            Err(_) if wakes(&held, &question.key) => {
+                return Outcome::Unread(woken_first(place, &question.key))
+            }
             Err(words) => return not_done(words),
         };
         if let Some(words) = unanswering(&asked, made) {
@@ -531,6 +544,10 @@ impl Engine {
             // flume host's end refuses what it would start. The next run does
             // the move, and a claim of it that no act took serves it then.
             _ if self.watches.are_over() => Outcome::Unread(untaken()),
+            // A message woke the agent between the read and the act.
+            (Some(after), _) if wakes(after, &question.key) => {
+                Outcome::Unread(woken_first(place, &question.key))
+            }
             // An act that claimed the move and refused before it changed
             // the place did nothing. The answer ends the claim.
             _ => not_done(untaken()),

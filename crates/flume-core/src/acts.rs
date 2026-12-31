@@ -14,7 +14,8 @@ use crate::drafts::{BY_A_MEMBER, BY_ITS_CALLER};
 use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::ends::tidied_in;
 use crate::hibernate::{
-    asleep_asking, hibernated_waiting, hibernating, hibernation_claimed, resume_waits, ResumeKept,
+    asleep_asking, hibernated_waiting, hibernating, hibernation_claimed, resume_waits, still_asked,
+    wakes_on, ResumeKept,
 };
 use crate::joined::SharedState;
 use crate::launch::and_list;
@@ -849,6 +850,18 @@ impl Engine {
         // no prompt (a-caller-stops-or-retries-a-command-with-no-force).
         if let Some(at) = index.filter(|&at| is_run(&held, at)) {
             return self.retry_run(place, at, words.as_deref(), force, answering);
+        }
+        // A talk that wakes in its own session with its question open takes the
+        // answer there. Its words start no new agent beside that session
+        // (a-resume-goes-on-with-the-hibernating-stages-own-session).
+        if let Some(index) = index.filter(|&at| words.is_some() && elaborates(&held, at)) {
+            let key = still_asked(&held, index).map(|key| key.to_string());
+            if let Some(key) = key.filter(|key| wakes_on(&held, index, key)) {
+                let name = &held.stages[index].name;
+                return Answer::refused(format!(
+                    "{name} of {place} wakes in its own session with its question {key} open, and the question takes its answer once its agent has begun: nothing was started and nothing was recorded, so give the words again then"
+                ));
+            }
         }
         // An answer naming its key is taken once, while the place waits on
         // the stop-short it names, before anything is ended, started or

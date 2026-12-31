@@ -232,6 +232,15 @@ A member's `answer`, `retry` or `ask` that flume host reads while a retry of its
 - **WHEN** the unit test `a_members_words_wait_for_the_next_run_while_flume_host_ends` makes the same moves, and has the moves read once flume host was asked to end, and again by its next run
 - **THEN** the store holds each with no answer until the next run does it once
 
+### Requirement: A move waits while its question's agent wakes
+
+A member's move that flume host reads while the agent that asked its question is woken with that question open, from the wait for room until that agent has begun, SHALL get no answer and SHALL change nothing. flume host SHALL say so in a line. Its next run after the agent has begun SHALL do the move while the question takes it (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+
+#### Scenario: An answer on a full computer
+
+- **WHEN** the engine scenario `waiting talks: an answer while a message wakes the talk` has a member answer while conclude waits for room, and again while its agent has yet to start
+- **THEN** the store holds the move with no answer at each, also after a restart, and once the agent has begun the next run does it in the same session
+
 ### Requirement: An answer the store refuses is answered again
 
 Where the store refuses a move's answer, flume host SHALL say so in a line, and SHALL answer the move again at its next run. A move of a place the store does not hold is the store's error: flume host SHALL say it in one line while it stands, and not again at each run.
