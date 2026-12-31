@@ -75,9 +75,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_entry_with_no_head,
         },
         Scenario {
-            name: "stages to come: a submission asked for before the kind's last stage delivered, between two stages or in the middle of the last, is refused naming that stage, sends and keeps nothing, and the place is submitted by itself at the commit the stage delivers",
+            name: "stages to come: a submission asked for before the kind's last stage delivered, between two stages or in the middle of the last, is refused naming that stage, sends and keeps nothing, and the place is submitted by itself at the commit the stage delivers; the merge queue's refusal of that one is retried as ever",
             cites: &["49", "111"],
             run: a_submission_before_the_last_stage,
+        },
+        Scenario {
+            name: "stages to come: a place whose last stage delivered past one that a retry passed over is not submitted, and waits on its caller to retry that one",
+            cites: &["49", "111"],
+            run: a_stage_that_a_retry_passed_over,
         },
         Scenario {
             name: "stages to come: a statechart place whose run is not over refuses a submission naming the stage that works",
@@ -418,7 +423,7 @@ fn refused_before(world: &World, id: &PlaceId, stage: &str, when: &str) -> Outco
         let answer = world.engine().retry(id, Retry::Submission, None, force);
         let reason = answer.refusal().ok_or(format!("{when}: it was taken"))?;
         ensure!(
-            reason.contains(&format!("its stage {stage} is still to come"))
+            reason.contains(&format!("not submitted: {stage} is still to come"))
                 && reason.contains("by itself"),
             "{when}: the refusal: {reason}"
         );
@@ -453,7 +458,9 @@ fn a_submission_before_the_last_stage(_: &()) -> Outcome {
     for word in [true, false] {
         let world = World::new();
         has_a_check(&world, word);
-        world.queue.plan_submits(vec![Plan::Hold]);
+        world
+            .queue
+            .plan_submits(vec![Plan::Refuse("not now".into()), Plan::Hold]);
         let id = fix_for_ops(&world, "one")?;
         deliver_fix(&world, &id);
         // No settle has read the first stage's end yet, so no agent of the
@@ -491,9 +498,58 @@ fn a_submission_before_the_last_stage(_: &()) -> Outcome {
         let last = world.commit(FIX, &["checked.rs"]);
         world.settle(&id);
         world.settle(&id);
-        submitted_at(&world, &id, &last, 1)?;
+        ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
+        // Each stage delivered, and the merge queue refused the submission:
+        // its caller's retry sends it.
+        retry(&world, &id, Retry::Submission)?;
+        submitted_at(&world, &id, &last, 2)?;
     }
     Ok(())
+}
+
+fn a_stage_that_a_retry_passed_over(_: &()) -> Outcome {
+    let world = World::new();
+    has_a_check(&world, false);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_for_ops(&world, "one")?;
+    let stopped = world.engine().stop(&id, true);
+    ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
+    retry(&world, &id, Retry::Stage("check".into()))?;
+    world.settle(&id);
+    world.commit(FIX, &["checked.rs"]);
+    for _ in 0..3 {
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.stage_state(&id, "check"),
+        Some(StageState::Delivered),
+        "check"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submits before code");
+    let waits = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+    ensure_eq!(waits.stage.as_deref(), Some("code"), "the stage to retry");
+    let words = waits.words.unwrap_or_default();
+    ensure!(
+        words.contains("not submitted: code is still to come"),
+        "the wait: {words}"
+    );
+
+    // Code counts what was committed since its first start, so it delivers at
+    // once, and check runs again after it.
+    retry(&world, &id, Retry::Stage("code".into()))?;
+    world.settle(&id);
+    ensure_eq!(
+        world
+            .held(&id)
+            .map(|held| (held.stages[1].state, held.stages[1].starts)),
+        Some((StageState::Begun, 2)),
+        "check after code"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submits before check");
+    let last = world.commit(FIX, &["again.rs"]);
+    world.settle(&id);
+    world.settle(&id);
+    submitted_at(&world, &id, &last, 1)
 }
 
 fn a_submission_before_a_run_is_over(_: &()) -> Outcome {

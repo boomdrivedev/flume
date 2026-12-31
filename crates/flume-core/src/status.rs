@@ -1547,7 +1547,19 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
         StageState::Delivered | StageState::Finished if index == last => {
             // A place whose kind lands nothing is over by itself here,
             // unless its last stage is manual and still owes its word.
-            if place.kind.lands || at_its_end(held) {
+            // One that lands waits on the retry of a stage that a retry of a
+            // later one passed over.
+            let passed = crate::sending::stage_to_come(held).filter(|_| submission.due);
+            if let Some(passed) = passed {
+                let words = crate::sending::may_send(held).err();
+                waits(
+                    Act::Retry,
+                    Some(passed),
+                    Waits::Submission,
+                    stage.since,
+                    words,
+                )
+            } else if place.kind.lands || at_its_end(held) {
                 None
             } else {
                 Some(waits_for_done(stage.since))

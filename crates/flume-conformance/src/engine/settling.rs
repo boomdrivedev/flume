@@ -586,7 +586,7 @@ fn s7_two_waiting_places(_: &()) -> Outcome {
     ensure!(
         answer
             .refusal()
-            .is_some_and(|why| why.contains("its stage verify is still to come")),
+            .is_some_and(|why| why.contains("not submitted: verify is still to come")),
         "a submission before verify was not refused: {answer:?}"
     );
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions");

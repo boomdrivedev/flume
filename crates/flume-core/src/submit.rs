@@ -89,6 +89,7 @@ use crate::machine::asks::merges::{
     GONE,
 };
 use crate::machine::words::{check_name, of_host};
+use crate::sending::may_send;
 use crate::start::Starts;
 use crate::subject::{subject_by, turns_on_default};
 use crate::Engine;
@@ -1068,9 +1069,10 @@ impl Engine {
     /// that flume host's end cut off goes on: it waits on nothing else
     /// (each-wait-names-whom-or-what-it-waits-on). A place that its caller is
     /// dropping is not submitted: the settle that its drop runs first would
-    /// land the work given up (a-drop-or-a-done-makes-the-work-over). A request the merge queue holds for the place, not yet taken
-    /// in, is open and undecided, its base driven one round as an open
-    /// submission's is, so an intake there takes it in.
+    /// land the work given up (a-drop-or-a-done-makes-the-work-over). A
+    /// request the merge queue holds for the place, not yet taken in, is
+    /// open and undecided, its base driven one round as an open submission's
+    /// is, so an intake there takes it in.
     fn due(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
         let ours = &held.submission;
         let place = &held.place;
@@ -1251,12 +1253,11 @@ impl Engine {
         let made_at = own.as_ref().and_then(|own| own.head.as_ref());
         let outdated = match made_at.filter(|_| cut_off) {
             Some(made_at) => self
-                .head_held(&held.place, queue.as_ref())
+                .made_of_another(&held, made_at, queue.as_ref())
                 .map_err(|reason| {
                     let branch = &held.place.branch;
                     unread(format!("the head of {branch} could not be read: {reason}"))
-                })?
-                .is_some_and(|now| now != *made_at),
+                })?,
             None => false,
         };
         if let Some(entry) = &own {
@@ -1278,7 +1279,7 @@ impl Engine {
                 return Err(past());
             }
         }
-        if let Some(why) = refuses_submission(&held).or_else(|| before_its_stages(&held)) {
+        if let Some(why) = refuses_submission(&held).or_else(|| may_send(&held).err()) {
             return Err(why);
         }
         let earlier = match self
@@ -1323,23 +1324,9 @@ impl Engine {
             Err(why) => return written(Err(why)),
         };
         let place = claimed.place.clone();
-        let read_head = || match base_place(&place.kind) {
-            true => {
-                let head = self.base_place_head(&place, queue.as_ref());
-                head.map(|revision| SubmitHead::Branch {
-                    branch: place.branch.clone(),
-                    revision,
-                })
-                .map_err(|reason| {
-                    format!("the head of {} could not be read: {reason}", place.branch)
-                })
-            }
-            false => Ok(SubmitHead::Worktree {
-                head: self
-                    .history
-                    .head(&place.repository, &place.branch)
-                    .unwrap_or_else(|| place.base_revision.clone()),
-            }),
+        let read_head = || {
+            let held = self.store.read(id).ok_or_else(none)?.state;
+            self.commit_to_send(may_send(&held)?, &place, queue.as_ref())
         };
         let mut head = match read_head() {
             Ok(head) => head,
@@ -1448,7 +1435,7 @@ impl Engine {
     /// holds none of it there, that remote is asked. Once no ref of it is
     /// left, the merge queue names no remote, since it reads that from the
     /// branch, and the repository's own branch says whether it is gone.
-    fn head_held(
+    pub(crate) fn head_held(
         &self,
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
@@ -2024,7 +2011,7 @@ enum Answered<'a> {
 }
 
 /// The revision that `head` is submitted at.
-fn sent(head: &SubmitHead) -> &Revision {
+pub(crate) fn sent(head: &SubmitHead) -> &Revision {
     match head {
         SubmitHead::Worktree { head } => head,
         SubmitHead::Branch { revision, .. } => revision,
@@ -2142,71 +2129,18 @@ pub(crate) fn waits_on_its_submission(held: &HeldState) -> bool {
         && stages_over(held)
 }
 
-/// Whether no stage of the live place runs or comes: its last one delivered or
+/// Whether no stage of the live place runs or comes: each delivered or
 /// finished, a statechart's run over and a base place's always.
 pub(crate) fn stages_over(held: &HeldState) -> bool {
     held.phase == Phase::Live
         && held.live_start().is_none()
         && match &held.chart {
             Some(chart) => chart.over && chart.again.is_none(),
-            None => held.stages.last().is_none_or(|last| {
-                matches!(last.state, StageState::Delivered | StageState::Finished)
-            }),
+            None => {
+                !crate::elaborations::runs_nothing_more(held)
+                    && crate::sending::stage_to_come(held).is_none()
+            }
         }
-}
-
-/// Why the place is not submitted yet: a stage that its kind names is still
-/// to come, whether it runs, waits or has not started. That no agent of the
-/// place is live says nothing of it, since none is between two stages. A
-/// stage that a close passes over does not come, nor one before the stage
-/// that a caller's retry named. None for a base place, which has no stage,
-/// and once the last stage delivered or a statechart's run is over
-/// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
-pub(crate) fn before_its_stages(held: &HeldState) -> Option<String> {
-    if base_place(&held.place.kind) || crate::elaborations::runs_nothing_more(held) {
-        return None;
-    }
-    let place = &held.place.id;
-    let delivered = |at: usize| {
-        matches!(
-            held.stages[at].state,
-            StageState::Delivered | StageState::Finished
-        )
-    };
-    let at = match &held.chart {
-        Some(chart) if chart.over => return None,
-        Some(_) => {
-            let mut sessions = 0..held.stages.len();
-            sessions.find(|&at| crate::chart::is_at(held, at) && !delivered(at))
-        }
-        None => {
-            let from = held.current.unwrap_or(0);
-            let mut comes = from..held.stages.len();
-            let comes = comes.find(|&at| {
-                !delivered(at) && !crate::elaborations::passes(held, held.declared(at))
-            });
-            Some(comes?)
-        }
-    };
-    let Some(at) = at else {
-        return Some(format!(
-            "the place {place} is not submitted while its statechart's run is not over: flume submits it by itself once the run is"
-        ));
-    };
-    let stage = &held.stages[at];
-    let name = match &stage.session {
-        Some(session) => &session.stage,
-        None => &stage.name,
-    };
-    let ends = match stage.state {
-        StageState::EndedShort => format!(
-            ". It waits on an answer: where it owes nothing more, flume finish {place} --owes-nothing ends it"
-        ),
-        _ => String::new(),
-    };
-    Some(format!(
-        "the place {place} is not submitted while its stage {name} is still to come: flume submits it by itself once its last stage delivers{ends}"
-    ))
 }
 
 /// Whether a stage of the place runs again, or comes, since flume submitted

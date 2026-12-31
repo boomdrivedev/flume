@@ -431,7 +431,7 @@ impl Decides for SubmissionClaimed {
             return Step::Keep(None);
         }
         // A stage started again since the submit was asked for comes first.
-        if crate::submit::before_its_stages(held).is_some() {
+        if crate::sending::may_send(held).is_err() {
             return Step::Keep(None);
         }
         if let Some(chart) = &mut held.chart {

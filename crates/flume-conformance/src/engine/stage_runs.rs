@@ -1612,7 +1612,7 @@ fn a_fix_round_counts_only_what_follows(_: &()) -> Outcome {
     let retried = world.engine.retry(&id, Retry::Submission, None, false);
     ensure!(
         retried.refusal().is_some_and(|why| {
-            why.contains("its stage code is still to come") && why.contains("--owes-nothing")
+            why.contains("not submitted: code is still to come") && why.contains("--owes-nothing")
         }),
         "the submission before code ended was not refused: {retried:?}"
     );

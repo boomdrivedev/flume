@@ -773,7 +773,9 @@ it is refused, forced or not, naming the agent, and
 `flume stop <place>` ends it first. `flume retry <place> --submission`
 submits the place's head again and starts no agent. It is refused while
 a stage of the kind is still to come, even where no agent is live, and
-flume submits the place by itself once the last stage delivers. Where a
+flume submits the place by itself once each stage has delivered. A stage
+that your retry of a later one passed over is still to come too: the
+place then waits for your retry of it. Where a
 fix round's stage waits on an answer and owes nothing more,
 `flume finish <place> --owes-nothing` ends it. A message answers a
 stage only while its agent is kept open; otherwise only a retry

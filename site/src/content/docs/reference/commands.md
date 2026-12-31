@@ -785,7 +785,7 @@ A retry with `--submission` answers by what became of the submit:
 | The submit | The answer | Exit |
 |---|---|---|
 | the merge queue took the place's head, gave its open entry back, or holds it landed | done, with the place's status | `0` |
-| a stage of the kind is still to come | refused, naming the stage; nothing is sent or kept, and flume submits the place by itself once the last stage delivers | `1` |
+| a stage of the kind is still to come | refused: `not submitted: <stage> is still to come`; nothing is sent or kept, and flume submits the place by itself once each stage has delivered | `1` |
 | the merge queue refused it, or flume could not make it | refused, with the words | `1` |
 | flume host gave no answer | refused: it is not known yet whether the submit was made, and `flume status <place>` says once a settle has read it | `1` |
 

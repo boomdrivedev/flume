@@ -877,7 +877,7 @@ impl Engine {
         // The stages come before the submission, whoever asks for it: the
         // refusal names the one still to come, and nothing of the ask is kept.
         if index.is_none() {
-            if let Some(why) = crate::submit::before_its_stages(&held) {
+            if let Err(why) = crate::sending::may_send(&held) {
                 return Answer::refused(why);
             }
         }

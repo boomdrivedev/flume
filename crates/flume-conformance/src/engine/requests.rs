@@ -1128,7 +1128,7 @@ fn table() -> Vec<Row> {
             &[],
             &[
                 (
-                    "its stage code is still to come",
+                    "not submitted: code is still to come",
                     &[
                         Waiting,
                         Queued,

@@ -782,16 +782,37 @@ A place whose kind lands SHALL be submitted only once no stage that its kind nam
 #### Scenario: Asked for between two stages, and in the middle of the last
 
 - **WHEN** the engine scenario `a_submission_before_the_last_stage` asks for the submission of a fix with the stages code and check, once code has delivered and check has not started, and again while check's agent works and while it is quiet
-- **THEN** each ask is refused naming check, the merge queue gets no submit, check runs on, and the place is submitted once, at the commit that check delivers
+- **THEN** each ask is refused with `not submitted: check is still to come`, the merge queue gets no submit, check runs on, and the place is submitted once, at the commit that check delivers
+
+#### Scenario: Each stage delivered, and the submission refused
+
+- **WHEN** the same scenario has the merge queue refuse that submission, and the caller retries it
+- **THEN** the retry submits the head
 
 ### Requirement: A stage that the kind leaves out holds no submission back
 
-A stage that the kind's own rule leaves out, as the close of an elaboration does, SHALL hold no submission back, nor SHALL one before the stage that a caller's retry named. A statechart's stages SHALL be over once its run is.
+A stage that the kind's own rule leaves out, as the close of an elaboration does, SHALL hold no submission back. A statechart's stages SHALL be over once its run is.
+
+A stage that a retry of a later one passed over SHALL be still to come. Where the last stage delivered past it, the place SHALL not be submitted, and SHALL wait on its caller to retry the stage passed over.
+
+#### Scenario: A stage passed over
+
+- **WHEN** the engine scenario `a_stage_that_a_retry_passed_over` stops a fix's code, retries check, which delivers, and then retries code
+- **THEN** the place is not submitted once check delivered and waits on a retry of code, and after code check runs again and the place is submitted at what it delivers
 
 #### Scenario: A statechart's run that is not over
 
 - **WHEN** the engine scenario `a_submission_before_a_run_is_over` asks for the submission of a statechart place whose stage `main.test` works
 - **THEN** the ask is refused naming `main.test`, and nothing is submitted
+
+### Requirement: One decision says which commit may be sent
+
+Which commit of a place may go to the merge queue SHALL be one decision, made from what the place holds: the head of its branch, once each stage before the submission has delivered. Each way to the merge queue SHALL ask it, and none SHALL read the head for itself.
+
+#### Scenario: A retry, and flume's own step
+
+- **WHEN** the engine scenario `a_submission_before_the_last_stage` has a caller ask early, and flume submit by itself once check has delivered
+- **THEN** the first sends nothing, and the second sends the head
 
 ### Requirement: A submission asked for too early is refused and not kept
 
