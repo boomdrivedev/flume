@@ -16,6 +16,7 @@
 #[path = "../../common/mod.rs"]
 mod common;
 
+mod boom_store;
 mod claims_boom;
 mod claude_words;
 mod codex_memories;
