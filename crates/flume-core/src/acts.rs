@@ -874,6 +874,13 @@ impl Engine {
                 return Answer::refused(reason);
             }
         }
+        // The stages come before the submission, whoever asks for it: the
+        // refusal names the one still to come, and nothing of the ask is kept.
+        if index.is_none() {
+            if let Some(why) = crate::submit::before_its_stages(&held) {
+                return Answer::refused(why);
+            }
+        }
         // An answer to the agent kept open for it: handed to its session,
         // which carries the stage on
         // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).

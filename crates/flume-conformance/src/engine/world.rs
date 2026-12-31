@@ -1161,16 +1161,24 @@ impl World {
     /// holds: the stage before it is manual
     /// (a-stages-end-takes-the-policy-auto-or-manual).
     pub fn has_wait(&self, named: &str, stages: &[&str]) {
+        self.with_own(named, |kind| {
+            for next in 1..kind.stages.len() {
+                if stages.contains(&kind.stages[next].name.as_str()) {
+                    kind.stages[next - 1].policy = Policy::Manual;
+                }
+            }
+        });
+    }
+
+    /// Has each version of flume's own kind `named` that the world holds
+    /// be as `change` makes it.
+    pub fn with_own(&self, named: &str, change: impl Fn(&mut Kind)) {
         let own = flumes_own()
             .into_iter()
             .filter(|kind| !newest(kind))
             .map(|mut kind| {
                 if kind.name == named {
-                    for next in 1..kind.stages.len() {
-                        if stages.contains(&kind.stages[next].name.as_str()) {
-                            kind.stages[next - 1].policy = Policy::Manual;
-                        }
-                    }
+                    change(&mut kind);
                 }
                 kind
             })

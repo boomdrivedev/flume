@@ -173,7 +173,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_delivered_stages_retry_starts_afresh,
         },
         Scenario {
-            name: "end: S131, a fix round whose agent makes no commit is not delivered, and the caller's retry of the submission submits the same head with no agent started",
+            name: "end: S131, a fix round whose agent makes no commit is not delivered, and the caller's finish of the stage that owes nothing submits the same head with no agent started, where the retry of the submission is refused",
             cites: &["25", "49", "112", "131", "S52"],
             run: a_fix_round_counts_only_what_follows,
         },
@@ -1611,9 +1611,17 @@ fn a_fix_round_counts_only_what_follows(_: &()) -> Outcome {
     let opened = world.terminal.log.count("open");
     let retried = world.engine.retry(&id, Retry::Submission, None, false);
     ensure!(
-        retried.refusal().is_none(),
-        "the retry of the submission was refused: {retried:?}"
+        retried.refusal().is_some_and(|why| {
+            why.contains("its stage code is still to come") && why.contains("--owes-nothing")
+        }),
+        "the submission before code ended was not refused: {retried:?}"
     );
+    let finished = world.engine.finish_owing_nothing(&id, false);
+    ensure!(
+        finished.refusal().is_none(),
+        "the finish of code was refused: {finished:?}"
+    );
+    world.settle(&id);
     let submitted = format!("submit fix/one {head} main at 0");
     ensure_eq!(
         world.queue.log.of("submit"),
@@ -1623,7 +1631,7 @@ fn a_fix_round_counts_only_what_follows(_: &()) -> Outcome {
     ensure_eq!(
         world.terminal.log.count("open"),
         opened,
-        "agents opened by the retry of the submission"
+        "agents opened by the finish"
     );
     Ok(())
 }

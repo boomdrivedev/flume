@@ -718,7 +718,7 @@ flume retry <place> [<stage>] --ask-back --words <words> [--picked <json>]
 | `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
 | `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). Or the key or the id of the question of another wait, a lost stage's among them, with no words needed: taken only while that question takes a retry, so a second retry naming it starts nothing. |
 | `--force` | End an agent of the place that is not quiet. |
-| `--submission` | Submit the place's head again, starting no agent. |
+| `--submission` | Submit the place's head again, starting no agent. Refused while a stage of the kind is still to come, naming it. |
 | `--ask-back` | Ask back on the question that the stage's agent stopped short with, in place of an answer: `--words` says what you ask. |
 | `--picked <json>` | What you had picked in the set before you asked back, in the form of its answers (`flume answered --help`). It is kept beside your words, and is no answer. |
 
@@ -785,6 +785,7 @@ A retry with `--submission` answers by what became of the submit:
 | The submit | The answer | Exit |
 |---|---|---|
 | the merge queue took the place's head, gave its open entry back, or holds it landed | done, with the place's status | `0` |
+| a stage of the kind is still to come | refused, naming the stage; nothing is sent or kept, and flume submits the place by itself once the last stage delivers | `1` |
 | the merge queue refused it, or flume could not make it | refused, with the words | `1` |
 | flume host gave no answer | refused: it is not known yet whether the submit was made, and `flume status <place>` says once a settle has read it | `1` |
 

@@ -1013,7 +1013,7 @@ A fix round, by failed submission or by finding, and a retry of a stage that has
 #### Scenario: A fix round counts only what is made after it
 
 - **WHEN** a fix place whose code delivered on an earlier start's commit is submitted, the submission fails, and the fix round's code agent makes no commit and goes quiet
-- **THEN** code is not delivered and the stop check names the commit it lacks, and once the agent stops short and the caller retries the submission, the same head is submitted again with no agent started (25, 49, 112, S52, S131)
+- **THEN** code is not delivered and the stop check names the commit it lacks, and once the agent stops short, a retry of the submission is refused naming code, and the caller's finish saying that code owes nothing submits the same head again with no agent started (25, 49, 112, S52, S131)
 
 #### Scenario: A retry of a stage that has delivered starts afresh
 

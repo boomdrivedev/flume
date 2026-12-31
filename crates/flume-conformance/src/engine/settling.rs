@@ -584,14 +584,12 @@ fn s7_two_waiting_places(_: &()) -> Outcome {
     let opened = world.terminal.log.count("open");
     let answer = world.engine.retry(&ids[0], Retry::Submission, None, false);
     ensure!(
-        answer.refusal().is_none(),
-        "the submission's retry was refused: {answer:?}"
+        answer
+            .refusal()
+            .is_some_and(|why| why.contains("its stage verify is still to come")),
+        "a submission before verify was not refused: {answer:?}"
     );
-    ensure_eq!(world.queue.log.of("submit").len(), 1, "submissions");
-    ensure!(
-        world.queue.log.of("submit")[0].contains("change/one"),
-        "another place was submitted"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
     ensure_eq!(
         world.terminal.log.count("open"),
         opened,

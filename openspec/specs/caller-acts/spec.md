@@ -775,6 +775,33 @@ While the terminal has not answered whether anything of a place's unanswered sta
 - **WHEN** the engine scenario `late opens: a retry ends a late agent only once quiet or forced` retries a fix whose late agent works, then retries it forced
 - **THEN** the first is refused naming the agent and ends nothing, and the second closes it before the stage's second start opens
 
+### Requirement: A submission waits for each stage before it
+
+A place whose kind lands SHALL be submitted only once no stage that its kind names is still to come, whoever asks: a caller's retry, forced or not, a move on a question or flume's own next step. A stage that has not started, waits, runs or stopped short is still to come, and that no agent is live SHALL never count as its end (`flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict`).
+
+#### Scenario: Asked for between two stages, and in the middle of the last
+
+- **WHEN** the engine scenario `a_submission_before_the_last_stage` asks for the submission of a fix with the stages code and check, once code has delivered and check has not started, and again while check's agent works and while it is quiet
+- **THEN** each ask is refused naming check, the merge queue gets no submit, check runs on, and the place is submitted once, at the commit that check delivers
+
+### Requirement: A stage that the kind leaves out holds no submission back
+
+A stage that the kind's own rule leaves out, as the close of an elaboration does, SHALL hold no submission back, nor SHALL one before the stage that a caller's retry named. A statechart's stages SHALL be over once its run is.
+
+#### Scenario: A statechart's run that is not over
+
+- **WHEN** the engine scenario `a_submission_before_a_run_is_over` asks for the submission of a statechart place whose stage `main.test` works
+- **THEN** the ask is refused naming `main.test`, and nothing is submitted
+
+### Requirement: A submission asked for too early is refused and not kept
+
+A submission asked for while a stage is still to come SHALL be refused with words that name the stage and say that flume submits the place by itself after the last one. The refusal SHALL end no agent, send nothing and keep nothing of the ask.
+
+#### Scenario: Nothing kept of a refused ask
+
+- **WHEN** the engine scenario `a_submission_before_the_last_stage` asks for the submission, forced and unforced, before check has delivered
+- **THEN** the place holds no submission due and none in flight after each refusal
+
 ### Requirement: A retry of the submission answers as the submit went
 
 A retry naming the submission SHALL answer done only where the merge queue took the place's head, gave its entry back, or holds it landed. Where the merge queue refused it, or flume could not make it, the retry SHALL be refused with the words. Where no answer came, it SHALL be refused saying that it is not known yet whether the submit was made (`flume-confirms-an-outcome-only-once-it-acted-on-it`).

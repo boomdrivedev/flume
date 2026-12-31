@@ -430,6 +430,10 @@ impl Decides for SubmissionClaimed {
         if crate::amendments::holds_the_end(held) {
             return Step::Keep(None);
         }
+        // A stage started again since the submit was asked for comes first.
+        if crate::submit::before_its_stages(held).is_some() {
+            return Step::Keep(None);
+        }
         if let Some(chart) = &mut held.chart {
             chart.again = None;
         }

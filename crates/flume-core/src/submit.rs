@@ -1278,7 +1278,7 @@ impl Engine {
                 return Err(past());
             }
         }
-        if let Some(why) = refuses_submission(&held) {
+        if let Some(why) = refuses_submission(&held).or_else(|| before_its_stages(&held)) {
             return Err(why);
         }
         let earlier = match self
@@ -2153,6 +2153,60 @@ pub(crate) fn stages_over(held: &HeldState) -> bool {
                 matches!(last.state, StageState::Delivered | StageState::Finished)
             }),
         }
+}
+
+/// Why the place is not submitted yet: a stage that its kind names is still
+/// to come, whether it runs, waits or has not started. That no agent of the
+/// place is live says nothing of it, since none is between two stages. A
+/// stage that a close passes over does not come, nor one before the stage
+/// that a caller's retry named. None for a base place, which has no stage,
+/// and once the last stage delivered or a statechart's run is over
+/// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
+pub(crate) fn before_its_stages(held: &HeldState) -> Option<String> {
+    if base_place(&held.place.kind) || crate::elaborations::runs_nothing_more(held) {
+        return None;
+    }
+    let place = &held.place.id;
+    let delivered = |at: usize| {
+        matches!(
+            held.stages[at].state,
+            StageState::Delivered | StageState::Finished
+        )
+    };
+    let at = match &held.chart {
+        Some(chart) if chart.over => return None,
+        Some(_) => {
+            let mut sessions = 0..held.stages.len();
+            sessions.find(|&at| crate::chart::is_at(held, at) && !delivered(at))
+        }
+        None => {
+            let from = held.current.unwrap_or(0);
+            let mut comes = from..held.stages.len();
+            let comes = comes.find(|&at| {
+                !delivered(at) && !crate::elaborations::passes(held, held.declared(at))
+            });
+            Some(comes?)
+        }
+    };
+    let Some(at) = at else {
+        return Some(format!(
+            "the place {place} is not submitted while its statechart's run is not over: flume submits it by itself once the run is"
+        ));
+    };
+    let stage = &held.stages[at];
+    let name = match &stage.session {
+        Some(session) => &session.stage,
+        None => &stage.name,
+    };
+    let ends = match stage.state {
+        StageState::EndedShort => format!(
+            ". It waits on an answer: where it owes nothing more, flume finish {place} --owes-nothing ends it"
+        ),
+        _ => String::new(),
+    };
+    Some(format!(
+        "the place {place} is not submitted while its stage {name} is still to come: flume submits it by itself once its last stage delivers{ends}"
+    ))
 }
 
 /// Whether a stage of the place runs again, or comes, since flume submitted

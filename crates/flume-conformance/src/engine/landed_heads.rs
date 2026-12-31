@@ -74,6 +74,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["63", "124"],
             run: an_entry_with_no_head,
         },
+        Scenario {
+            name: "stages to come: a submission asked for before the kind's last stage delivered, between two stages or in the middle of the last, is refused naming that stage, sends and keeps nothing, and the place is submitted by itself at the commit the stage delivers",
+            cites: &["49", "111"],
+            run: a_submission_before_the_last_stage,
+        },
+        Scenario {
+            name: "stages to come: a statechart place whose run is not over refuses a submission naming the stage that works",
+            cites: &["49", "111", "176"],
+            run: a_submission_before_a_run_is_over,
+        },
     ]
 }
 
@@ -399,4 +409,98 @@ fn an_entry_with_no_head(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Hold]);
     world.settle(&id);
     submitted_at(&world, &id, &later, 2)
+}
+
+/// The caller's ask for the submission, forced or not, is refused naming
+/// `stage`, and it changes nothing of the place.
+fn refused_before(world: &World, id: &PlaceId, stage: &str, when: &str) -> Outcome {
+    for force in [false, true] {
+        let answer = world.engine().retry(id, Retry::Submission, None, force);
+        let reason = answer.refusal().ok_or(format!("{when}: it was taken"))?;
+        ensure!(
+            reason.contains(&format!("its stage {stage} is still to come"))
+                && reason.contains("by itself"),
+            "{when}: the refusal: {reason}"
+        );
+        let ours = world.held(id).ok_or("the place is gone")?.submission;
+        ensure!(
+            !ours.due && !ours.submitting && ours.submits == 0,
+            "{when}: the ask was kept: {ours:?}"
+        );
+        ensure_eq!(
+            world.queue.log.count("submit"),
+            0,
+            format!("{when}: submits")
+        );
+    }
+    Ok(())
+}
+
+/// flume's own fix with a stage `check` after its code, which waits on its
+/// caller's word to start where `word`.
+fn has_a_check(world: &World, word: bool) {
+    world.with_own("fix", |fix| {
+        let mut check = fix.stages[0].clone();
+        check.name = "check".into();
+        if word {
+            fix.stages[0].policy = Policy::Manual;
+        }
+        fix.stages.push(check);
+    });
+}
+
+fn a_submission_before_the_last_stage(_: &()) -> Outcome {
+    for word in [true, false] {
+        let world = World::new();
+        has_a_check(&world, word);
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = fix_for_ops(&world, "one")?;
+        deliver_fix(&world, &id);
+        // No settle has read the first stage's end yet, so no agent of the
+        // place is at work and the second stage has not started.
+        refused_before(&world, &id, "check", "between the stages")?;
+        ensure_eq!(
+            world.stage_state(&id, "code"),
+            Some(StageState::Delivered),
+            "code"
+        );
+        if word {
+            ensure_eq!(
+                world.stage_state(&id, "check"),
+                Some(StageState::WaitingOnCaller),
+                "check"
+            );
+            retry(&world, &id, Retry::Stage("check".into()))?;
+        }
+        world.settle(&id);
+        ensure_eq!(
+            world.stage_state(&id, "check"),
+            Some(StageState::Begun),
+            "check"
+        );
+        let check = World::identity("fix", "one", "check", 1);
+        for state in [AgentState::Working, AgentState::Waiting] {
+            world.terminal.set_state(&check, state);
+            refused_before(&world, &id, "check", "in the middle of the last")?;
+            ensure_eq!(
+                world.stage_state(&id, "check"),
+                Some(StageState::Begun),
+                "check once the ask was refused"
+            );
+        }
+        let last = world.commit(FIX, &["checked.rs"]);
+        world.settle(&id);
+        world.settle(&id);
+        submitted_at(&world, &id, &last, 1)?;
+    }
+    Ok(())
+}
+
+fn a_submission_before_a_run_is_over(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![super::statecharts::landing(false)]);
+    let id = super::statecharts::to_test(&world, 1)?;
+    refused_before(&world, &id, "main.test", "in the run's test")
 }
