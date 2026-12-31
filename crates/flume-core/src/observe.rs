@@ -474,9 +474,13 @@ impl Engine {
     /// before their present sign-in and its agent does not live. None for any
     /// other end: for an exit that was recorded before the boot or the
     /// sign-in, for an agent that this process heard live, since that one
-    /// outlived the sign-out, and where flume host alone started again
+    /// outlived the sign-out, for one that its caller asked to stop, though
+    /// it had not ended by then, and where flume host alone started again
     /// (a-lost-stage-waits-for-its-caller).
     pub(crate) fn cut_off(&self, id: &PlaceId, start: &StartHeld) -> Option<CutOff> {
+        if start.stop_asked {
+            return None;
+        }
         let exited_at = start
             .observed
             .as_ref()

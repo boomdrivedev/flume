@@ -50,6 +50,11 @@ Where a stage was lost, or never began, because the computer stopped or its user
 - **WHEN** the engine scenario `cut off: a stage that asks a person keeps its question over a restart of the computer, which it says nothing of` reboots the fake host while the place waits on an answer
 - **THEN** the place waits on the same answer since the same time in the same words, with no `cut_off_by`
 
+#### Scenario: A caller's stop that had not ended the agent
+
+- **WHEN** the engine scenario `cut off: an agent whose caller's stop had not ended it as the computer stopped is lost for no reason that flume says` has the terminal refuse the close of a caller's stop, and then reboots the fake host or signs its user out
+- **THEN** the place waits on a retry of code with no `cut_off_by`
+
 #### Scenario: A restart of flume host alone
 
 - **WHEN** the engine scenario `cut off: a restart of flume host alone cuts nothing off` starts flume host again while code's agent lives, and later finds the agent gone with no stop of the computer since its start

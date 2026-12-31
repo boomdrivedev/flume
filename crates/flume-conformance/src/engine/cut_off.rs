@@ -100,6 +100,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: nothing_opens_at_the_end,
         },
         Scenario {
+            name: "cut off: an agent whose caller's stop had not ended it as the computer stopped is lost for no reason that flume says",
+            cites: &["45", "77", "130"],
+            run: a_stop_under_way,
+        },
+        Scenario {
             name: "cut off: a second retry that names an answered question is refused as answered, by its key and by its id, and starts nothing",
             cites: &["45", "49", "74"],
             run: a_question_named_twice,
@@ -550,6 +555,30 @@ fn an_end_that_is_explained(_: &()) -> Outcome {
         "what a place whose caller stopped its agent waits on"
     );
     ensure_eq!(reworded(&world), 0, "the changes of a question's words");
+    Ok(())
+}
+
+fn a_stop_under_way(_: &()) -> Outcome {
+    for signs_out in [false, true] {
+        let world = World::new();
+        let id = fix_begun(&world, "one")?;
+        world
+            .terminal
+            .refuse_close(&World::identity("fix", "one", "code", 1));
+        let stopped = world.engine().stop(&id, true);
+        ensure!(
+            stopped
+                .refusal()
+                .is_some_and(|why| why.contains("did not end")),
+            "the stop: {stopped:?}"
+        );
+        match signs_out {
+            true => user_signs_out(&world),
+            false => computer_restarts(&world),
+        }
+        waits_on(&world, &id, Waits::Lost, None, "lost")?;
+        ensure_eq!(opened(&world), 1, "the agents opened with no retry");
+    }
     Ok(())
 }
 
