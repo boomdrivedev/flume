@@ -210,6 +210,13 @@ fn an_answer_from_a_command_line_is_refused_for_a_likeness_too() {
     );
     assert!(reason.contains(&named), "{reason}");
     assert!(!reason.contains(LOOKS_ALIKE), "{reason}");
+    // A member's move, which they signed, goes past the look for a likeness:
+    // it is refused as no answer that the decision offers.
+    let engine = &world.engine;
+    let place = PlaceId::new(PLACE);
+    let signed = engine.answer_decision_made(&place, "main", &words, "ops", None);
+    let reason = signed.refusal().unwrap_or_default();
+    assert!(!reason.contains("secret"), "{reason}");
 }
 
 #[test]

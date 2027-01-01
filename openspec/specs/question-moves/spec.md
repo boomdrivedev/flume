@@ -48,6 +48,11 @@ A move that the place has not taken, and whose words, answers, picks or new word
 - **WHEN** the engine scenario `question sets: a member's answer, asking back or new words with a sure secret are answered not done` makes a move with a token in a part's words, in one text, in the new words, and in what was picked
 - **THEN** each is answered not done, naming the part, the line and the length and not the token, the place is as it was, and a later answer is taken
 
+#### Scenario: An asking back by a command
+
+- **WHEN** the engine scenario `question sets: an asking back with a sure secret` asks back with a token in the words, then in what was picked, and then with a name and a path that only look like one
+- **THEN** the first two are refused with the line and the length and nothing recorded, and the third is taken
+
 ### Requirement: A question asked as a set takes picks that fit it
 
 Flume SHALL hold an `answer`'s `answers` to the question's set before it does anything of the move. Where they do not fit, or the question was asked in one text, the move SHALL be answered not done with each reason, and nothing done. An answer in one text SHALL be taken for a set as for a text, with no picks (`a-question-has-one-form-in-each-store-and-on-each-page`).

@@ -56,6 +56,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: signed_words_are_handed_on_whole,
         },
         Scenario {
+            name: "question sets: a signed answer that a fresh agent carries is whole in its prompt, and the instructions of the retry and of the start have it cleaned",
+            cites: &["42", "49"],
+            run: a_carried_answers_instructions_are_cleaned,
+        },
+        Scenario {
+            name: "question sets: an asking back with a sure secret in its words or in what was picked is refused with nothing recorded, and one that only looks like it has one is taken",
+            cites: &["42", "49"],
+            run: an_asking_back_is_looked_at_whole,
+        },
+        Scenario {
             name: "question sets: words typed to a command reach the agent whole, and the event of the answer has them cleaned",
             cites: &["42", "49"],
             run: typed_words_reach_the_agent_whole,
@@ -496,6 +506,68 @@ fn signed_words_are_handed_on_whole(_: &()) -> Outcome {
     Ok(())
 }
 
+fn a_carried_answers_instructions_are_cleaned(_: &()) -> Outcome {
+    let world = World::new();
+    let id = asking(&world)?;
+    // The agent kept open is let go, so a fresh one carries the answer.
+    world.host.advance(flume_core::KEEP_OPEN);
+    world.settle(&id);
+    let key = asking_key().to_string();
+    let made = make_on(&world, &id, &key, "answer", Some(LOOKS_ALIKE), 1)?;
+    answer_moves(&world)?;
+    answered_done(&world, &made)?;
+    let fresh = World::identity("fix", "one", "code", 2);
+    let prompt = world.prompt(&id, &fresh).ok_or("no fresh agent")?;
+    ensure!(
+        prompt.contains(LOOKS_ALIKE),
+        "the words are not whole in {prompt}"
+    );
+    let events = world.drive.events();
+    for name in ["v10.RetryRequested", "v10.StageStarted"] {
+        let of = events.iter().rev().find(|event| event.name() == name);
+        let args = of.ok_or_else(|| format!("no {name}"))?.args();
+        let said = args["instructions"]["text"].as_str().unwrap_or_default();
+        ensure!(
+            said.contains("<secret>") && said.contains("<path>"),
+            "the instructions of {name}: {args}"
+        );
+        ensure!(
+            !args.to_string().contains("3rd-Party-Logins2"),
+            "{name} holds the name"
+        );
+    }
+    Ok(())
+}
+
+fn an_asking_back_is_looked_at_whole(_: &()) -> Outcome {
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    let secret = format!("The lead.\nUse {token} for it.");
+    let world = World::new();
+    let id = asking(&world)?;
+    let before = world.held(&id);
+    let asks = |words: &str, part: &str| -> Result<Answer, String> {
+        let picked = json!({ "who": { "options": ["lead"], "words": part } });
+        let picked: Answers = serde_json::from_value(picked).map_err(|why| why.to_string())?;
+        let by = Answering::default();
+        Ok(world
+            .engine()
+            .ask_back(&id, Some("code"), words, Some(&picked), &by))
+    };
+    for (words, part) in [("What does it cost?", &*secret), (&*secret, "Yes.")] {
+        let refused = asks(words, part)?;
+        let why = refused.refusal().ok_or("a secret was taken")?;
+        let length = format!("in line 2, {} characters long", token.len());
+        ensure!(
+            why.contains(&length) && !why.contains(&token),
+            "the refusal: {why}"
+        );
+        ensure_eq!(world.held(&id), before, "the place after the refusal");
+    }
+    let taken = asks(LOOKS_ALIKE, LOOKS_ALIKE)?;
+    ensure!(taken.refusal().is_none(), "a likeness: {taken:?}");
+    Ok(())
+}
+
 /// The words of each answer that the drive's store has an event of.
 fn answers_told(world: &World) -> Vec<String> {
     let events = world.drive.events();
@@ -575,7 +647,18 @@ fn a_signed_secret_is_refused_as_it_is_taken(_: &()) -> Outcome {
             "`who`",
         ),
     ];
+    let private = [
+        "-----BEGIN PRIVATE",
+        " KEY-----\nMIIBVgIBADANBgkqhkiG9w0BAQEFAASC",
+    ]
+    .concat();
+    let holds_key = make_on(&world, &id, &key, "answer", Some(&private), 6)?;
     answer_moves(&world)?;
+    answered_not_done(
+        &world,
+        &holds_key,
+        &["the answer", "hold a secret", "still takes an answer"],
+    )?;
     for (made, naming) in &moves {
         answered_not_done(
             &world,

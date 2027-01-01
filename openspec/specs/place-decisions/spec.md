@@ -8,6 +8,7 @@ What becomes of each kind of words:
 | whose words | where they go | what becomes of them |
 |---|---|---|
 | a member's, signed: an answer, in one text or by parts, and what they ask back | the agent, and the events of the answer | whole to the agent; the event's copy cleaned until the page asks about a word that looks like a password |
+| the same answer, as a fresh agent's instructions | `instructions` of `RetryRequested` and `StageStarted` | cleaned, and stays so; whole in the agent's prompt |
 | a member's, signed: what they had picked as they ask back | the event of the asking back | cleaned until the page asks; whole in the move |
 | a member's, signed: new words with a move, a message to an elaboration, a round's notes | the agent, by a message | whole, each line quoted; the words a note selects on one line |
 | a member's, signed: an amendment | the drive's store and each agent of the unit | whole in both |
@@ -172,9 +173,14 @@ The words that a member signed, or that a person typed to Flume, SHALL reach eac
 - **WHEN** the engine scenario `question sets: words typed to a command reach the agent whole` answers an agent's question with such words, by `flume retry --words` and by `flume message`
 - **THEN** the agent gets them letter for letter, and no event of the drive's store holds the path or the name
 
+#### Scenario: A signed answer that a fresh agent carries
+
+- **WHEN** the engine scenario `question sets: a signed answer that a fresh agent carries is whole in its prompt` has a member answer with such words once the agent that asked was let go
+- **THEN** the fresh agent's prompt has them letter for letter, and the instructions of the retry and of the start have them cleaned
+
 ### Requirement: An event's words stand as given only where a look stood before them
 
-The event's copies of an answer, a pick and an asking back that a member signed SHALL be cleaned as an agent's words are, until the page asks the member about a word that looks like a password before they sign and the published forms say that these words stand as given. From then on they SHALL stand as given. One constant SHALL decide it, and no setting. What was typed to a command, and a brief, SHALL stay cleaned.
+The event's copies of an answer, a pick and an asking back that a member signed SHALL be cleaned as an agent's words are, until the page asks the member about a word that looks like a password before they sign and the published forms say that these words stand as given. From then on they SHALL stand as given. One constant SHALL decide it, and no setting. What was typed to a command, a brief, and the `instructions` of a retry and a start SHALL stay cleaned.
 
 #### Scenario: The fields of an event
 
