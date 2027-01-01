@@ -9,7 +9,9 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
-use super::asks::runs::{give_word, says_it_owes_nothing, waits_for_word};
+use super::asks::runs::{
+    ended_by_word, give_word, says_it_owes_nothing, waits_for_word, word_lapses,
+};
 use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, Sent,
     SettingsFile, StartFile,
@@ -795,6 +797,11 @@ impl PlaceState {
         self.running(run_id)?.start.as_mut()
     }
 
+    /// The index of the stage whose current run is `run_id`.
+    fn index_of_run(&self, run_id: &str) -> Option<usize> {
+        (0..self.held.stages.len()).find(|index| self.current_run(*index) == Some(run_id))
+    }
+
     /// Puts the current start of `run_id` in `state`, from `at` on.
     fn stand(&mut self, run_id: &str, state: StageState, at: Seconds) {
         if let Some(stage) = self.running(run_id) {
@@ -1131,9 +1138,13 @@ impl PlaceState {
                 at(&of.at)
             }
             BranchHeadMoved(of) => {
+                let head = revision(&of.branch_head);
                 if let Some(start) = self.start_of(&of.run_id) {
-                    start.last_head = revision(&of.branch_head);
+                    start.last_head = head.clone();
                     start.last_head_move = at(&of.at);
+                }
+                if let Some(index) = self.index_of_run(&of.run_id) {
+                    word_lapses(&mut self.held, index, &head, at(&of.at));
                 }
                 at(&of.at)
             }
@@ -2573,6 +2584,7 @@ impl PlaceState {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         });
         began
     }
@@ -2717,6 +2729,9 @@ impl PlaceState {
             stage.untaken = None;
         }
         put(stage, state, ended);
+        if let Some(index) = self.index_of_run(&of.run_id) {
+            ended_by_word(&mut self.held, index);
+        }
         ended
     }
 
@@ -2805,6 +2820,7 @@ impl PlaceState {
                     outlives_since: None,
                     ended_quiet_at: None,
                     stop_asked: false,
+                    word_at: None,
                     counts: file.counts.clone(),
                     ..start.clone()
                 };

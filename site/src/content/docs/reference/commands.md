@@ -847,6 +847,12 @@ the withdrawal is still owed and why, and each settle asks it again. A
 place that a newer try of its launch replaces keeps its drafts for the
 next agent.
 
+A `finish` of a `manual` stage holds for the commit at the branch's head when
+you give it. Where another commit comes before the next stage starts or the
+place is submitted, `flume status` says that a commit came after your word,
+with both commits, and the place waits for `flume finish` again. A `finish` is
+refused while that head cannot be read.
+
 Each ends an agent only once it is quiet, unless `--force` is given.
 A place runs the agents of one stage entry at a time, since a retry and
 an answer to a decision end each agent of the place first, so `stop`

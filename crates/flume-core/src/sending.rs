@@ -5,23 +5,29 @@
 //! none of them reads the head for itself.
 
 use crate::base::base_place;
-use crate::machine::asks::runs::{finish_words, holds_for_word, owed_before_submission};
+use crate::machine::asks::runs::{
+    finish_words, holds_for_word, owed_before_submission, word_given, WordPassed,
+};
 use crate::Engine;
 use flume_seams::*;
 
 /// The commit of a place that may go to the merge queue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MaySend {
     /// The head of the place's branch.
     Head,
+    /// This commit alone, which the word of the caller holds for, while the
+    /// branch stands at it.
+    Word(Revision),
 }
 
 /// What of the place `held` may go to the merge queue now: its head, once
 /// each stage that its kind names has delivered and its caller finished each
 /// manual one that waits for that word; else why nothing may, naming the
-/// stage. The kind's list of stages against those delivered decides it, and
-/// never whether an agent is live, since none is between two stages. A base
-/// place has no stage
+/// stage. Where the last of them waited for the word, that holds for the commit
+/// it was given at alone ([`Engine::word_passed`]). The kind's list of stages
+/// against those delivered decides it, and never whether an agent is live,
+/// since none is between two stages. A base place has no stage
 /// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict,
 /// a-stages-end-takes-the-policy-auto-or-manual).
 pub(crate) fn may_send(held: &HeldState) -> Result<MaySend, String> {
@@ -50,15 +56,20 @@ pub(crate) fn may_send(held: &HeldState) -> Result<MaySend, String> {
             "not submitted: the run of its statechart is not over. flume submits the place {place} by itself once it is"
         ));
     }
-    Ok(MaySend::Head)
+    Ok(match word_given(held) {
+        Some((_, given)) => MaySend::Word(given.clone()),
+        None => MaySend::Head,
+    })
 }
 
 /// The index of the manual stage of `held` that delivered and whose word its
-/// caller owes, before the stage after it or before the submission. None where
-/// the close of its elaboration left it nothing more to do.
+/// caller owes, before the stage after it or before the submission. Where the
+/// close of its elaboration left it nothing more to do, only one whose word a
+/// later commit passed.
 fn word_owed(held: &HeldState) -> Option<usize> {
     if crate::elaborations::runs_nothing_more(held) {
-        return None;
+        let given = |at: &usize| held.stages[*at].start.as_ref()?.word_at.as_ref();
+        return owed_before_submission(held).filter(|at| given(at).is_some());
     }
     (0..held.stages.len())
         .find(|at| holds_for_word(held, *at))
@@ -100,7 +111,6 @@ impl Engine {
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
     ) -> Result<SubmitHead, String> {
-        let MaySend::Head = may;
         if base_place(&place.kind) {
             let head = self.base_place_head(place, queue).map_err(|reason| {
                 format!("the head of {} could not be read: {reason}", place.branch)
@@ -111,9 +121,14 @@ impl Engine {
             });
         }
         let head = self.history.head(&place.repository, &place.branch);
-        Ok(SubmitHead::Worktree {
-            head: head.unwrap_or_else(|| place.base_revision.clone()),
-        })
+        let head = head.unwrap_or_else(|| place.base_revision.clone());
+        match may {
+            MaySend::Word(given) if given != head => Err(format!(
+                "a commit came after your word: it was given at {given}, and the branch {} stands at {head}",
+                place.branch
+            )),
+            MaySend::Word(_) | MaySend::Head => Ok(SubmitHead::Worktree { head }),
+        }
     }
 
     /// The commit of `held` that may be sent now, or that may be once its
@@ -126,7 +141,7 @@ impl Engine {
         queue: &dyn MergeQueue,
     ) -> Result<Option<Revision>, String> {
         match may_send(held) {
-            Ok(MaySend::Head) | Err(_) => self.head_held(&held.place, queue),
+            Ok(MaySend::Head | MaySend::Word(_)) | Err(_) => self.head_held(&held.place, queue),
         }
     }
 
@@ -139,10 +154,32 @@ impl Engine {
         made_at: &Revision,
         queue: &dyn MergeQueue,
     ) -> Result<bool, String> {
-        if may_send(held).is_err() {
-            return Ok(false);
+        match may_send(held) {
+            Err(_) => Ok(false),
+            Ok(MaySend::Word(given)) => Ok(given != *made_at),
+            Ok(MaySend::Head) => {
+                let now = self.head_held(&held.place, queue)?;
+                Ok(now.is_some_and(|now| now != *made_at))
+            }
         }
-        let now = self.may_come(held, queue)?;
-        Ok(now.is_some_and(|now| now != *made_at))
+    }
+
+    /// Whether a commit came after the word that the place's submission goes
+    /// by, or why the head cannot be read. The place then waits for its
+    /// caller's finish again, which this writes.
+    pub(crate) fn word_passed(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+    ) -> Result<bool, String> {
+        let Some((index, given)) = word_given(held).filter(|_| may_send(held).is_ok()) else {
+            return Ok(false);
+        };
+        match self.head_held(&held.place, queue)? {
+            Some(head) if head != *given => Ok(self
+                .ask(&held.place.id, WordPassed { index, head })
+                .unwrap_or(false)),
+            _ => Ok(false),
+        }
     }
 }

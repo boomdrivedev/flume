@@ -159,6 +159,29 @@ Where the last stage of a kind that lands is manual and delivers something, its 
 - **WHEN** an earlier commit of the branch lands, by a hand or as the submission made before that stage ran again, while the place waits for its caller's finish
 - **THEN** nothing is submitted until the finish, which submits the newer head
 
+### Requirement: A finish holds for the commit at the head when it was given
+
+The finish of a manual stage SHALL hold for the commit that stood at the branch's head when it was given, alone. Where a commit came after it, before a statechart went on from that stage or before the place was submitted, flume SHALL submit nothing and start nothing, and the place SHALL wait for that finish again (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A commit after the finish
+
+- **WHEN** the engine scenario `a_commit_after_the_finish_waits_for_another` commits after the finish, while the merge queue gives no answer, after it refused the submission, or once it holds the finished commit, which then lands
+- **THEN** no settle, retry or restart submits the later commit, and another finish submits it
+
+#### Scenario: A submit cut off
+
+- **WHEN** the engine scenario `a_commit_after_a_finish_cut_off` ends flume in the submit that follows the finish, and commits
+- **THEN** an entry that the merge queue made of the finished commit stays the place's submission, and the later commit is submitted only on another finish
+
+### Requirement: What a later stage commits asks for no earlier finish
+
+The finish of a manual stage SHALL count for its own stage alone: what a later stage of the kind commits SHALL ask for none of an earlier stage (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: Between two stages, and after them
+
+- **WHEN** the engine scenario `a_commit_between_two_stages` commits after the finish of a statechart's manual stage and before the run goes on, finishes it again, and has the next stage commit
+- **THEN** no agent starts before the second finish, and the next stage's commit is submitted with no other finish
+
 ### Requirement: A landing kind's place is submitted at its head
 
 Once a landing kind's last stage has delivered and its agent has ended, a settle SHALL submit the place's own branch at its head to its base through the merge queue seam, holding no wait on the verdict, unless one of its amendments has reached no agent, the place holds no change against its base, or its work is over. A landed place SHALL be tidied by flume, the merge queue removing nothing of it. A kind that does not land SHALL never reach the merge queue (66, 111, 113).

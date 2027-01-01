@@ -1659,7 +1659,7 @@ impl Engine {
             let asks = answer_index(&held);
             let word = waits_for_word(&held);
             if let Some(index) = word.filter(|index| asks.is_none_or(|asks| asks > *index)) {
-                return self.finish_delivered(place, &held.stages[index].name, force);
+                return self.finish_delivered(&held, index, force);
             }
             return self.finish_asking(place, force, owes_nothing);
         };
@@ -1701,6 +1701,7 @@ impl Engine {
             by: self.giver(None),
             forced: force,
             close: None,
+            head: None,
         };
         if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {
             return Answer::refused(why);
@@ -1761,10 +1762,23 @@ impl Engine {
 
     /// Gives the word that the manual stage `stage` waits for: its deliverable
     /// stands and its agent ended, so the place goes on to the stage after it,
-    /// or is submitted, at the head that its branch has then
+    /// or is submitted, at the head that its branch has then. The word holds
+    /// for that head alone, so none is given while it cannot be read
     /// (a-stages-end-takes-the-policy-auto-or-manual).
-    fn finish_delivered(&self, place: &PlaceId, stage: &str, force: bool) -> Answer {
+    fn finish_delivered(&self, held: &HeldState, index: usize, force: bool) -> Answer {
+        let (place, stage) = (&held.place.id, held.stages[index].name.as_str());
+        let (repository, branch) = (&held.place.repository, &held.place.branch);
+        self.history.anew();
+        let head = match self.history.branch_held(repository, branch) {
+            Ok(head) => head,
+            Err(reason) => {
+                return Answer::refused(format!(
+                    "nothing was finished: the word holds for the head of {branch}, which could not be read: {reason}"
+                ))
+            }
+        };
         let given = WordGiven {
+            head,
             stage: stage.to_string(),
             by: self.giver(None),
             forced: force,
@@ -1906,6 +1920,7 @@ impl Engine {
                     by,
                     forced: force,
                     close: None,
+                    head: None,
                 },
                 ended: StageEnded {
                     identity: start.identity.clone(),

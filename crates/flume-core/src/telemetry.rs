@@ -890,6 +890,7 @@ pub(crate) mod tests {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         }
     }
 

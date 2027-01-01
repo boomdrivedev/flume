@@ -44,6 +44,15 @@ Where the manual last stage of a kind that lands delivered, flume SHALL record t
 - **WHEN** the manual last stage of a kind that lands delivers, in either format
 - **THEN** status gives the place waiting on a finish of that stage for `delivered`, with `flume finish <place>` in its words, its line says `waiting on finish`, its question takes `drop` alone, five minutes on it is stalled, and after the finish it waits on nobody
 
+### Requirement: A wait for another finish names both commits
+
+Where a commit came after the finish of a manual stage, status, the place's question and the refusal of a retry of its submission SHALL say that a commit came after that word, with the commit it was given at, the branch's head, and `flume finish <place>` (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: Both commits
+
+- **WHEN** the engine scenario `a_commit_after_the_finish_waits_for_another` commits after the finish of the manual last stage of a kind that lands, in either format
+- **THEN** status gives the place waiting on a finish of that stage for `delivered`, whose words and the refused retry's name both commits and the command
+
 ### Requirement: A wait says what cut its agent off
 
 Where a stage was lost, or never began, because the computer stopped or its user signed out, status SHALL give what the place waits on `cut_off_by`, `computer_stopped` or `user_signed_out`, and its question SHALL say so in words. Both SHALL stay so, whatever stops later. For every other reason, a restart of flume host alone among them, and for any other move, flume SHALL say nothing of it, and flume SHALL start no agent (`a-lost-stage-waits-for-its-caller`).

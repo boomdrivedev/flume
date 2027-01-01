@@ -205,13 +205,15 @@ pub enum CallerAsk {
     },
     /// A finish of the conversation of the stage at its index, or, with the
     /// facts of a `close`, the close of the elaboration that the place runs,
-    /// whose stage is none where nothing of the place started yet.
+    /// whose stage is none where nothing of the place started yet. `head` is
+    /// the branch's head that a manual stage's word is given at.
     Finish {
         stage: Option<usize>,
         words: Option<String>,
         by: Option<String>,
         forced: bool,
         close: Option<CloseFacts>,
+        head: Option<Revision>,
     },
     /// The run of the stage at its index ended well, and these are its
     /// agent's last words, which the run's end alone says.
@@ -3365,6 +3367,12 @@ pub struct StartHeld {
     /// (a-stop-ends-the-agent-and-nothing-else).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stop_asked: bool,
+    /// The commit at the branch's head when the caller gave the word that its
+    /// manual stage waits for, which holds for that commit alone. None while
+    /// nobody gave it
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_at: Option<Revision>,
 }
 
 /// How a start's agent exited, as its watch heard it or its record

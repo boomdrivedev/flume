@@ -76,6 +76,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["49", "114", "130"],
             run: run_again_where_nothing_lands,
         },
+        Scenario {
+            name: "manual end: a commit that comes after the finish of a manual last stage is submitted by no settle and no retry until its caller finishes the place again, whether it comes while the merge queue gives no answer, after it refused the submission, or once the submission of the finished commit stands there and lands, also after flume starts again, and the wait names both commits and the command",
+            cites: &["66", "111", "130"],
+            run: a_commit_after_the_finish_waits_for_another,
+        },
+        Scenario {
+            name: "manual end: a submit of the finished commit that flume's end cut off goes on as that commit's where the merge queue has its entry, and a commit made since is submitted only on another finish, also where the merge queue has none",
+            cites: &["66", "130"],
+            run: a_commit_after_a_finish_cut_off,
+        },
+        Scenario {
+            name: "manual stage: a commit that comes after the finish of a statechart's manual stage and before the next stage starts has the place wait for a finish again, and what the next stage commits asks for none",
+            cites: &["66", "130", "176"],
+            run: a_commit_between_two_stages,
+        },
     ]
 }
 
@@ -608,5 +623,173 @@ fn a_landing_behind_a_wait(_: &()) -> Outcome {
     finishes(&world, &id)?;
     ensure_eq!(world.queue.log.count("submit"), 2, "after the finish");
     ensure_eq!(submitted_at(&world, "notes/a"), Some(head), "the head sent");
+    Ok(())
+}
+
+/// The place `id` waits on another finish of `stage`, given at `given`, since
+/// its branch came to `head`: the wait and the refused retry of its submission
+/// name both commits and the command.
+fn waits_on_another(
+    world: &World,
+    id: &PlaceId,
+    stage: &str,
+    (given, head): (&Revision, &Revision),
+) -> Outcome {
+    let names_both = |words: &str| {
+        words.contains("a commit came after your word")
+            && words.contains(&given.0)
+            && words.contains(&head.0)
+            && words.contains("flume finish")
+    };
+    waits_on_finish(world, id, stage)?;
+    let words = moves(world, id)?.3;
+    ensure!(names_both(&words), "the words of the wait: {words}");
+    let retried = world.engine().retry(id, Retry::Submission, None, false);
+    let why = retried.refusal().ok_or("the submission was retried")?;
+    ensure!(names_both(why), "the retry's refusal: {why}");
+    Ok(())
+}
+
+/// `kind`'s place `a`, its manual stage delivered, and the commit it stands at.
+fn delivered(world: &World, kind: &Kind) -> Result<(PlaceId, Revision), String> {
+    let id = begun(world, kind)?;
+    delivers(world, &id, kind);
+    let head = world
+        .git
+        .branch_head(REPOSITORY, &format!("{}/a", kind.name));
+    Ok((id, head.ok_or("the branch has no head")?))
+}
+
+fn a_commit_after_the_finish_waits_for_another(_: &()) -> Outcome {
+    let no_answer = || Plan::NoAnswer("no answer came".into());
+    let refused = || Plan::Refuse("the queue is closed".into());
+    for (kind, stage) in for_a_word() {
+        let branch = format!("{}/a", kind.name);
+        for first in [no_answer(), refused(), Plan::Hold] {
+            let world = World::new();
+            let lands = matches!(first, Plan::Hold);
+            let asks = matches!(first, Plan::Refuse(_));
+            world.queue.plan_submits(vec![first, Plan::Hold]);
+            let (id, given) = delivered(&world, &kind)?;
+            finishes(&world, &id)?;
+            ensure_eq!(world.queue.log.count("submit"), 1, "after the finish");
+            let head = world.commit(&branch, &["later.md"]);
+            if lands {
+                ensure_eq!(submitted_at(&world, &branch), Some(given.clone()), "sent");
+                world.queue.decide(REPOSITORY, &branch, Plan::Land);
+            }
+            world.host.advance(24 * 60 * 60);
+            settles(&world, &id, 3);
+            if asks {
+                let retried = world.engine().retry(&id, Retry::Submission, None, false);
+                ensure!(retried.refusal().is_some(), "the retry: {retried:?}");
+            }
+            ensure_eq!(world.queue.log.count("submit"), 1, "submissions unasked");
+            waits_on_another(&world, &id, stage, (&given, &head))?;
+            starts_again(&world, &id, &kind)?;
+            settles(&world, &id, 2);
+            waits_on_another(&world, &id, stage, (&given, &head))?;
+            ensure_eq!(world.queue.log.count("submit"), 1, "after a restart");
+            finishes(&world, &id)?;
+            ensure_eq!(world.queue.log.count("submit"), 2, "after another finish");
+            ensure_eq!(submitted_at(&world, &branch), Some(head), "the head sent");
+            ensure_eq!(world.status(&id)?.waiting_on, None, "once finished");
+        }
+    }
+    Ok(())
+}
+
+fn a_commit_after_a_finish_cut_off(_: &()) -> Outcome {
+    const STOPPED: &str = "submit: flume host stops";
+    for (kind, stage) in for_a_word() {
+        let branch = format!("{}/a", kind.name);
+        for makes in [true, false] {
+            let world = World::new();
+            world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+            let (id, given) = delivered(&world, &kind)?;
+            world.queue.halted_makes_its_entry(makes);
+            world.queue.hold_submits().halt(STOPPED);
+            halted(|| {
+                world.engine().finish(&id, false);
+            })?;
+            world.restart_after_a_halt();
+            let head = world.commit(&branch, &["later.md"]);
+            settles(&world, &id, 3);
+            let sent = world.queue.submissions(REPOSITORY, &branch);
+            ensure_eq!(sent.len(), usize::from(makes), "the entries");
+            if makes {
+                ensure_eq!(submitted_at(&world, &branch), Some(given.clone()), "sent");
+                world.queue.decide(REPOSITORY, &branch, Plan::Land);
+                settles(&world, &id, 3);
+            }
+            waits_on_another(&world, &id, stage, (&given, &head))?;
+            finishes(&world, &id)?;
+            ensure_eq!(submitted_at(&world, &branch), Some(head), "the head sent");
+        }
+    }
+    Ok(())
+}
+
+fn a_commit_between_two_stages(_: &()) -> Outcome {
+    let stage = "main.build#1/1";
+    for lands in [true, false] {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = begun(&world, &build_test_manual(lands, &["main.build"]))?;
+        let given = world.commit("bt/a", &["build.rs"]);
+        settles(&world, &id, 4);
+        waits_on_finish(&world, &id, stage)?;
+        // The finish, and flume's end before the run goes on.
+        world.store.change(&id, |held| {
+            let index = held.stages.iter().position(|of| of.name == stage);
+            held.asks.push(CallerAsk::Finish {
+                stage: index,
+                words: None,
+                by: None,
+                forced: false,
+                close: None,
+                head: Some(given.clone()),
+            });
+            for of in held.stages.iter_mut().filter(|of| of.name == stage) {
+                of.state = StageState::Finished;
+                if let Some(start) = &mut of.start {
+                    start.word_at = Some(given.clone());
+                }
+            }
+            held.waiting = None;
+            if let Some(mut end) = held.ends.last().cloned() {
+                if let EndOf::Stage { state, .. } = &mut end.of {
+                    *state = StageState::Finished;
+                }
+                held.ends.push(end);
+            }
+        });
+        let head = world.commit("bt/a", &["more.rs"]);
+        world.restart();
+        settles(&world, &id, 3);
+        ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+        ensure_eq!(at(&world, &id, "main"), Some("build".into()), "its state");
+        waits_on_finish(&world, &id, stage)?;
+        let words = moves(&world, &id)?.3;
+        ensure!(
+            words.contains(&given.0) && words.contains(&head.0),
+            "the words of the wait: {words}"
+        );
+        finishes(&world, &id)?;
+        ensure_eq!(at(&world, &id, "main"), Some("test".into()), "its state");
+
+        let last = world.commit("bt/a", &["report.md"]);
+        settles(&world, &id, 4);
+        let submits = usize::from(lands);
+        ensure_eq!(world.queue.log.count("submit"), submits, "submissions");
+        if lands {
+            ensure_eq!(submitted_at(&world, "bt/a"), Some(last), "the head sent");
+            ensure_eq!(
+                world.stage_state(&id, stage),
+                Some(StageState::Finished),
+                "the stage that was finished"
+            );
+        }
+    }
     Ok(())
 }

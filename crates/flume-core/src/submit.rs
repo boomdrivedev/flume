@@ -1350,6 +1350,10 @@ impl Engine {
                 return Err(past());
             }
         }
+        // A commit after the caller's word asks for the word again.
+        let passed = self.word_passed(&held, queue.as_ref()).map_err(unread)?;
+        let now = passed.then(|| self.store.read(id)).flatten();
+        let held = now.map_or(held, |now| now.state);
         if let Some(why) = refuses_submission(&held).or_else(|| may_send(&held).err()) {
             return Err(why);
         }
@@ -1402,7 +1406,15 @@ impl Engine {
         let mut head = match read_head() {
             Ok(head) => head,
             Err(reason) => {
-                return self.submitted(id, Answered::Refused(reason), &claimed, before);
+                let refused = self.submitted(id, Answered::Refused(reason), &claimed, before);
+                // A commit that came in the meantime has the place wait for
+                // the word, and for no retry of the submission.
+                if let Some(read) = self.store.read(id) {
+                    if let Err(why) = self.word_passed(&read.state, queue.as_ref()) {
+                        self.log(&why);
+                    }
+                }
+                return refused;
             }
         };
         // The place's own live entry at this head keeps its priority, which

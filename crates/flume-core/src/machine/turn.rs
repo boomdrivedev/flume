@@ -2081,7 +2081,21 @@ impl<'a> Turn<'a> {
                 by,
                 forced,
                 close,
-            } => self.finish_asked(*stage, words.as_deref(), by.clone(), *forced, *close),
+                head,
+            } => {
+                // The word holds for the head that the run stands at, so that
+                // is said first.
+                let word = crate::machine::asks::runs::waits_for_word(&self.state.held);
+                let stands = stage.filter(|_| close.is_none()).or(word);
+                let at = stands.and_then(|index| self.state.held.stages[index].start.as_ref());
+                let moved = head
+                    .as_ref()
+                    .filter(|head| at.is_some_and(|at| at.last_head != **head));
+                if let Some((index, head)) = stands.zip(moved) {
+                    self.head_moved(index, head);
+                }
+                self.finish_asked(*stage, words.as_deref(), by.clone(), *forced, *close);
+            }
             CallerAsk::Begins(act) => {
                 // One of an earlier run of flume host, or whose end the store
                 // refused: nobody runs it any more.
