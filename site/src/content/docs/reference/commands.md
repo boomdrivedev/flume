@@ -851,10 +851,12 @@ A `finish` of a `manual` stage holds for the commit at the branch's head when
 you give it. Where another commit comes before the next stage starts or the
 place is submitted, `flume status` says that a commit came after your word,
 with both commits, and the place waits for `flume finish` again. Where the merge
-queue took that later commit already, flume has it withdrawn. If it landed
-first, the status says so, the place stays, and your `flume finish` ends it. A
-`finish` also holds for each commit before the one it was given at. It is
-refused while that head cannot be read.
+queue took that later commit already, flume takes it out of the queue and tells
+you. While the branch stands at the commit that you finished, that `finish`
+stands, whatever older entry the queue still has: flume submits your commit in
+its place. If the later commit landed first, the status says so, the place
+stays, and your `flume finish` ends it. A `finish` also holds for each commit
+before the one it was given at. It is refused while that head cannot be read.
 
 Each ends an agent only once it is quiet, unless `--force` is given.
 A place runs the agents of one stage entry at a time, since a retry and

@@ -1407,12 +1407,30 @@ fn past_word_words(held: &HeldState) -> Option<(String, bool)> {
         Some(Verdict::Landed { commit, .. }) => {
             format!("landed as {commit} with no word for it, which ended nothing here")
         }
-        Some(Verdict::Withdrawn) => "was withdrawn".into(),
+        Some(Verdict::Withdrawn) => "was taken out of the merge queue by flume".into(),
         Some(Verdict::Failed { .. } | Verdict::Conflict { .. }) => "failed there".into(),
         Some(Verdict::Refused { .. }) => return None,
     };
     let landed = matches!(ours.verdict, Some(Verdict::Landed { .. }));
     Some((format!(" Submission #{id}, of {sent}, {came}."), landed))
+}
+
+/// What the notice of the place's submission says where flume had it withdrawn
+/// for its caller's word: that flume took it out, its commit and the one of the
+/// word, why, and the command that submits it. None for any other end.
+pub(crate) fn taken_out_words(held: &HeldState) -> Option<String> {
+    let (index, _) = word_lapsed(held)?;
+    let (sent, given) = sent_past_word(held)?;
+    let ours = &held.submission;
+    let id = ours
+        .id
+        .as_ref()
+        .filter(|_| ours.verdict == Some(Verdict::Withdrawn))?;
+    Some(format!(
+        "flume took submission #{id} out of the merge queue: it was of {sent}, and {} was finished at {given}. A commit came after your word, and flume submits none that you have not finished. Look at what came since, then submit it: flume finish {}",
+        held.stages[index].name,
+        held.place.short()
+    ))
 }
 
 /// The commit that the word of the finished stage at `index` holds for.

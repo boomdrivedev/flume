@@ -55,12 +55,21 @@ Where a commit came after the finish of a manual stage, status, the place's ques
 
 ### Requirement: A wait for another finish says what became of the later commit's entry
 
-Where the merge queue made an entry of a commit that came after the finish, the words of the wait for another finish, and the notice of that entry's end, SHALL name the entry, its commit and what became of it: that it can land until it is withdrawn, that it was withdrawn, that it failed, or that it landed, as which commit, and that this ended nothing (`a-stages-end-takes-the-policy-auto-or-manual`).
+Where the merge queue made an entry of a commit that came after the finish, the words of the wait for another finish, and the notice of that entry's end, SHALL name the entry, its commit and what became of it: that it can land until it is withdrawn, that flume took it out of the merge queue, that it failed, or that it landed, as which commit, and that this ended nothing (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 #### Scenario: It landed
 
 - **WHEN** the engine scenario `a_commit_that_lands_before_it_is_withdrawn` lands such an entry
 - **THEN** status gives the place waiting on a finish, its words naming the commit of the finish, the later one, and the landing
+
+### Requirement: The notice of an entry that flume withdrew says that flume did
+
+Where flume had an entry withdrawn since a commit came after the finish, the notice of its end SHALL say, in this order, that flume took it out of the merge queue, the entry's commit and the one of the finish, that a commit came after that word, and `flume finish <place>`, the one command that submits it (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The notice
+
+- **WHEN** the engine scenario `the_notice_says_that_flume_took_it_out` has an entry of a later commit withdrawn
+- **THEN** its notice says each of these, in that order, and is sent once
 
 ### Requirement: A wait says that a file alone keeps a landed place
 

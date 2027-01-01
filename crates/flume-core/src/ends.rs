@@ -20,7 +20,9 @@ use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::joined::SharedState;
 use crate::machine::asks::requests::{KeptForEnds, StillPending};
-use crate::machine::asks::runs::{finish_words, sent_past_word, word_lapsed, RUN_FAILED};
+use crate::machine::asks::runs::{
+    finish_words, sent_past_word, taken_out_words, word_lapsed, RUN_FAILED,
+};
 use crate::message::{is_message_key, sent, shown};
 use crate::prompt::group_name;
 use crate::{Engine, Tidied};
@@ -93,7 +95,8 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
             landing_words(held, *submit, *earlier)
         ),
         EndOf::Submission { earlier: false, .. } if sent_past_word(held).is_some() => {
-            format!("{}; {}", end_words(of), past_word(held))
+            taken_out_words(held)
+                .unwrap_or_else(|| format!("{}; {}", end_words(of), past_word(held)))
         }
         _ => end_words(of),
     };

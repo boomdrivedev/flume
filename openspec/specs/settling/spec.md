@@ -175,12 +175,35 @@ The finish of a manual stage SHALL hold for the commit that stood at the branch'
 
 ### Requirement: An entry of a commit that the finish does not hold for is withdrawn
 
-Where the merge queue has an entry of the place's branch on its base at a commit that is neither the one the caller's finish was given at nor one before it, whoever sent it, flume SHALL NOT take it as the place's submission. It SHALL ask the merge queue to withdraw it, again at each settle until its end is known, and the place SHALL wait for that finish again (`a-stages-end-takes-the-policy-auto-or-manual`).
+Where the merge queue has an entry of the place's branch on its base at a commit that is neither the one the caller's finish was given at nor one before it, whoever sent it, flume SHALL NOT take it as the place's submission. Where the branch left the commit of the finish, flume SHALL ask the merge queue to withdraw the entry, again at each settle until its end is known, and the place SHALL wait for that finish again (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 #### Scenario: A commit while the merge queue takes the finished one
 
 - **WHEN** the engine scenario `a_commit_while_the_merge_queue_takes_the_finished_one` commits between the ask of the submit and its taking, and the answer comes
 - **THEN** the entry of that commit is withdrawn, nothing else is submitted until another finish, and that finish submits the commit
+
+### Requirement: A finish stands while the branch stands at its commit
+
+Where the merge queue has such an entry and the branch, read anew, stands at the commit of the finish, that finish SHALL stand. flume SHALL submit that commit, which takes the entry's place in the merge queue, and where nothing may be submitted then, it SHALL have the entry alone withdrawn (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: An amended commit, or one undone
+
+- **WHEN** the engine scenario `an_amended_commit_finished_over_a_held_landing_goes_on_one_finish` finishes an amended commit while the entry of the one before is held or waits, or finishes the first commit again once a later one was undone
+- **THEN** that one finish submits the commit, the entry before is withdrawn, and the place waits on nobody
+
+#### Scenario: The finished commit waits for a retry
+
+- **WHEN** the engine scenario `a_later_entry_goes_while_the_finished_commit_cannot_be_sent` has a hand submit a later commit and undo it, while the place waits for the retry of its withdrawn submission
+- **THEN** the entry of the later commit is withdrawn, and nothing is submitted
+
+### Requirement: An entry before the finished commit stays
+
+flume SHALL leave an entry of the place's branch at a commit before the one of the finish in the merge queue. Its landing SHALL end nothing while the branch holds more, and the finished commit SHALL then be submitted with no other finish (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The earlier commit lands
+
+- **WHEN** the engine scenario `an_entry_before_the_finished_commit_lands_and_the_finished_one_is_sent` lands it
+- **THEN** the place stays live, and the finished commit is submitted
 
 ### Requirement: Each way to an entry compares it with the finish
 

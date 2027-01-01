@@ -194,8 +194,7 @@ impl Engine {
         // One of a commit that came after the caller's word is no submission of
         // the place, and its landing ends nothing.
         if let Some(past) = newest.as_ref().filter(|of| self.is_past_word(held, of)) {
-            let taken = self.taken_past_word(id, queue.as_ref(), past, None);
-            return taken.unwrap_or(false);
+            return self.past_word_read(held, queue.as_ref(), past);
         }
         if let Some(commit) = newest
             .as_ref()
@@ -305,6 +304,36 @@ impl Engine {
             SubmissionRead::None => {
                 self.due(held, queue.as_ref())
                     || (read_all && self.unheld(held, queue.as_ref(), newest.as_ref()))
+            }
+        }
+    }
+
+    /// The newest entry of the live place `held` is `past`, of a commit that its
+    /// caller's word does not hold for. Where the branch stands at the word's
+    /// commit, that one is submitted, which has the merge queue withdraw `past`;
+    /// while it can't be, `past` alone is withdrawn. Where the branch left that
+    /// commit, `past` is taken out and the word is asked for anew. Nothing is
+    /// done while the head cannot be read. True when it changed something
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    fn past_word_read(&self, held: &HeldState, queue: &dyn MergeQueue, past: &Submission) -> bool {
+        let id = &held.place.id;
+        match self.stands_at_word(held, queue) {
+            Ok(true) => {
+                let sent = self.ask(id, HeadDue).unwrap_or(false) || self.due(held, queue);
+                if !sent {
+                    self.withdraw_unsent(&held.place, queue, past);
+                }
+                sent
+            }
+            Ok(false) => self.taken_past_word(id, queue, past, None).unwrap_or(false),
+            Err(reason) => {
+                let words = format!(
+                    "whether the word for the place {id} still holds is not known: {reason}"
+                );
+                if self.lapses.first(&id.0, &words) {
+                    self.log(&words);
+                }
+                false
             }
         }
     }
@@ -1364,11 +1393,15 @@ impl Engine {
             .clone()
             .filter(|newest| held.submission.before.as_ref() != Some(&newest.id));
         // One of a commit that came after the caller's word goes out of the
-        // queue again, and that word is asked for anew.
+        // queue again, and that word is asked for anew. Where the branch stands
+        // at the word's commit, this submit takes its place.
         if let Some(past) = own.as_ref().filter(|own| self.is_past_word(&held, own)) {
-            self.taken_past_word(id, queue.as_ref(), past, None)?;
-            let now = self.store.read(id).ok_or_else(none)?.state;
-            return Err(may_send(&now).err().unwrap_or_else(none));
+            let stands = self.stands_at_word(&held, queue.as_ref());
+            if !stands.map_err(unread)? {
+                self.taken_past_word(id, queue.as_ref(), past, None)?;
+                let now = self.store.read(id).ok_or_else(none)?.state;
+                return Err(may_send(&now).err().unwrap_or_else(none));
+            }
         }
         // A submit that a stop cut off made an entry of the head as it was.
         // Work committed since is in no entry, so that one stands neither
@@ -1757,6 +1790,11 @@ impl Engine {
         };
         if let Some((held, past)) = self.store.read(id).zip(own.as_ref()) {
             if self.is_past_word(&held.state, past) {
+                // The word's commit is still to be sent, or a later settle
+                // reads whether it is.
+                if self.stands_at_word(&held.state, queue) != Ok(false) {
+                    return None;
+                }
                 let asked = Some(claimed.number);
                 let taken = self.taken_past_word(id, queue, past, asked);
                 return Some(taken.map(drop).map_err(|why| self.unrecorded(id, why)));

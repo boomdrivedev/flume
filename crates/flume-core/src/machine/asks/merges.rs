@@ -631,14 +631,17 @@ impl Decides for SubmitAnswered {
     }
 }
 
-/// The merge queue has `entry` of the place's branch at a commit that came
-/// after its caller's word. It is counted, so that its withdrawal is asked until
-/// its end is known, and it moves the place nowhere: nothing is due, and the
-/// place waits for that word again
+/// The merge queue has `entry` of the place's branch at a commit that its
+/// caller's word does not hold for. It is counted, so that its withdrawal is
+/// asked until its end is known, and it moves the place nowhere: nothing is due,
+/// and the place waits for that word again where its branch left the commit that
+/// the word was given at
 /// (a-stages-end-takes-the-policy-auto-or-manual).
 #[derive(Clone, Debug)]
 pub(crate) struct EntryPastWord {
     pub entry: Submission,
+    /// Where the place's branch stands; none where that could not be read.
+    pub head: Option<Revision>,
     /// The number that a submit which is being made was asked by.
     pub asked: Option<u32>,
 }
@@ -649,7 +652,7 @@ impl Decides for EntryPastWord {
 
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let id = &self.entry.id;
-        let Some(head) = self
+        let Some(made) = self
             .entry
             .head
             .as_ref()
@@ -657,7 +660,10 @@ impl Decides for EntryPastWord {
         else {
             return Step::Keep(false);
         };
-        let word = word_given(held).map(|(index, _)| index);
+        let word = word_given(held)
+            .zip(self.head.as_ref())
+            .filter(|((_, given), head)| given != head)
+            .map(|((index, _), head)| (index, head));
         let ours = &mut held.submission;
         if ours.id.as_ref() == Some(id) && word.is_none() {
             return Step::Keep(false);
@@ -687,7 +693,7 @@ impl Decides for EntryPastWord {
         }
         ours.request = self.entry.request.clone();
         ours.request_read = None;
-        ours.sent = Some(head.clone());
+        ours.sent = Some(made.clone());
         ours.verdict = None;
         ours.onto = None;
         ours.submitting = false;
@@ -697,7 +703,7 @@ impl Decides for EntryPastWord {
         ours.waiting = None;
         ours.landing_refused = false;
         ours.past_refusal = false;
-        if let Some(index) = word {
+        if let Some((index, head)) = word {
             word_lapses(held, index, head, now);
             stands_at(held, index, Some(head), now);
         }

@@ -447,6 +447,39 @@ mod past_the_word {
         );
         pass_all("past the word", &landed, || ());
     }
+
+    #[test]
+    fn an_amended_commit_finished_over_a_held_landing_goes_on_one_finish() {
+        let amended = named(engine::manual_ends::scenarios(), "one finish submits");
+        pass_all("past the word", &amended, || ());
+    }
+
+    #[test]
+    fn a_later_entry_goes_while_the_finished_commit_cannot_be_sent() {
+        let later = named(
+            engine::manual_ends::scenarios(),
+            "an entry that a hand made of a commit after",
+        );
+        pass_all("past the word", &later, || ());
+    }
+
+    #[test]
+    fn an_entry_before_the_finished_commit_lands_and_the_finished_one_is_sent() {
+        let before = named(
+            engine::manual_ends::scenarios(),
+            "an entry of a commit before the finished one",
+        );
+        pass_all("past the word", &before, || ());
+    }
+
+    #[test]
+    fn the_notice_says_that_flume_took_it_out() {
+        let told = named(
+            engine::manual_ends::scenarios(),
+            "the notice of an entry that flume withdrew",
+        );
+        pass_all("past the word", &told, || ());
+    }
 }
 
 /// A kind that reads its command's exit, run alone as the drive store's

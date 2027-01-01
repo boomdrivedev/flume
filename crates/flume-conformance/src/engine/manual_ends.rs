@@ -97,6 +97,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_commit_that_lands_before_it_is_withdrawn,
         },
         Scenario {
+            name: "manual end: one finish submits the commit that it was given at where the merge queue still has an entry of a commit which that one does not hold, held or waiting before an amendment, or of a commit that was undone, also where a submit got no answer first",
+            cites: &["66", "112", "130"],
+            run: an_amended_commit_finished_over_a_held_landing_goes_on_one_finish,
+        },
+        Scenario {
+            name: "manual end: an entry that a hand made of a commit after the finished one is withdrawn also where the branch stands at the finished commit again and that one waits for its caller's retry",
+            cites: &["66", "130"],
+            run: a_later_entry_goes_while_the_finished_commit_cannot_be_sent,
+        },
+        Scenario {
+            name: "manual end: an entry of a commit before the finished one stays in the merge queue, its landing ends nothing, and the finished commit is submitted with no other finish",
+            cites: &["63", "66", "130"],
+            run: an_entry_before_the_finished_commit_lands_and_the_finished_one_is_sent,
+        },
+        Scenario {
+            name: "manual end: the notice of an entry that flume withdrew for a commit after the finish says, in this order, that flume took it out of the merge queue, its commit and the finished one, why, and the one command that submits it",
+            cites: &["117", "130"],
+            run: the_notice_says_that_flume_took_it_out,
+        },
+        Scenario {
             name: "manual stage: a commit that comes after the finish of a statechart's manual stage and before the next stage starts has the place wait for a finish again, and what the next stage commits asks for none",
             cites: &["66", "130", "176"],
             run: a_commit_between_two_stages,
@@ -853,6 +873,199 @@ fn a_commit_that_lands_before_it_is_withdrawn(_: &()) -> Outcome {
             let entries = world.queue.submissions(REPOSITORY, &branch);
             ensure_eq!(entries.len(), 1, format!("the entries, {taken:?}"));
             ensure!(world.held(&id).is_none(), "the landed place is kept");
+        }
+    }
+    Ok(())
+}
+
+/// What the merge queue has of the place as its caller finishes a commit that
+/// does not hold that entry's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Over {
+    /// A landing that the forge refused, its commit amended since.
+    Held,
+    /// An entry that waits, its commit amended since.
+    Waiting,
+    /// As `Waiting`, and the submit after the finish gets no answer.
+    Unanswered,
+    /// An entry of a commit that came after the first finish and was undone.
+    Undone,
+}
+
+/// `kind`'s place `a` as `over` says, which waits for its caller's finish at
+/// the commit that is answered.
+fn finished_over(
+    world: &World,
+    (kind, stage): (&Kind, &str),
+    over: Over,
+) -> Result<(PlaceId, Revision), String> {
+    let branch = format!("{}/a", kind.name);
+    if let Over::Undone = over {
+        world.queue.withdraw_later(true);
+        let (id, given, _) = taken_at_another(world, kind, Taken::Answered)?;
+        world.git.set_branch(REPOSITORY, &branch, &given);
+        return Ok((id, given));
+    }
+    let held = Plan::Held {
+        words: "a secret is in the commit".into(),
+        recorded: true,
+    };
+    let first = match over {
+        Over::Held => held,
+        _ => Plan::Hold,
+    };
+    let second = match over {
+        Over::Unanswered => Plan::NoAnswer("no answer came".into()),
+        _ => Plan::Hold,
+    };
+    world.queue.plan_submits(vec![first, second, Plan::Hold]);
+    let base = world.git.branch_head(REPOSITORY, "main");
+    let (id, _) = delivered(world, kind)?;
+    finishes(world, &id)?;
+    runs_again(world, &id, (&kind.name, stage), "take the secret out")?;
+    let base = base.ok_or("the base has no head")?;
+    world.git.set_branch(REPOSITORY, &branch, &base);
+    let amended = world.commit(&branch, &["work.md"]);
+    settles(world, &id, 4);
+    ensure_eq!(
+        world.stage_state(&id, stage),
+        Some(StageState::Delivered),
+        "the stage that ran again"
+    );
+    Ok((id, amended))
+}
+
+fn an_amended_commit_finished_over_a_held_landing_goes_on_one_finish(_: &()) -> Outcome {
+    for (kind, stage) in for_a_word() {
+        for over in [Over::Held, Over::Waiting, Over::Unanswered, Over::Undone] {
+            // A statechart whose run is over runs no stage again while the
+            // merge queue has its submission.
+            if kind.is_statechart() && over != Over::Undone {
+                continue;
+            }
+            let world = World::new();
+            let branch = format!("{}/a", kind.name);
+            let (id, head) = finished_over(&world, (&kind, stage), over)?;
+            finishes(&world, &id)?;
+            ensure_eq!(
+                world.status(&id)?.waiting_on,
+                None,
+                format!("once finished, {over:?}")
+            );
+            if let Over::Unanswered = over {
+                world.host.advance(24 * 60 * 60);
+                settles(&world, &id, 3);
+            }
+            let entries = world.queue.submissions(REPOSITORY, &branch);
+            ensure_eq!(entries.len(), 2, format!("the entries, {over:?}"));
+            ensure_eq!(
+                entries[0].state,
+                SubmissionState::Withdrawn,
+                format!("the entry before, {over:?}")
+            );
+            ensure_eq!(
+                (&entries[1].head, entries[1].state.open()),
+                (&Some(head), true),
+                format!("the finished commit's, {over:?}")
+            );
+            starts_again(&world, &id, &kind)?;
+            settles(&world, &id, 2);
+            ensure_eq!(world.status(&id)?.waiting_on, None, "after a restart");
+            world.queue.decide(REPOSITORY, &branch, Plan::Land);
+            settles(&world, &id, 3);
+            ensure!(world.held(&id).is_none(), "the landed place is kept");
+        }
+    }
+    Ok(())
+}
+
+fn a_later_entry_goes_while_the_finished_commit_cannot_be_sent(_: &()) -> Outcome {
+    for (kind, _) in for_a_word() {
+        let world = World::new();
+        let branch = format!("{}/a", kind.name);
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let (id, given) = delivered(&world, &kind)?;
+        finishes(&world, &id)?;
+        // Withdrawn by a hand, so that the place waits for its caller's retry.
+        world.queue.decide(REPOSITORY, &branch, Plan::Withdraw);
+        settles(&world, &id, 2);
+        world.commit(&branch, &["later.md"]);
+        let waiting = SubmissionState::Waiting;
+        let later = world
+            .queue
+            .hand_submission(REPOSITORY, &branch, "main", waiting);
+        world.queue.plan_entry(&later.id, Plan::Hold);
+        world.git.set_branch(REPOSITORY, &branch, &given);
+        settles(&world, &id, 3);
+        let entries = world.queue.submissions(REPOSITORY, &branch);
+        let last = entries.last().map(|last| (&last.id, &last.state));
+        ensure_eq!(
+            last,
+            Some((&later.id, &SubmissionState::Withdrawn)),
+            "the later commit's entry"
+        );
+        ensure_eq!(world.queue.log.count("submit"), 1, "submissions unasked");
+    }
+    Ok(())
+}
+
+fn an_entry_before_the_finished_commit_lands_and_the_finished_one_is_sent(_: &()) -> Outcome {
+    for (kind, _) in for_a_word() {
+        let world = World::new();
+        let branch = format!("{}/a", kind.name);
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = begun(&world, &kind)?;
+        world.git.commit(REPOSITORY, &branch, &["early.md"]);
+        let waiting = SubmissionState::Waiting;
+        let early = world
+            .queue
+            .hand_submission(REPOSITORY, &branch, "main", waiting);
+        world.queue.plan_entry(&early.id, Plan::Hold);
+        delivers(&world, &id, &kind);
+        let head = world.git.branch_head(REPOSITORY, &branch);
+        finishes(&world, &id)?;
+        let entries = world.queue.submissions(REPOSITORY, &branch);
+        ensure_eq!(entries.len(), 1, "the entries");
+        ensure!(
+            entries[0].state.open(),
+            "the earlier commit's was taken out"
+        );
+        world.queue.decide(REPOSITORY, &branch, Plan::Land);
+        settles(&world, &id, 3);
+        let phase = world.held(&id).map(|held| held.phase);
+        ensure_eq!(phase, Some(Phase::Live), "after the earlier landing");
+        ensure_eq!(submitted_at(&world, &branch), head, "the commit sent");
+        ensure_eq!(world.status(&id)?.waiting_on, None, "once finished");
+    }
+    Ok(())
+}
+
+fn the_notice_says_that_flume_took_it_out(_: &()) -> Outcome {
+    for (kind, _) in for_a_word() {
+        for taken in [Taken::Answered, Taken::Late] {
+            let world = World::new();
+            let (_, given, head) = taken_at_another(&world, &kind, taken)?;
+            let owing = world.owing();
+            let mut told = owing
+                .in_order()
+                .filter(|one| one.key.ends_with("withdrawn"));
+            let message = &told.next().ok_or("nobody was told of it")?.message;
+            ensure!(told.next().is_none(), "it was told twice");
+            let finish = format!("flume finish {}--a", kind.name);
+            let parts = [
+                "flume took submission #",
+                "out of the merge queue",
+                &head.0,
+                &given.0,
+                "came after your word",
+                &finish,
+            ];
+            let places: Vec<_> = parts.iter().map(|part| message.find(part)).collect();
+            ensure!(
+                places.iter().all(Option::is_some) && places.is_sorted(),
+                "the notice has not its parts in order, {places:?}: {message}"
+            );
+            ensure_eq!(message.matches("flume finish").count(), 1, "the commands");
         }
     }
     Ok(())

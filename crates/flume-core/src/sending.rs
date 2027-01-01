@@ -182,6 +182,21 @@ impl Engine {
             && !self.covers(place, given, made)
     }
 
+    /// Whether the branch of `held`, read anew, stands at the commit that its
+    /// caller's word holds for, so that this one may be sent whatever else the
+    /// merge queue has of the place; or why the head cannot be read.
+    pub(crate) fn stands_at_word(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+    ) -> Result<bool, String> {
+        let Some((_, given)) = word_given(held) else {
+            return Ok(false);
+        };
+        self.history.anew();
+        Ok(self.head_held(&held.place, queue)?.as_ref() == Some(given))
+    }
+
     /// Whether a word that was given at the commit `given` holds for `made`: that
     /// commit, or one before it.
     pub(crate) fn covers(&self, place: &PlaceRecord, given: &Revision, made: &Revision) -> bool {
