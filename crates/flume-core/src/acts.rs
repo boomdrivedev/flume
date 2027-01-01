@@ -2885,6 +2885,23 @@ pub(crate) fn waited_key(held: &HeldState) -> Option<EndKey> {
     })
 }
 
+/// The key of the question that the agent of the unanswered question `key` of
+/// `held` asked in its place; none where it asked none, or the place waits on
+/// no answer.
+pub(crate) fn replaced_by(held: &HeldState, key: &str) -> Option<EndKey> {
+    let of = held
+        .ends
+        .iter()
+        .find(|end| end.of.end_key().to_string() == key && end.answer.is_none())?;
+    let EndKey::Stage { stage, start, .. } = of.of.end_key() else {
+        return None;
+    };
+    waited_key(held).filter(|waits| {
+        matches!(waits, EndKey::Stage { stage: name, start: n, .. } if *name == stage && *n == start)
+            && waits.to_string() != key
+    })
+}
+
 /// Whether an answer naming `key` is taken: only while the place waits on
 /// the stop-short `key` names and no answer was recorded on it, where the
 /// answer names a stage or the submission, `stage`, that stop-short's, and
@@ -2917,7 +2934,10 @@ pub(crate) fn keyed(
                 answer.at,
                 answer.words
             ),
-            None => format!("the place {place} waits on no answer to the stop-short {key}: {now}"),
+            None => match replaced_by(held, &key.to_string()) {
+                Some(other) => format!("the place {place} waits on no answer to the stop-short {key}: its agent asked another question in its place, {other}, and was not given this answer; {now}"),
+                None => format!("the place {place} waits on no answer to the stop-short {key}: {now}"),
+            },
         });
     }
     let EndKey::Stage { stage: asked, .. } = key else {

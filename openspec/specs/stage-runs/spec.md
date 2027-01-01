@@ -144,22 +144,51 @@ end of its own, keyed apart from the one answered (41, 42, 43, 131,
 - **WHEN** a code agent answered in its session stops short again with other words
 - **THEN** a second end of code's first start is recorded under its own key and delivered once to each recipient, the first staying delivered, and the agent is kept open for `keep_open` from the second stop-short (43, 74, 198)
 
-### Requirement: A stop-short while a question is open takes its place
+### Requirement: A question stands once until it is answered
 
-A stop-short of an agent whose question is open, no answer to it being taken, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then. An answer that names the earlier question SHALL be refused, naming the one that the place waits on (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+An open question of an agent SHALL stay open under its id until it is answered, its stage is finished, its place is over, or its agent asks another one. The end of the agent's turn, a settle, a message and a restart of flume host SHALL end no wait on it. A stop-short of that agent with the same words, parts, reason and role, letter by letter, SHALL be that question: flume SHALL take it, SHALL write no end, no question and no wait for it, and SHALL keep each answer that is on its way to it. An agent that was let go, or that was woken and runs, SHALL be kept open anew by it, under the same key. Once a question has its answer, the same words SHALL be a question of their own (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: The same question twice
+
+- **WHEN** the engine scenario `the_same_question_twice` has an answered code agent ask, and ask the same again five seconds after
+- **THEN** the store holds one end, one question and one wait of it, with the id and the time of the first asking, and the answer given to that id is taken
+
+#### Scenario: What ends no wait
+
+- **WHEN** the engine scenario `what_ends_no_wait` has the agent's turn end, a settle and a restart of flume host come between two askings of one question
+- **THEN** the question keeps its id, and the place waits on it since the first asking
+
+#### Scenario: The same words after an answer
+
+- **WHEN** the engine scenario `an_answer_between` has a code agent ask, get its answer, and ask the same words again
+- **THEN** the second is a question of its own, and the first keeps its answer
+
+### Requirement: Another question takes the place of the open one
+
+A stop-short of an agent whose question is open, which is not that question again, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`). It SHALL count as no answer: the answer count of a stage's end SHALL be how many answers its start took. An answer to the earlier question, by a command or by a member's move, SHALL be refused, saying that the agent asked another question in its place and naming that one. While an answer to the open question is being taken, another question SHALL be refused, saying so.
 
 #### Scenario: A second question before an answer
 
-- **WHEN** a code agent kept open stops short again, nobody having answered its first question
+- **WHEN** a code agent kept open stops short again with other words, nobody having answered its first question
 - **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
 
-### Requirement: A question asked again stalls by its own time
+#### Scenario: An answer to the earlier question
+
+- **WHEN** the engine scenario `another_question` answers the first question, by a command and by a member's move, once the agent asked another
+- **THEN** each is refused, naming the question that took its place, the second still waits, and its end counts no answer
+
+#### Scenario: Another question while an answer is on its way
+
+- **WHEN** the engine scenario `an_answer_on_its_way` has the agent ask while the answer to its open question is being handed to it
+- **THEN** another question is refused, naming the answer that is being taken, the same one changes nothing, and the answer is recorded on the open question
+
+### Requirement: Another question stalls by its own time
 
 A place that stalled on a question SHALL take its agent's next one in its place, SHALL not be stalled then, and SHALL stall again its bound after the new question (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
 
 #### Scenario: A second question after the place stalled
 
-- **WHEN** the engine scenario of `a_question_after_a_stall` has a code agent ask again once its place stalled on its first question
+- **WHEN** the engine scenario of `a_question_after_a_stall` has a code agent ask another question once its place stalled on its first
 - **THEN** the second question is taken, the place waits on it since then and not stalled, its open wait in the drive's store names the second question, and it stalls once more five minutes after
 
 ### Requirement: The stop check

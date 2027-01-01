@@ -713,7 +713,7 @@ impl Engine {
             ),
         };
         Some(format!(
-            "You {made} while your question {question} is open, and no answer to it is recorded. {typed} Where they answered it, record the answer: `flume answered {question} --prompt <key>`, as `flume answered --help` says. Where they did not, ask again, and the new question takes the place of this one: {}",
+            "You {made} while your question {question} is open, and no answer to it is recorded. {typed} Where they answered it, record the answer: `flume answered {question} --prompt <key>`, as `flume answered --help` says. Where they did not, ask again: the same words keep this question open, and another question takes its place: {}",
             agent.stop_short(&start.identity)
         ))
     }

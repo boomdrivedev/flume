@@ -1713,14 +1713,14 @@ impl<'a> Turn<'a> {
     /// The end `end` of the current run of the stage at `index`, as
     /// `state`, one of the states that end a run. `last_words` are the
     /// agent's at a good end, which closes with them; any other end closes
-    /// with its own words.
+    /// with its own words. `answers` is how many answers the run took.
     pub fn stage_ended(
         &mut self,
         index: usize,
         state: StageState,
         end: &StageEnd,
         last_words: Option<&str>,
-        answered: u32,
+        answers: usize,
     ) {
         let run_id = self.run(index);
         let stage = self.stage_name(index);
@@ -1793,7 +1793,7 @@ impl<'a> Turn<'a> {
                 exit_code: end.ran.as_ref().and_then(|ran| ran.exit).map(i64::from),
                 output_file: output,
                 settings_difference: missing,
-                answer_count: i64::from(answered),
+                answer_count: whole(answers),
                 claims_origin_without_review: end.no_round_on.clone(),
             }
         );

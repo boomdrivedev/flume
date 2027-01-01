@@ -126,7 +126,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_question_that_owes_nothing,
         },
         Scenario {
-            name: "finish: a fix whose place stalled on code's first question, code having asked anew, ends finished as one that owes nothing, its open wait ended and its place over as done",
+            name: "finish: a fix whose place stalled on code's first question, code having asked another, ends finished as one that owes nothing, its open wait ended and its place over as done",
             cites: &["109", "42", "130"],
             run: a_question_asked_again_that_owes_nothing,
         },
@@ -2466,7 +2466,9 @@ fn a_question_asked_again_that_owes_nothing(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(world.status(&id)?.stalled, "the place is not stalled");
     world.host.advance(60);
-    asks(&world, &id, 0, &code)?;
+    let other = "And which log?";
+    super::open_sessions::stops_short(&world, &id, 0, &code, other, StopKind::NeedsAnswer)?;
+    world.settle(&id);
     ensure!(
         !world.status(&id)?.stalled,
         "the place is stalled on code's second question"

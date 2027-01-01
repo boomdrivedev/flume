@@ -15,7 +15,7 @@ use crate::machine::asks::runs::StageEnded;
 use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
 use crate::machine::words::of_host;
-use crate::open_sessions::replaced_by_an_ask;
+use crate::open_sessions::{asks_still, open_question, replaced_by_an_ask};
 use crate::question_moves::{answer_move, claim, record_move, take_move, taking, MemberMove};
 use crate::start::Starts;
 use flume_seams::*;
@@ -741,30 +741,93 @@ pub(crate) struct StoppedShort {
     pub keep_open: Option<Seconds>,
 }
 
-impl Decides for StoppedShort {
-    /// Whether the stage ran and so ended short.
-    type Told = bool;
+/// What became of an agent's stop-short.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Stopped {
+    /// The stage ended short on it.
+    Short,
+    /// It is the question that the agent has open already, which stands.
+    Stands,
+    /// It was refused, for this reason.
+    Refused(String),
+}
 
-    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
-        let Some(index) = held.index_of(&self.identity) else {
-            return Step::Keep(false);
+impl StoppedShort {
+    /// Whether this is the question that `end` asked: the same words, parts,
+    /// reason and role, letter by letter.
+    fn same_as(&self, end: &EndHeld) -> bool {
+        let EndOf::Stage { end, .. } = &end.of else {
+            return false;
         };
-        // A new ask of the stage takes the place of its open one, under a key
-        // of its own
-        // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
-        let again = replaced_by_an_ask(held, index).is_some();
-        if again && !asks_again(held, index, now) {
-            return Step::Keep(false);
-        }
-        let stage = &mut held.stages[index];
-        if !again && !stage.state.running() {
-            return Step::Keep(false);
-        }
+        !end.is_flumes_own()
+            && end.words.as_ref() == Some(&self.words)
+            && end.set == self.set
+            && end.needs == Some(self.kind)
+            && end.addressee == self.addressee
+    }
+
+    /// The agent's start has read its prompt, where no settle read so before.
+    fn read_prompt(&self, stage: &mut StageHeld, now: Seconds) {
         if let (Some(record), Some(start)) = (&self.receipt, stage.start.as_mut()) {
             if start.prompt.received_at.is_none() {
                 super::runs::received(start, Some(record), self.inbox, now);
             }
         }
+    }
+
+    /// The agent of the stage at `index` asks its open question once more,
+    /// which stays as it is, under its id. Only an agent that was let go, or
+    /// that was woken and runs, is kept open for the answer anew.
+    fn stands(&self, held: &mut HeldState, index: usize, now: Seconds) -> Step<Stopped> {
+        let stage = &mut held.stages[index];
+        let sleeps = stage
+            .start
+            .as_ref()
+            .is_some_and(|start| start.hibernated.is_some());
+        let let_go = stage.end.as_ref().is_some_and(|end| end.closed.is_some());
+        let anew = let_go && !sleeps && self.keep_open.is_some();
+        if !anew && !stage.state.running() {
+            return Step::Keep(Stopped::Stands);
+        }
+        self.read_prompt(stage, now);
+        stage.untaken = None;
+        asks_still(held, index, now);
+        Step::Write(Stopped::Stands)
+    }
+}
+
+impl Decides for StoppedShort {
+    type Told = Stopped;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Stopped> {
+        let not_running = || {
+            Step::Keep(Stopped::Refused(format!(
+                "the stage of {} is not running",
+                self.identity
+            )))
+        };
+        let Some(index) = held.index_of(&self.identity) else {
+            return not_running();
+        };
+        // The same question stands once, until it is answered or its agent
+        // asks another (each-wait-of-a-place-on-its-caller-is-one-question).
+        if open_question(held, index).is_some_and(|end| self.same_as(end)) {
+            return self.stands(held, index, now);
+        }
+        // Another ask of the stage takes the place of its open one, under a
+        // key of its own
+        // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+        let again = replaced_by_an_ask(held, index).is_some();
+        if again {
+            if let Err(why) = asks_another(held, index, now) {
+                return Step::Keep(Stopped::Refused(why));
+            }
+        }
+        let stage = &mut held.stages[index];
+        if !again && !stage.state.running() {
+            return not_running();
+        }
+        self.read_prompt(stage, now);
         // The agent stops short on words that it read.
         stage.untaken = None;
         stage.state = StageState::EndedShort;
@@ -778,27 +841,35 @@ impl Decides for StoppedShort {
             open_until: self.keep_open.map(|of| now.saturating_add(of)),
             ..StageEnd::default()
         });
-        Step::Write(true)
+        Step::Write(Stopped::Short)
     }
 }
 
 /// Makes the stop-short that [`replaced_by_an_ask`] gives for the stage at
-/// `index` one that its next ask replaces: the ask's key counts one more. False, nothing changed, while an
-/// answer's take on it holds or its agent is being put to sleep.
-fn asks_again(held: &mut HeldState, index: usize, now: Seconds) -> bool {
+/// `index` one that its agent's other question replaces: that question's key
+/// counts one more, and no answer is counted. Why not, nothing changed, while
+/// an answer's take on it holds or its agent is being put to sleep.
+fn asks_another(held: &mut HeldState, index: usize, now: Seconds) -> Result<(), String> {
     let place = &held.place.id;
-    let taken =
-        replaced_by_an_ask(held, index).is_none_or(|end| being_taken(end, place, now).is_some());
+    let taking = replaced_by_an_ask(held, index).and_then(|end| being_taken(end, place, now));
+    if let Some(taking) = taking {
+        return Err(format!(
+            "{taking}, so nothing was asked: read the answer once it comes, and ask then what it leaves open"
+        ));
+    }
     let start = held.stages[index].start.as_mut();
-    let Some(start) = start.filter(|start| !taken && start.hibernated.is_none()) else {
-        return false;
+    let Some(start) = start.filter(|start| start.hibernated.is_none()) else {
+        return Err(format!(
+            "the agent of the stage {} is being put to sleep on its open question, so nothing was asked",
+            held.stages[index].name
+        ));
     };
     start.answered += 1;
     // The stage stands ended short on the new question from now on, though
     // its state is the same, and so the place waits on its caller for it.
     held.stages[index].since = Some(now);
     held.waiting = None;
-    true
+    Ok(())
 }
 
 /// Claims the answer to the stop-short `key` for a command, only while the

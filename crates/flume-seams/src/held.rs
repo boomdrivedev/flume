@@ -1517,9 +1517,10 @@ pub enum EndOf {
         /// For a stuck start, the first quiet reading it ran from.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quiet_from: Option<Seconds>,
-        /// How many answers the start had taken in its session when the
-        /// end was read, so a stop-short after an answer is an end of its
-        /// own. Zero, written by no field, for every other end.
+        /// How many questions the start was done with when the end was
+        /// read, each answered, asked back on, or open when its agent asked
+        /// another, so a later stop-short is an end of its own. Zero,
+        /// written by no field, for every other end.
         #[serde(default, skip_serializing_if = "is_zero")]
         answered: u32,
         /// What was read of it: the head or report, the agent's words and
@@ -3263,8 +3264,9 @@ pub struct StartHeld {
     /// keys. None when no layer gave its program an entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub own: Option<OwnHeld>,
-    /// How many answers its agent took in its session, each handed to it
-    /// while it was kept open. Zero is not written.
+    /// How many questions its agent is done with: each that took an answer,
+    /// that a person asked back on, or in whose place the agent asked
+    /// another. It numbers the next one's key. Zero is not written.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub answered: u32,
     /// The amendments that its prompt held, by their ids: its agent has

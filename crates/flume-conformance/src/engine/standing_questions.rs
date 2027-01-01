@@ -205,6 +205,7 @@ fn a_set_twice(_: &()) -> Outcome {
     other["questions"][0]["options"][1]["label"] = json!("The head of support");
     world.host.advance(5);
     taken(&ask(&world, &id, &other)?)?;
+    // The world reads the place beside the engine that took this one.
     waits_on(&world, &id, &key(1), world.host.now())?;
     world.restarts_as_it_stood(&id)?;
     other["questions"][0]["options"][1]["id"] = json!("head");
@@ -233,6 +234,16 @@ fn another_question(_: &()) -> Outcome {
     ensure_eq!(counted(&world), [0, 0], "the answers that each end counts");
     waits_on(&world, &id, &key(1), at)?;
     world.restarts_as_it_stood(&id)?;
+    let answering = Answering {
+        key: Some(key(0).parse()?),
+        by: Some("ops".into()),
+        ..Answering::default()
+    };
+    let engine = world.engine();
+    let why = refused(&engine.message_answering(&id, "notes.md", &answering))?;
+    for named in ["another question", &key(1)] {
+        ensure!(why.contains(named), "the refusal names no {named}: {why}");
+    }
     let late = member_answers(&world, &id, &key(0), "notes.md", 1)?;
     answered_not_done(&world, &late, &["another question", &key(1)])?;
     waits_on(&world, &id, &key(1), at)?;
@@ -285,10 +296,13 @@ fn an_answer_on_its_way(_: &()) -> Outcome {
             .ok_or("no start")?;
         let before = told(&world).len();
         let (engine, asked) = (world.engine(), Arc::new(Mutex::new(None)));
-        let heard = asked.clone();
-        world.terminal.during_next_send(move || {
+        let (heard, terminal, asker) = (asked.clone(), world.terminal.clone(), code("one", 1));
+        // The answer waits while its agent works, which asks in that turn.
+        world.terminal.set_state(&asker, AgentState::Working);
+        world.host.at_next_sleep(move || {
             let answer = engine.needs(&who, &start.secret.0, words, StopKind::NeedsAnswer);
             *heard.lock().unwrap() = Some(answer.refusal().map(str::to_string));
+            terminal.set_state(&asker, AgentState::Waiting);
         });
         let answering = Answering {
             by: Some("ops".into()),

@@ -421,8 +421,8 @@ pub(crate) fn open_question(held: &HeldState, index: usize) -> Option<&EndHeld> 
     (!flumes_own(end) || sent_back.is_none_or(|at| end.read_at > at)).then_some(end)
 }
 
-/// The stop-short whose place the next ask of the stage at `index` takes, so
-/// that ask counts one more and has a key of its own: the open question, or
+/// The stop-short whose place another question of the stage at `index` takes,
+/// so that question has a key of its own: the open question, or
 /// what flume asked for as it ended the stage short, also where a person's
 /// send back took the stage on since; none where no such end stands
 /// unanswered.
