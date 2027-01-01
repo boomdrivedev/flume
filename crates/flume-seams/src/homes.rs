@@ -421,6 +421,9 @@ pub const HOMES: &[Fact] = &[
     row(361, "StartHeld", "carries", Home::WorkedOut, "StageStarted.earlier_conversation, and what the start before it carried", "2"),
     row(362, "ChartHeld", "again", Home::WorkedOut, "a RetryRequested after the run's end, before a WorkBecameReadyToSubmit, an ExternalCallStarted of a submit or a TransitionApplied", "2"),
     row(372, "RoomWait", "context", Home::Drive, "WaitStarted.reason, of a wait on the caller for the stage's context; WaitEnded.wait_id", "6"),
+    row(375, "ChartHeld", "last", Home::WorkedOut, "the statechart's state, its kind and its template, after the newest TransitionApplied", "2"),
+    row(376, "SubmissionHeld", "sent", Home::Material, "ExternalCallFinished.result_file of the act that submits", "4"),
+    row(377, "SubmissionHeld", "past_refusal", Home::WorkedOut, "a RetryRequested by the cause that ended the wait on a LandingRefused, since the newest submission", "4"),
     row(373, "WaitingOn", "cut_off_by", Home::WorkedOut, "the words of the stage's end, or of a QuestionWordsChanged after it", "6"),
     row(352, "StartHeld", "inbox", Home::Drive, "AgentStarted.inbox", "2"),
 ];
