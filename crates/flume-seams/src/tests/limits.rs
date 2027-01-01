@@ -221,6 +221,44 @@ fn words_are_cleaned_and_cut_with_how_much_was_left_out() {
     }
 }
 
+/// A person's words that are longer than their event holds say that they are
+/// cut and where their whole stands.
+#[test]
+fn a_persons_words_say_where_their_whole_stands() {
+    let known = Known::default();
+    let full = "é".repeat(8000);
+    let given = KeptWords::given(&full, &known).expect("words");
+    assert_eq!((given.shown().as_str(), given.file()), (&*full, None));
+    for length in [8001, 10_000] {
+        let past = "é".repeat(length);
+        let given = KeptWords::given(&past, &known).expect("words");
+        let shown = given.shown().as_str();
+        assert!(shown.chars().count() <= 8000);
+        let kept = shown.matches('é').count();
+        let left = format!(
+            " [cut here, and whole in the file that `full_text_file` names: {} characters left out]",
+            length - kept
+        );
+        assert!(shown.ends_with(&left), "{left}");
+        assert_eq!(given.whole(), Some(&*past));
+    }
+}
+
+/// Once the forms say that a person's words stand as they were given, a path
+/// and what only looks like a secret stand in them, and a sure secret that was
+/// taken before is out of the event and whole in its file.
+#[test]
+fn a_persons_words_stand_as_the_forms_say() {
+    let known = Known {
+        secrets: vec!["hush".into()],
+        ..Known::default()
+    };
+    let alike = "3rd-Party-Logins2-And-TheRestOfThem99, in /etc/hosts";
+    assert_eq!(standing(alike, &known, true), alike);
+    assert_eq!(standing(alike, &known, false), "<secret>, in <path>");
+    assert_eq!(standing("hush, now", &known, true), "<secret>, now");
+}
+
 /// Words with a file are the same where their wholes are, also where this
 /// computer has only what their event held.
 #[test]

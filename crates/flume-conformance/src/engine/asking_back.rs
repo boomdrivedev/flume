@@ -292,7 +292,7 @@ fn a_set_is_asked_again(_: &()) -> Outcome {
 
 /// A member's move of version 10 on the question `key` of the place, as
 /// `with` gives what it carries, under an id of `n`: its id.
-fn made(
+pub(super) fn made(
     world: &World,
     id: &PlaceId,
     key: &str,

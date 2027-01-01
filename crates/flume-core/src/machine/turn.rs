@@ -10,7 +10,7 @@
 use super::files::{Declaration, Passed, ResumeFile, Sent, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{enumed, spelled, Look, PlaceState, Reads, StandingRead, Work};
-use super::words::{check_name, clean, holds_secret, name, Known};
+use super::words::{check_name, clean, given, holds_secret, name, Cleaned, Known};
 use flume_events::{host, v10, Event};
 use flume_seams::*;
 use serde::Serialize;
@@ -45,6 +45,9 @@ pub struct Turn<'a> {
     local: Vec<host::Event>,
     materials: BTreeMap<String, String>,
     drawn: u32,
+    /// Whether the turn takes a member's move, so that an answer or an asking
+    /// back in it is the one that the member signed.
+    signed: bool,
 }
 
 /// The most claims of a round that an event names, the first of them.
@@ -582,6 +585,7 @@ impl<'a> Turn<'a> {
             local: vec![],
             materials: BTreeMap::new(),
             drawn: 0,
+            signed: false,
         }
     }
 
@@ -624,6 +628,7 @@ impl<'a> Turn<'a> {
             local: vec![],
             materials: texts.materials,
             drawn: texts.drawn,
+            signed: false,
             given,
         })
     }
@@ -639,6 +644,22 @@ impl<'a> Turn<'a> {
         self.given.now = since.unwrap_or(now);
         write(self);
         self.given.now = now;
+    }
+
+    /// Reads from `next` whether the turn takes a member's move: one that the
+    /// place did not hold as taken, or one that the turn answers.
+    pub(super) fn reads_signed(&mut self, next: &HeldState) {
+        let was = &self.state.held.done_moves;
+        let taken = |id: &String| was.iter().any(|done| done.taken && done.id == *id);
+        let takes = next
+            .done_moves
+            .iter()
+            .any(|done| done.taken && !taken(&done.id));
+        let answers = next
+            .asks
+            .iter()
+            .any(|ask| matches!(ask, CallerAsk::MoveAnswered { answer, .. } if answer.done));
+        self.signed = takes || answers;
     }
 
     pub(super) fn last_event(&self) -> Seconds {
@@ -724,6 +745,27 @@ impl<'a> Turn<'a> {
     /// two differ.
     fn cleaned(&mut self, words: &str) -> Text {
         let cleaned = clean(words, &self.given.known);
+        self.beside(words, cleaned)
+    }
+
+    /// The `words` of an answer or an asking back, as an event holds them:
+    /// those of a member's move as [`given`] gives them, which a look stood
+    /// before, and any other, as a command's, cleaned as every other word.
+    fn answer_words(&mut self, words: &str) -> v10::Text {
+        if !self.signed {
+            return self.text(words);
+        }
+        let stands = given(words, &self.given.known);
+        let text = self.beside(words, stands);
+        v10::Text {
+            full_text_file: text.file.into(),
+            text: text.words.into(),
+        }
+    }
+
+    /// `cleaned`, which an event holds of `words`, with the whole a material
+    /// where the two differ.
+    fn beside(&mut self, words: &str, cleaned: Cleaned) -> Text {
         let file = cleaned
             .differs
             .then(|| match holds_secret(words, &self.given.known) {
@@ -1895,7 +1937,7 @@ impl<'a> Turn<'a> {
     }
 
     pub fn answered(&mut self, question: &str, answer: AnswerFacts, waits: &[Work]) {
-        let words = self.text(&answer.words);
+        let words = self.answer_words(&answer.words);
         drive!(
             self,
             QuestionAnswered {
@@ -1925,7 +1967,7 @@ impl<'a> Turn<'a> {
             .start
             .as_ref()
             .map_or(1, |start| start.n.max(1));
-        let words = self.text(&answer.words);
+        let words = self.answer_words(&answer.words);
         let typed = answer.typed.as_ref().map(|typed| self.typed(typed));
         let act = match answer.act {
             Act::Retry => v10::AnswerAct::Retry,
@@ -1963,7 +2005,7 @@ impl<'a> Turn<'a> {
     /// (a-question-has-one-form-in-each-store-and-on-each-page).
     pub fn asked_back(&mut self, of: &EndOf, answer: &AnswerHeld) {
         let question = self.question(&of.end_key().to_string());
-        let words = self.text(&answer.words);
+        let words = self.answer_words(&answer.words);
         let picked = answer.answers.clone().unwrap_or_else(Answers::none);
         drive!(
             self,
@@ -1976,8 +2018,8 @@ impl<'a> Turn<'a> {
         );
     }
 
-    /// Where an answer was typed, its prompts as every other word of a person
-    /// is written.
+    /// Where an answer was typed, its prompts cleaned: nobody looked at them
+    /// before they were typed.
     fn typed(&mut self, typed: &TypedHeld) -> v10::TypedAnswer {
         let prompts = typed.prompts.iter().map(|prompt| v10::TypedPrompt {
             text: self.text(&prompt.words),

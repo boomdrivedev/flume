@@ -439,7 +439,7 @@ impl Engine {
     /// act found of it.
     pub fn message_address(&self, address: &str, words: &str, answering: &Answering) -> Answer {
         let what = format!("the message to {address}");
-        if let Some(refused) = self.refused_token(&what, words) {
+        if let Some(refused) = self.refused_secret(&what, [words]) {
             return refused;
         }
         if let Some(key) = &answering.key {
