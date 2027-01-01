@@ -112,9 +112,13 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/reference/state/)). flume makes no folder of its own there and clones nothing. [`flume clone <owner/name>`](/reference/commands/#flume-clone) gives the folder of a repository's clone there and when it was last fetched. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
 | `main_checkouts` | an absolute path, or one beginning `~`, the home, such as `"~/Code"` | The root of each drive's main checkouts: flume host keeps, for each repository that a drive of the accounts' `host.toml` files registers, a worktree of the host's clone of it at `<main_checkouts>/<owner>/<name>`, detached at origin's default branch as the host's fetcher last fetched the clone, and, where the host's own `host.toml` asks, each drive's VS Code workspace beside them ([`flume host`](/reference/commands/#the-main-checkouts)). With none, or with no `clones`, flume host keeps no main checkout and no workspace. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.main_checkouts`. |
 | `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose version must be 0.129.0 or later by SemVer precedence, for each head by its `refresh`, and flume calls no remote itself. The guard of an agent's call to a remote reads it too: under `"sluice"` it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session, whatever the place's merge queue, and under `"git"` it lets them go ([the guard](/guides/claude-code/#what-each-hook-does)). `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
+| `kinds` | `{ only = ["timber/apply"] }` or `{ except = ["timber/apply"] }` | Which kinds of work the host takes, whatever a repository or the cloud asks for. Under `only`, the host takes the kinds named and no other; under `except`, every kind but those named. So a kind added later is refused under `only` and taken under `except`. Each kind is its source and its name, `flume/fix`, or `repo/<name>` for one that a repository declares, and is matched on what the launch's name resolves to. A name alone stands for each version of the kind; with a version, `timber/apply@1`, it stands for that one alone, so `only` can hold an old version and a new one beside each other, and `except` can leave out one. A launch of a kind not taken is refused with `this computer's settings take only timber/apply` or `take no timber/apply`, and makes nothing; where `only` holds another version of the kind, the words name both, `take only timber/apply@1, not timber/apply@2`; an offer of one is declined as `kind` with those words. A place that stands when the key is written keeps its work and its session, and its next start or resume is refused with the words until the settings take its kind. Status says it once in its host part, and flume host as it starts. Every kind is taken where none is given, and where the host has no `config.toml`, so check the line before the host joins a drive. It holds for each drive that the host serves. The managed layer alone gives it: a local layer that sets it is not taken. Both lists, neither, an empty one, a bare name or a star refuse the configuration, naming `host.kinds`. |
 | `inbox` | `"millpond"` | The host's inbox, which keeps each standing follow of a drive whose sources this host runs, `sources`, as a source of the drive's settings ([a drive's follows](#a-drives-follows)). `"millpond"` reads the drive's settings with `millpond settings` and records new ones with `millpond settings --set`. With none, the host keeps no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. Any other word, or a value that is not a string, refuses the configuration, naming `host.inbox` and `millpond`. |
 | `sources` | a list of drives' ids, such as `["drv-a"]` | The drives whose sources this host runs. Each standing follow of such a drive becomes a source of the drive's settings on this host, through `inbox`, and a follow that ends leaves it ([a drive's follows](#a-drives-follows)). Name each drive on one host of the drive alone: two hosts that name one drive each record its settings, and the newest record stands. With none, the host records no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty ids refuses the configuration, naming `host.sources`, and a list that names a drive while `inbox` is not given refuses it, naming `host.inbox`. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does, or `"selectors"`, which holds every local selector ([local selectors](#the-local-layers-selectors)). A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
+
+Any other key in `[host]` refuses the configuration, naming the file, the
+key and the closest key there is.
 
 ### A drive's follows
 
@@ -173,7 +177,7 @@ for; a `[streams.default]` table gives it keys of its own.
 | `priority` | a whole number, negative allowed | the stream's priority among streams, higher starting first: waiting stages start by it first, then by their place's | `0` |
 | `pool` | a pool's name | the pool its places' agents take accounts from | `[host] pool` |
 | `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which an account of its pool takes no new start of the stream's agents until that window resets; the pool's threshold still holds every stream's starts ([a threshold](/guides/agent-settings/#a-threshold)) | the pool's threshold alone |
-| `session` | a string herdr takes as a session's name | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
+| `session` | a session's name; under herdr 1 to 64 ASCII letters, numbers, `.`, `_` and `-`, not `.` or `..`, any other refused when the file is read | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
 | `multiplexer` | `"herdr"`, `"rex"`, `"printed"` | the multiplexer its agents run in, read at each start; an agent stays in the one it opened in ([a stream's multiplexer](/guides/agent-settings/#a-streams-multiplexer-and-view)); under Rex each of its sessions is a Rex server of flume's own at `<state>/terminal/rex/<session>.sock` ([places under Rex](/guides/places-and-herdr/#places-under-rex)) | `[host] multiplexer` |
 | `view` | `"terminal"`, `"app"` | how `flume open` shows its agents | `[host] view` |
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | the program that opens its window | `[host] terminal_app` |
@@ -214,14 +218,14 @@ version it resolves to.
 
 | Key | Values | Meaning | Left out |
 |---|---|---|---|
-| `session` | a string herdr takes as a session's name | the session the kind's agents open in, every stage of the kind but one its own table names | the stream's own |
+| `session` | a session's name; under herdr 1 to 64 ASCII letters, numbers, `.`, `_` and `-`, not `.` or `..`, any other refused when the file is read | the session the kind's agents open in, every stage of the kind but one its own table names | the stream's own |
 | `stages` | a table of tables, one for each stage by its name in the kind | the sessions of the kind's stages | none |
 
 ### `[streams.<stream>.kinds.<kind>.stages.<stage>]`
 
 | Key | Values | Meaning | Left out |
 |---|---|---|---|
-| `session` | a string herdr takes as a session's name | the session that stage's agents open in | the kind's, else the stream's own |
+| `session` | a session's name; under herdr 1 to 64 ASCII letters, numbers, `.`, `_` and `-`, not `.` or `..`, any other refused when the file is read | the session that stage's agents open in | the kind's, else the stream's own |
 
 ```toml
 [streams.work.kinds.research]
@@ -303,7 +307,7 @@ logs = false
 | `collector` | `http://`, a host of the loopback (`localhost`, an address of `127.0.0.0/8` or `[::1]`), `:` and a port, then at most a path | where flume sends, as OTLP over HTTP in protobuf, at its `/v1/traces`, `/v1/metrics` and `/v1/logs`; a final `/` is taken off | none, and a table whose `send` is `true` refuses |
 | `service` | a string | the service flume reports as | `"flume"` |
 | `traces`, `metrics`, `logs` | `true`, `false` | whether that signal goes | `true` |
-| `[telemetry.attributes]` | a table of strings | attributes every signal's resource names beside flume's own; a `host.name` among them names the host in place of its own name | none |
+| `[telemetry.attributes]` | a table of strings | attributes every signal's resource names beside flume's own; a `host.name` among them names the host in place of [its own name](/reference/commands/#flume-host-attach) | none |
 
 `OTEL_SDK_DISABLED=true` in a command's environment turns every signal
 off for that command, and `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`
@@ -809,6 +813,11 @@ flume refuses the file, naming the key, for:
 - a `[host] fetcher` that is not a string, naming `host.fetcher`; a
   string other than `git` and `sluice` refuses each command that builds
   flume's core, naming `host.fetcher` and the two profiles;
+- a `[host] kinds` that is not a table of one list, `only` or `except`,
+  of one kind at least, each a source and a name, with a version or none, naming
+  `host.kinds`;
+- a key of `[host]` that flume does not read, naming `[host]`, the key
+  and the closest that it reads, where one is close;
 - a `[host] inbox` other than `millpond`, or that is not a string,
   naming `host.inbox` and `millpond`;
 - a `[host] sources` that is not a list of non-empty ids, naming
@@ -1124,10 +1133,13 @@ A name flume holds no profile for refuses the launch, naming it.
 The `boom` profile runs the `boom` on the host's `PATH`, and needs boom
 0.38.0 or later, the first that gives `boom wait`. A launch with a boom
 older than that, or none, is refused, naming the version found and the
-one needed. It names a place's origin `elaboration:<repository>/<place>`,
-the repository as Boom finds it for the repository's folder and the
-place's folder name, and reads the person's round on it with
-`boom wait --origin <origin> --timeout 0s` on the place's drive
+one needed, and so is one of a repository that Boom does not serve. A
+Boom whose `boom wait --help` names `--correlation` gets the id of a
+place's claims in each agent's `BOOM_CORRELATION`, and flume reads the
+person's round with `boom wait --correlation <id> --timeout 0s` on the
+place's drive. It reads by `--origin elaboration:<repository>/<id>` too,
+the repository as Boom finds it for the repository's folder, which alone
+names the claims of an older Boom
 ([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). While a
 stage waits on a round, `flume host` watches the log of Boom's store of
 that drive, `boom/stores/boom_<drive>/eventlog.db` under
@@ -1269,9 +1281,12 @@ commit it on their base.
 ## The kind format
 
 Each kind is a table under `[kinds]`, its stages an array of tables in
-order. flume ignores every table and key it does not know, so a file
-can carry another tool's sections, and refuses a declaration whose
-known fields fail, naming every field that does.
+order. flume refuses a declaration whose fields fail, naming every field
+that does, and one that holds a key the form does not have, naming the key
+and the closest one. `doc` and `note` stand in each table of a kind, for
+words to a person, and a table for another tool is passed over, unless its
+name is close to one of the form's
+([a stage's fields](/guides/kinds/#a-stages-fields)).
 
 ### A kind
 
@@ -1295,9 +1310,9 @@ known fields fail, naming every field that does.
 | `standing` | a path | its standing instructions, read as its `prompt` is and given to each of its agents as written, with no part filled; one that asks for a part of a prompt refuses the launch | none |
 | `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `claims`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless `policy` is `manual`: the stage is then a conversation, ended by `flume finish` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `memories`, `programs`, `skills`, `tools`, `subagents`, `plugins`, of which `model` and `effort` are each a string or a table of programs and the last four each a list of names, and `context`, the ordered list of what it starts with ([what a stage starts with](/guides/kinds/#what-a-stage-starts-with)); an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
-| `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
+| `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; the talk of an open elaboration sleeps so whatever this says | `false` |
 | `makes` | a list of names | what it makes besides its deliverable, each recorded as a line of `made.jsonl` | none |
-| `policy` | `auto`, `manual` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for its caller's word, a retry that names the next stage, or `flume done` at the last stage of a kind that does not land. A stage with no deliverable, and one that delivers `claims`, is `manual`. The keys `conversation`, `proposes`, `wait` and `ending`, which `policy` stands in for, refuse the launch | `auto` |
+| `policy` | `auto`, `manual` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for its caller's word, a retry that names the next stage, or in a statechart kind `flume finish`, `flume finish` at the last stage of a kind that lands, or `flume done` at the last stage of one that does not. A stage with no deliverable, and one that delivers `claims`, is `manual`. The keys `conversation`, `proposes`, `wait` and `ending`, which `policy` stands in for, refuse the launch | `auto` |
 | `quiet` | a whole number then `s`, `m` or `h`, as `"45m"` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short | 30 minutes |
 | `on_fail` | a stage's name | read from the last stage: where a failed or conflicting submission sends the place back, and found work from the last stage where it names a stage before the last; found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | a whole number from 0 | read from the last stage: how many times the place may go back before it waits for you | 3 |
@@ -1310,7 +1325,7 @@ kind. A table holding both refuses the launch, naming the field.
 | Field | Values | Meaning | Left out |
 |---|---|---|---|
 | `title` | a string | the words a person reads for the kind | refused |
-| `version`, `branch`, `lands`, `label` | as a kind's | as a kind's | as a kind's |
+| `version`, `branch`, `starts_unready`, `lands`, `label` | as a kind's | as a kind's | as a kind's |
 | `regions.<region>` | a table | a region: `initial`, the state it starts at, and `states.<state>`, its states | refused |
 | `states.<state>.machine` | `"stage"` | the state is a stage, running flume's stage template; any other template refuses the launch | not a stage |
 | `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs`, `policy`, `skills`, `tools`, `subagents` and `plugins`, what each of its sessions holds, and `context`, the ordered list of what each starts with ([a stage's sessions](/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |

@@ -2050,7 +2050,7 @@ fn a_finding_then_a_failure_past_the_bound(_: &()) -> Outcome {
     // Past the bound nothing goes back, and code keeps the newest words.
     ensure_eq!(
         world.sent_backs(),
-        vec![(Some("code".into()), "found_work".into(), 1)],
+        vec![(Some("code".into()), "later_stage".into(), 1)],
         "the work sent back, as the events say it"
     );
     world.store.restart();

@@ -22,9 +22,9 @@
 //! take on another host, or on one whose machine gives no name, holds until
 //! it lapses, and the settle that reads it lapsed lets it go.
 
-use crate::acts::{asked, waited_key};
+use crate::acts::{given_words, waited_key};
 use crate::machine::asks::requests::{TakeLetGo, TakeSettled, TakenAnswer};
-use crate::open_sessions::Kept;
+use crate::open_sessions::{handed_words, Kept};
 use crate::start::Starts;
 use crate::{AnswerTake, Engine, RECEIVED_WITHIN};
 use flume_seams::*;
@@ -169,7 +169,10 @@ impl Engine {
         take: &AnswerClaim,
     ) -> bool {
         let now = self.host.now();
-        let handed = handed_start(held, key, take);
+        let mut handed = handed_start(held, key, take);
+        if let Some((.., words)) = &mut handed {
+            *words = self.as_sent(id, key, std::mem::take(words));
+        }
         let reached = match &handed {
             None => Reached::No,
             Some((_, start, words)) => match take.sent {
@@ -282,6 +285,8 @@ fn handed_start(
         .as_ref()
         .and_then(|end| end.words.as_deref())
         .unwrap_or_default();
-    let words = asked(question, take.words.as_deref().unwrap_or_default());
+    let words = take.words.as_deref().unwrap_or_default();
+    let words = given_words(held, key, take.act.unwrap_or(Act::Retry), words);
+    let words = handed_words(held, question, &words, &take.amendments);
     Some((index, begun.clone(), words))
 }

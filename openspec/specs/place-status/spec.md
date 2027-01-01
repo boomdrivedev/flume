@@ -47,6 +47,15 @@ which names the file holding its environment and holds no value of it
 - **WHEN** the unit test `status_gives_an_agents_observation` renders an agent observed living and working with its record the same, and one observed exited with code 3 whose record holds it living since 09:41
 - **THEN** the JSON form gives the first's `observation` and no `recorded`, and the second's `observation` exited with its code and `recorded` living with its time; the person's form gives `lives, working` and `exited with code 3; recorded living at 09:41`
 
+### Requirement: Status says where a place is not set up
+
+Status SHALL say of a place whose kind has no stage of an agent that it is not set up, and that its commands use the computer's own tools; it SHALL say nothing of it for any other place, a base place among them (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: A place that is not set up
+
+- **WHEN** status is read of a place whose kind's stages all run commands, and of one with a stage of an agent
+- **THEN** the first holds `not_set_up`, which the text prints on a line of its own, and the second does not
+
 ### Requirement: Status says what a waiting place waits on
 
 Status SHALL give a stop-short's words and whether it needs an answer or found work, or a failed submission's words, or a held submission's with the forge's words as the merge queue's record gives them, and, for a place waiting on its caller, the move it waits on and since when, and, for an answer, whether its agent is kept open for it and until when, or when and why it was let go and whether it is ended (56, 112, 130, 198).
@@ -65,6 +74,15 @@ Status SHALL give a stop-short's words and whether it needs an answer or found w
 
 - **WHEN** status is asked of a fix whose submission a settle at a time t read held, the fake merge queue's record holding the forge's words
 - **THEN** it gives the submission held with the record's words, and the move waited on as a retry of code for `forge_refused`, since t, with the words the wait was written with, in the JSON form and the person's (56, 99, 112, 130)
+
+### Requirement: Status says which commit was sent and which landed
+
+The person's form SHALL give under the submission the commit that its entry holds and, once it landed, the commit that the merge queue made of it. Where the place is still live after the landing, it SHALL say on a line of its own what comes yet: the branch's head where that is another commit, which has not landed, and when it is sent. It SHALL say none of this of an entry that names no head.
+
+#### Scenario: The commit sent and the commit landed
+
+- **WHEN** the unit test `a_submissions_lines_name_the_commit_sent_and_the_one_landed` prints an entry waiting, one landed with the place over, and one landed with the place live, its branch at another commit and at the same one
+- **THEN** each names the commit sent, the landed ones the landed commit too, and the live ones what is sent once the stages are over
 
 ### Requirement: Status reads where each fact lives and writes nothing
 
@@ -301,6 +319,29 @@ cannot, each read when asked (56, 159, 191; core.15).
 
 - **WHEN** the host's sources directory holds `acme.toml`, whose `kinds_dir` holds `review@1/` and `review@2/`, and `bad.toml` with no `kinds_dir`
 - **THEN** status's host part gives `acme` with its file, its `kinds_dir`, acme/review@1 and acme/review@2, and `bad` with the fault naming `kinds_dir` (S96, 56, 159, 191)
+
+### Requirement: Status says which kinds the host takes
+
+Status's host part SHALL say once which kinds the host's settings take, in the words that a refusal gives. Where they take every kind, the text for a person SHALL say so, and the JSON's `kinds_taken` SHALL be left out. A repository's part SHALL give each kind that the settings do not take as refused, with those words (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: The kinds in status
+
+- **WHEN** the engine scenario `status_says_once_which_kinds_the_host_takes` and the unit test `the_kinds_the_host_takes_are_said_once` read status with no `[host] kinds`, with `only` and with `except`
+- **THEN** the first prints "this computer's settings take every kind" and gives no `kinds_taken`, the others say theirs once, and a repository's kind that is not taken is refused with the same words
+
+### Requirement: Status says the host's name
+
+Status's host part SHALL give the name that the host goes by as `computer`, its `name` and whether an attach `kept` it, printed for a person in the line above the kinds that it takes. Where no attach kept it, the line SHALL say so, and that the first attach can give another with `--name`. flume host SHALL say both lines once at each start, before it takes any offer (`a-host-is-named-once-at-its-first-attach`).
+
+#### Scenario: The name in status
+
+- **WHEN** the engine scenario `status_says_the_hosts_name` and the unit test `the_hosts_name_is_said_above_the_kinds_it_takes` read status of a host whose system names it, and of one whose attach kept its name
+- **THEN** each gives the name and whether it was kept, and only the first's line names `--name`
+
+#### Scenario: The name at flume host's start
+
+- **WHEN** the end-to-end test `the_name_that_an_attach_kept_is_the_computers` starts flume host with `[host] kinds` of two kinds alone
+- **THEN** it says the computer's name and "this computer's settings take only timber/publish and timber/apply", once each
 
 ### Requirement: Status gives an agent's own settings
 
@@ -1017,6 +1058,52 @@ Where the merge queue does not answer within a status answer's bound, status SHA
 - **WHEN** the unit test `a_part_last_read_is_printed_with_its_age` prints a place whose `last_read` is 60 seconds old
 - **THEN** the lines say that the merge queue's part is as last read 60 seconds ago, with the words saying why
 
+### Requirement: Status says since when a place's facts were not read anew
+
+Where another tool has not answered about a place, status SHALL give what flume holds of the place as it stands, and its head, its change and whether its stage delivered as flume host read them last. `cannot_read` SHALL say so with the time of that read, or that they are not known yet, and the place's line SHALL end `as read at` that time or `not read yet` (`a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`).
+
+#### Scenario: A silent claim store
+
+- **WHEN** the unit test `a_status_answers_while_the_claim_store_stays_silent` asks the status of a place whose claim store answers nothing, after a change of the place's priority
+- **THEN** the place has the new priority, and its `cannot_read` says that a tool has not answered
+
+### Requirement: Status says when a finished place was read
+
+Status SHALL give a place whose work is over, with no agent, question or submission of it open, `read_at`: when its git was read, in seconds since 1970. A person SHALL read it as `as read at` with the time of day in the computer's zone, and the day where that is not today. Every other place SHALL have no `read_at` (`flume-host-answers-status-from-the-status-it-keeps`).
+
+#### Scenario: The time in the status
+
+- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` asks the status of every place, and that of a landed place by its name 600 seconds later
+- **THEN** the first gives that place the time of its read and a delivered place none, and the second gives the time of the ask
+
+#### Scenario: The time printed for a person
+
+- **WHEN** the unit test `a_finished_places_status_says_when_it_was_read` prints a place read at ten past two in the afternoon, on that day and on the next
+- **THEN** the lines say `as read at 2:10 PM`, and on the next day the day too
+
+### Requirement: Status says since when a place's merge queue cannot be reached
+
+While flume host cannot reach the merge queue, status SHALL give each place that
+waits on it, its `waits_on` `merge_queue`, a `merge_queue_unreached_since`: when
+the first try did not reach it. The person's form SHALL say so in a line. A place
+that waits on anything else SHALL have none, and a merge queue whose subscription
+alone ended SHALL count as reached (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: A submission whose merge queue is away
+
+- **WHEN** the engine scenario `a_merge_queue_that_cannot_be_reached` reads the status of a submitted fix and of one that waits on its caller, as the subscription ends, after three tries that reach nothing, and once the queue is reached again
+- **THEN** only the submitted fix gives it, only while the queue is away, and as the time of the first of the three tries
+
+#### Scenario: Told once
+
+- **WHEN** the unit test `a_settle_and_a_heard_change_name_their_places` has the merge queue go away, stay away and come back
+- **THEN** flume host tells a change of the host as it goes and as it is back, and none for a further try
+
+#### Scenario: The person's form of a queue that is away
+
+- **WHEN** the unit test `a_place_says_since_when_its_merge_queue_cannot_be_reached` prints a place with it and one without
+- **THEN** the first has a line that says it waits on the merge queue and since when that cannot be reached, and the second has none
+
 ### Requirement: Status shows the hold that a submission waits on
 
 Where the merge queue's record gives a hold that keeps the place's submission waiting, status SHALL give it with the submission, `branch_hold` with its check, file and since when in the JSON form, and one line naming the branch, the check and the file in the person's form. The place's state SHALL stay `submitted` (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
@@ -1061,12 +1148,17 @@ Status SHALL give each unconfirmed message at an address with when it was sent a
 
 ### Requirement: Status gives each message left at a place that ended
 
-Status of the host SHALL give, as `undelivered`, each message unconfirmed at the address of a place that ended, with the address, its key, first line, sender and time, whether it is expired, whether its sender was told and the command that confirms it, read from the log once the host let go of the place (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`, `flumes-store-keeps-each-place-after-its-document-goes`).
+Status of the host SHALL give, as `undelivered`, each message unconfirmed, but of an amendment, at the address of a place that ended, with the address, its key, first line, sender and time, whether it is expired, whether its sender was told and the command that confirms it, read from the log once the host let go of the place (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`, `flumes-store-keeps-each-place-after-its-document-goes`).
 
 #### Scenario: A fix that landed unread
 
 - **WHEN** the engine scenario `place status: status gives a message left at a place that ended` lands a fix with `ops`'s message unconfirmed, its other ends confirmed, and asks status of the host
 - **THEN** the fix is gone from the host, `undelivered` gives the message at the fix's address, `ops` told, and once the command it gives runs `undelivered` gives none
+
+#### Scenario: An amendment's message left behind
+
+- **WHEN** the engine scenario `amendments: a message of one left at a place that ended is no undelivered message` lands a place with an amendment's message unconfirmed
+- **THEN** `undelivered` does not give it, no sender is told, and the store still gives the amendment with the agents that had it
 
 ### Requirement: Status gives what each stage that waits to start waits on
 
@@ -1199,6 +1291,25 @@ For each entry of its stage's context, status SHALL give among a start's setting
 
 - **WHEN** the unit test `a_starts_context_line` forms an agent's settings with such an entry
 - **THEN** a line gives `context.2 = ` with those words and `(from repository)`
+
+### Requirement: Status gives where each source of context comes from
+
+For each source that a place's stages ask, status SHALL give its name, the file that sets it, the layer that does, and the command with the file that its program's name finds in the login environment, or that it finds none, or the text file it reads. For a repository that its ask names it SHALL give the same for every source of the repository and its host, and the host's file that a source stands over, or why they could not be read. It SHALL run no source's command.
+
+#### Scenario: Where each source comes from
+
+- **WHEN** the engine scenario "stage context: status gives each source's file and program" gives a source of the repository's over the host's of its name, and another of the host's whose program no name finds
+- **THEN** the place gives the one that its stage asks, with both files and the program's full path, the repository gives both, the second with no program, and once the repository's sources cannot be read it says why
+
+#### Scenario: The person's form of the sources
+
+- **WHEN** the unit test `a_repositorys_binding_its_merge_queue_and_its_kinds` forms a repository with three sources
+- **THEN** a line for each gives what runs or which file it reads, that a program was not found, and the file that sets it
+
+#### Scenario: The host's two files
+
+- **WHEN** the unit test `a_hosts_source_names_the_file_that_sets_it` reads a managed file, and then a local file over it that sets one source again and adds another
+- **THEN** each source names the file that sets it
 
 ### Requirement: Status names each entry of a context that nobody gives
 

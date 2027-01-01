@@ -87,6 +87,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_command_that_makes_no_commit,
         },
         Scenario {
+            name: "lands nothing: a command stage that fails, whose kind takes the failure to its final state, ends its place, and the last line that its recipient, its status and its line give names the failure and never says done",
+            cites: &["114", "224"],
+            run: a_failure_that_ends_the_kind,
+        },
+        Scenario {
             name: "lands nothing: a place of either format dropped once its stage delivered, before a settle read it, ends dropped and never done",
             cites: &["52", "114"],
             run: a_drop_at_its_end,
@@ -123,7 +128,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 /// and landing where `lands`: `notes` of the simple format, and `one` of the
 /// statechart format; each with its stage's name in the held state. Their last
 /// stage is auto unless `manual`.
-fn kinds(lands: bool, manual: bool) -> [(Kind, &'static str); 2] {
+pub(super) fn kinds(lands: bool, manual: bool) -> [(Kind, &'static str); 2] {
     let work = stage("work", Some(Deliverable::Commits), "{{brief}} {{needs}}");
     let simple = kind("notes", lands, vec![work]);
     let chart = one(&one_stage(lands, "stage", ON_PASSED), listed(1));
@@ -134,7 +139,7 @@ fn kinds(lands: bool, manual: bool) -> [(Kind, &'static str); 2] {
 }
 
 /// The place `a` of `kind` launched for `ops` and its stage begun.
-fn begun(world: &World, kind: &Kind) -> Result<PlaceId, String> {
+pub(super) fn begun(world: &World, kind: &Kind) -> Result<PlaceId, String> {
     world.kinds.set_kinds(REPOSITORY, vec![kind.clone()]);
     let mut of = launch(&kind.name, "a", Some("the work"));
     of.recipients = vec!["ops".into()];
@@ -146,7 +151,7 @@ fn begun(world: &World, kind: &Kind) -> Result<PlaceId, String> {
 
 /// The stage of the place `a` of `kind` delivers its commit, and the place is
 /// settled.
-fn delivers(world: &World, id: &PlaceId, kind: &Kind) {
+pub(super) fn delivers(world: &World, id: &PlaceId, kind: &Kind) {
     world.commit(&format!("{}/a", kind.name), &["work.md"]);
     settles(world, id, 3);
 }
@@ -171,7 +176,7 @@ fn over_by_itself(world: &World, id: &PlaceId) -> Outcome {
 }
 
 /// The place `id` stands and waits on its caller for `why`.
-fn waits(world: &World, id: &PlaceId, why: Waits) -> Outcome {
+pub(super) fn waits(world: &World, id: &PlaceId, why: Waits) -> Outcome {
     ensure_eq!(
         world.held(id).map(|held| held.phase),
         Some(Phase::Live),
@@ -298,6 +303,40 @@ fn a_command_that_makes_no_commit(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The transitions that take a move's failure to the final state.
+const FAILED: &str = r#"  { when = { final = "passed" }, to = "passed" },
+  { when = { final = "failed" }, to = "passed" },
+"#;
+
+fn a_failure_that_ends_the_kind(_: &()) -> Outcome {
+    let world = World::new();
+    let id = moved(&world, moving(FAILED), 2)?;
+    ensure!(world.held(&id).is_none(), "{id} stands");
+    end_keyed(&world, &id, "stage/main.move#1/1/1/failed")?;
+    let over = end_keyed(&world, &id, "over/done")?;
+    let last = flume_core::what_ended(&over.end.of);
+    ensure!(
+        last.starts_with("its run failed: `main.move#1/1` exited with 2; its output is at "),
+        "the words of {id}'s end: {last}"
+    );
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.ends.last().map(|end| end.key.to_string()),
+        Some("over/done".to_string()),
+        "the last end that status gives"
+    );
+    ensure_eq!(status.line.state.as_str(), "failed", "the line's state");
+    ensure_eq!(
+        collected(&world.engine().inbox("ops", None, true))?,
+        vec![
+            "update--a main.move#1/1 failed".to_string(),
+            format!("update--a {last}"),
+        ],
+        "what ops collected"
+    );
+    Ok(())
+}
+
 fn a_decision(_: &()) -> Outcome {
     let world = World::new();
     let id = begun(&world, &ends_by_itself(decide()))?;
@@ -357,8 +396,8 @@ fn a_kind_that_lands(_: &()) -> Outcome {
 fn waited_and_ended(world: &World) -> Vec<&'static str> {
     const NAMES: [&str; 5] = [
         "v10.StageEnded",
-        "v10.WaitBegan",
-        "v10.WaitStalled",
+        "v10.WaitStarted",
+        "v10.WaitOverdue",
         "v10.WaitEnded",
         "v10.PlaceEnded",
     ];
@@ -444,11 +483,11 @@ fn a_place_that_waited_before(_: &()) -> Outcome {
             let id = begun(&world, &kind)?;
             delivers(&world, &id, &kind);
             waits(&world, &id, Waits::Delivered)?;
-            let mut told = vec!["v10.StageEnded", "v10.WaitBegan"];
+            let mut told = vec!["v10.StageEnded", "v10.WaitStarted"];
             if stalled {
                 world.host.advance(STALL_AFTER);
                 world.settle(&id);
-                told.push("v10.WaitStalled");
+                told.push("v10.WaitOverdue");
             }
             kept_by_an_earlier_flume(&world)?;
             ensure_eq!(
@@ -538,7 +577,7 @@ fn a_place_with_no_wait_before(_: &()) -> Outcome {
             ended |= event.name() == "v10.StageEnded";
             let after = [
                 "v10.TransitionApplied",
-                "v10.WaitBegan",
+                "v10.WaitStarted",
                 "v10.QuestionAsked",
             ];
             ended && after.contains(&event.name())

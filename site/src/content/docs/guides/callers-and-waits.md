@@ -71,22 +71,24 @@ happens:
 | End | What it says |
 |---|---|
 | `<stage> delivered` | the stage's deliverable exists and its agent is quiet |
-| `<stage> finished` | a conversation, or a `manual` stage that waited on its question, ended by `flume finish` |
+| `<stage> finished` | a conversation, or a `manual` stage that waited on its question or for your finish, ended by `flume finish` |
 | `<stage> finished with no deliverable made` | a stage that waited on its question, ended by `flume finish --owes-nothing`; its words name who said that it owes nothing |
-| `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer |
+| `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer; the inbox adds both ways on, `flume retry <place> --words "<answer>"` and, where what stands is right as it is, `flume finish <place>` |
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
 | `<stage> never begun` | the agent never said it started, or never took its prompt; one that says so later goes on, its stage begun |
 | `<stage> agent outlives its start` | the start closed never begun, and past the stage's limit its agent is not quiet, or the terminal has not answered whether it runs; it holds its room, and flume does not end it ([an agent that outlives its start](#an-agent-that-outlives-its-start)) |
 | `<stage> lost` | the agent stopped with nothing delivered; a conversation's goes on in its session at a retry ([a lost conversation](#a-lost-conversation)) |
 | `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; the inbox adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
+| `<stage>'s session does not go on, ended short by flume` | a retry of an elaboration's lost talk could not go on in its session; its words say why, and one more retry tries the session again, or starts a new agent where it still can't go on |
 | `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered |
-| `submission landed <commit>` | the merge queue landed the place's work |
+| `submission landed <commit>` | the merge queue landed the place's submission; its notice adds the commit that was sent, and says that the work goes on where the branch holds more or a stage runs again |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |
 | `submission refused` | the merge queue refused the submission |
 | `earlier submission <n> <outcome>, submission <n+1> made since` | a submission before the place's last one landed, failed, conflicted or was withdrawn, and moves the place no more |
 | `stalled: <move>` | the place waited on its caller past its bound |
 | `dropped`, `done` | the place was dropped, or declared done; sent as no notice, it waits for each recipient that is no role's address ([the end of a place's work](#the-end-of-a-places-work)) |
+| `its run failed: <why>` | a command's run failed, and its kind, which lands nothing, ends there; it stands in place of `done`, is keyed `over/done` as that is, and names the run, its exit and where its output lies |
 | `nothing was left to do` | the place held no change against its base, so flume submitted nothing and its work is over as `done`; its words name the base, its revision and the last commit of the place's branch |
 
 Each end is a **delivery** to each of its recipients, recorded once in
@@ -284,7 +286,7 @@ The caller then collects and confirms them by naming the place:
 ```console
 $ flume inbox fix--the-parser-reads-tabs --recipient ci --confirm
 fix--the-parser-reads-tabs code delivered [stage/code/1/delivered]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
-fix--the-parser-reads-tabs submission landed d185a879b51dba33555c036392b50443f4dfc5e8 [submission/1/landed]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
+fix--the-parser-reads-tabs submission landed d185a879b51dba33555c036392b50443f4dfc5e8, sent at 5b0f3c7e92a41d86c0e7f1b2a9d4836e57c1f02a [submission/1/landed]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
 ```
 
 An inbox naming a place collects that place's ends alone, from the
@@ -334,20 +336,23 @@ question to its caller.
 
 A stage starts only with [what it lists](/guides/kinds/#what-a-stage-starts-with).
 While the command of a [source](/reference/configuration/#context) that it
-asks fails, the stage waits for room with no agent. It holds no room and
-no account, and other stages start past it. `flume status` gives the
-reason:
+asks fails, the stage waits with no agent. It holds no room and no
+account, and other stages start past it. The place waits on its caller,
+and `flume status` says which source failed, the file that sets it, the
+program that its name found and the program's last words:
 
 ```text
-waits: the text of its context that handbook gives, which flume could not read: no store for the drive
+waits on its caller to retry plan (context): the source handbook of its context, set in .config/flume.toml, could not be read: /opt/bin/handbook: it exited 2: no store for the drive. flume asks it again by itself, and a retry asks it at once
 ```
 
-The stage goes on by itself, and nobody has to retry it. flume runs the
+The caller gets one notice of it, once the wait stalls. Mend what the
+words name: the command on the repository's default branch, or what it
+needs on the host. The stage then goes on by itself. flume runs the
 command again a minute after it failed, once there is room for the
-stage, and starts the stage once the command answers. Mend what the
-reason names: the command on the repository's default branch, or what it
-needs on the host. A stage whose sources cannot be read at all, such as
-for a key that flume does not know in `[context]`, waits the same way.
+stage, and before that where the sources changed, a message came for the
+place, or a retry asked for it. A stage whose sources cannot be read at
+all, such as for a key that flume does not know in `[context]`, waits
+the same way.
 
 ## Stopping short
 
@@ -437,6 +442,55 @@ Within how many days? 14 days.
 The text names each question of the set. One that the person left empty
 reads `Left empty.` after its words, and one that was never shown, since
 its option was not picked, reads `Not asked.`
+
+### Asking back
+
+Where a question needs a word from the agent before you can answer it,
+ask back:
+
+```console
+$ flume retry change--refunds code --ask-back --words "What does the second one cost?" --picked '{"who": {"options": ["second"]}}'
+```
+
+The question is over, with no answer, and it takes no move more. The
+agent goes on in its session, kept open or asleep, and reads your words:
+
+```text
+The question: Who may give a refund over £500? …
+
+The answer: none. Nothing is answered: the person asks back, and this question is over. They ask:
+
+What does the second one cost?
+
+Reply by asking the same set of questions again, with `flume needs --set`. In the set, `replies` holds what you say to each thing that they asked, and `follows` is the id of this question, 019ad3b0-1a00-7b11-8c22-3d44e55f6070
+```
+
+`--picked` keeps what you had picked till then beside the question. The
+agent isn't told of it, since it is no answer. What the stage made before
+you asked back still counts, so a stage that proposed a claim and is quiet
+again waits on your round.
+
+The set that the agent asks again holds the same `questions`, and two
+fields more:
+
+```json
+{
+  "questions": ["…"],
+  "replies": [
+    { "asked": "What does the second one cost?", "words": "An hour of a second person a week." }
+  ],
+  "follows": "019ad3b0-1a00-7b11-8c22-3d44e55f6070"
+}
+```
+
+It is a question of its own, and takes an answer or another asking back.
+Its text begins with each thing that you asked and the reply, in the inbox
+and in `flume status`. flume refuses a set that holds one of the two
+fields without the other, and one whose `follows` names a question that
+nobody asked back on.
+
+Only a question that an agent asked can be asked back on. A decision, a
+wait and a stage that flume ended short itself take none.
 
 ### Asking a role
 
@@ -717,7 +771,13 @@ A retry ends the place's agent first; `--force` ends one that is not
 quiet. A retry never ends an agent whose stage has started or begun:
 it is refused, forced or not, naming the agent, and
 `flume stop <place>` ends it first. `flume retry <place> --submission`
-submits the place's head again and starts no agent. A message answers a
+submits the place's head again and starts no agent. It is refused while
+a stage of the kind is still to come, even where no agent is live, and
+flume submits the place by itself once each stage has delivered. A stage
+that your retry of a later one passed over is still to come too: the
+place then waits for your retry of it, and `flume status` names it.
+Where a fix round's stage waits on an answer and owes nothing more,
+`flume finish <place> --owes-nothing` ends it. A message answers a
 stage only while its agent is kept open; otherwise only a retry
 restarts a stage that ended.
 
@@ -761,6 +821,11 @@ they sent is lost. A drop or a done of the place keeps its worktree
 while a process runs its conversation, `kept while its session runs`,
 naming the process. A retry of a lost stage that is not a conversation
 starts afresh from what its place holds.
+
+The talk of an open [elaboration](/guides/elaborations/) is a conversation here,
+also where it delivers claims. Where its session can't go on, flume starts no
+new agent at that retry: the talk ends short and says why, and one more retry
+starts it anew.
 
 ## An agent that outlives its start
 
@@ -863,6 +928,58 @@ An answer with no `--answers` is taken as before, so two answerers
 naming no key can both act. Name the key wherever more than one
 recipient, role or answerer may see the question.
 
+## A stage cut off
+
+A restart of the computer ends the agents at work, and so does a
+sign-out. The stage of such an agent is lost, or never begun, through no
+fault of its work, and its place's question says so:
+
+```text
+The computer restarted while the agent was at work.
+You signed out while the agent was at work.
+```
+
+A command stage's run that was cut off has failed, and says the same of its
+command: `The computer restarted while the command ran.` A kind that takes
+a command's failure on takes this one too.
+
+A program reads the same in `flume status --json`: `waiting_on` holds
+`cut_off_by`, `computer_stopped` or `user_signed_out`. It is left out for
+every other reason. An agent that had died well before the stop wasn't
+cut off by it, and a restart of flume host alone cuts nothing off.
+
+At a stop, an agent can end a moment before flume host does. Its question
+then says at first only that the stage was lost. When flume host starts
+again after the restart or the sign-in, it looks once more at each agent
+that ended, and each start that its terminal failed, in the last 90
+seconds before flume host itself stopped. Where the system recorded a
+shutdown or your sign-out at that time, and nothing else explains the end,
+the same question now says what cut the agent off. An agent that you
+stopped, or that asked you something, keeps its own words, and one whose
+program exited with a code of its own ended by itself.
+
+Once flume host is asked to end, it starts no stage. A stage that is due
+then starts by itself when flume host runs again, and a retry is refused
+until then.
+
+flume reads a sign-out from when you last signed in: on macOS at the
+console, and on Linux from your manager under systemd. Where the system
+gives no such time, flume says nothing of a sign-out. Linux records its
+shutdowns, in `/var/log/wtmp`, and no sign-out: an agent that ended just
+before flume host at a sign-out there is said to be lost, and no more.
+
+flume starts no agent for the stage by itself. A retry that names the
+question, by its key or its id, starts it once:
+
+```sh
+flume retry fix--one --answers wait/lost/code/1793288141
+```
+
+A second retry that names the same question is refused, saying that it
+was answered, and starts nothing. One that comes while the first is being
+taken is refused too, saying so. So a program that was cut off itself
+can ask again. Another restart asks a new question.
+
 ## A message to an agent
 
 `flume message <place> <words>` leaves your words for a place's agent,
@@ -910,6 +1027,73 @@ kept open for the answer ([the answer in its
 session](#the-answer-in-its-session)). Once that agent is let go, the
 stage waits on a retry, which status names, and the message waits for
 the session the retry starts.
+
+### A member's message
+
+A member of the account can send a message to the agent of an open
+[elaboration](/guides/elaborations/) from its page, such as by "Go on". It
+holds the new words that they hand on, each with the signal that brought
+it, and words of their own. An agent works from it, so the member signs it,
+and `flume host` checks what was signed, whole, by a key that stands for the
+member in this computer's own copy of the account's ledger. Then the message
+waits at the agent's address as any other does, and an agent that sleeps
+wakes for it. It answers no question.
+
+flume answers each message once. A message whose signature does not hold, or
+whose elaboration was closed or whose place ended, reaches no agent, and the
+page shows why. While the ledger cannot be read, the message waits, and
+`flume.log` says why once.
+
+## An amendment of the unit
+
+A unit rests on claims. Where a person accepts a newer version of one
+while the unit's work goes on, the unit's words change, and the work must
+follow. `flume amend <place>` gives the place that change as an
+**amendment**: the claims with their newer versions, the unit's new words
+whole, and what to change
+([`flume amend`](/reference/commands/#flume-amend)). A drive's cloud can
+send one too, and flume treats both alike.
+
+flume keeps each amendment with the place, in the order that they came,
+and sees that an agent gets it:
+
+| The place | Who gets the amendment, and when |
+|---|---|
+| an agent works | that agent, as a message with a notice, and it has the amendment once it confirms the message |
+| no agent has started, or one starts later | each agent that starts, at the end of its prompt, all of them in their order |
+| its stage waits on your answer | the agent that takes the answer, at the end of it |
+| its stage hibernates | the agent, once something else resumes it: an amendment wakes no one |
+| its last stage delivered a moment ago | that agent, which flume keeps open until it confirms, at most the stage's quiet limit |
+| the merge queue has the work | nobody, unless the work comes back: it can land without the amendment, and the answer says `queued` |
+
+An amendment answers no question and starts no agent. A place is not
+submitted, and its work is not done, before an agent has each amendment.
+Where the work is delivered and no agent is left to take one, the place
+waits on you: status names the retry that gives it to a fresh agent, and
+the place is submitted once that agent delivers. This holds also for a
+statechart place whose run ended, which takes one such retry.
+
+```console
+$ flume status fix--parser
+  amendment 5f0c91b7d245ae0c91b7d245ae0c91b7: Lock the file, and not its folder.; no agent has it: it waits for the caller's retry of a stage
+```
+
+An amendment cannot be changed or taken back. Where its words were
+wrong, give a newer one with the right words: the newest words stand, and
+an agent gets both in their order.
+
+### An older cloud
+
+flume host tells each cloud that speaks version 10 that it takes
+amendments. A cloud from before amendments does not know that message and
+closes the connection. flume host then says one line that names the
+account and `1008`, and opens no connection for that account until it
+starts again. The places on the computer go on, but the drive's cloud
+hears nothing of them, and they hear nothing of it.
+
+So put this flume on a computer only once its drive's cloud takes
+amendments. If it came first, have the cloud replaced, and then restart
+flume host, which mends it.
 
 ## A message to a role
 
@@ -988,7 +1172,7 @@ for room on the host is never stalled.
 | `flume stop <place>` | ends the place's agent and nothing else; the stage waits for a retry or a drop |
 | `flume drop <place>` | gives the work up: ends its agent, starts nothing more, and tidies the place, keeping a branch with commits not landed |
 | `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place; such a place needs it only where its last stage is `manual`, or to end it early |
-| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made |
+| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, it submits the place, and where a statechart's `manual` stage with another after it delivered, the next stage starts |
 | `flume priority <place> <n>` | sets the place's priority in the host's queue |
 | `flume message <target> <words>` | leaves your words at the address of a place's agent or at a role's, where a notice tells the agent and it reads them by `flume inbox` ([a message to an agent](#a-message-to-an-agent)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |
 
@@ -1000,3 +1184,30 @@ work, and its agent is sent back until it makes some or asks again.
 quiet, unless you pass `--force`. Under the printed command flume
 cannot end an agent: the act is refused until the agent's own session
 ends where you ran it.
+
+### Closing an elaboration
+
+[An elaboration](/guides/kinds/#in-an-elaboration) stays open until it is
+closed, on its page, with Rollway's command, or by its intent. `flume host`
+does each request to close that its drive's store holds, at its start too,
+so one that came while the computer was off is done then. A close reaches
+the place of the launch that it names, and no newer one. It does this, in
+this order:
+
+1. The running stage reads `finished`, with who closed it, and its agent is
+   ended whatever it does. A question that waits ends with no answer.
+2. Each claim that an agent proposed and nobody answered is withdrawn. Where
+   Boom cannot be read, the place goes on and is kept at its end until the
+   withdrawal is made, and `flume status` says so.
+3. The later stages run in their order. One that talks or delivers claims is
+   passed over, since nobody is there to answer it, and `flume status` names
+   it. The place ends with its last stage.
+
+Where the close says that no later stage runs, as after an intent that was
+canceled, step 3 starts none and the place ends as dropped. Either way, a
+worktree with a change that nobody committed is kept, and `flume status`
+names the files.
+
+`flume finish` alone closes no elaboration and is refused. With
+[both facts of the close](/reference/commands/#flume-stop-finish-drop-and-done)
+it does the same as the page.

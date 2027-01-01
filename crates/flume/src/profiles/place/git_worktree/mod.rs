@@ -128,6 +128,10 @@ pub struct PlaceData {
     pub readiness: Vec<Step>,
     /// The steps that tear a place down before its worktree is removed.
     pub teardown: Vec<Step>,
+    /// The steps that have the merge queue let go of what it holds for a
+    /// place, in place of the teardown, and that run no command of the
+    /// repository.
+    pub lets_go: Vec<Step>,
     /// The remote the base lands on, whose tracking branch a branch's
     /// commits are judged against; the local base where none.
     pub base_remote: Option<String>,
@@ -281,6 +285,80 @@ impl GitWorktree {
         }
     }
 
+    /// The place removed once each of `steps` ran in it, or kept, naming the
+    /// step that failed.
+    fn taken_down(&self, place: &PlaceRef, steps: &[Step]) -> Removed {
+        let refused = |words: String| Removed::Refused {
+            step: REMOVE_STEP.into(),
+            words,
+        };
+        if Path::new(&place.location).join(".git").is_dir() {
+            return refused(format!(
+                "{} is the repository's main worktree, which flume never removes",
+                place.location
+            ));
+        }
+        match self.read(place) {
+            PlaceRead::Gone => {
+                // A worktree whose directory is gone leaves git's entry of
+                // it, which goes too, and what stands at its location
+                // once git holds no worktree there goes with the place.
+                let _ = self.git(&place.repository).prune_worktrees();
+                return self.left(place);
+            }
+            PlaceRead::CouldNotRead { reason } => return refused(reason),
+            // What its own make left half done holds nobody's work, and has no
+            // files for a teardown to run in. flume host ended the git that
+            // was adding it before it began anything
+            // (a-launch-makes-one-place-whole-or-leaves-nothing).
+            PlaceRead::Live { branch, .. } if branch == place.branch && self.half_made(place) => {
+                let git = self.git(&place.repository);
+                return match git.remove_half_added(&place.location) {
+                    Ok(()) => self.left(place),
+                    Err(words) => refused(words),
+                };
+            }
+            PlaceRead::Live { holds, .. } if holds.any() => {
+                return refused(held_words(&place.location, holds));
+            }
+            PlaceRead::Live { .. } => {}
+        }
+        let ends = Instant::now() + self.steps_bound;
+        for step in steps {
+            if let Some(failed) = self
+                .steps(&place.location, step, false, ends)
+                .into_iter()
+                .find(|step| !step.passed)
+            {
+                return Removed::Refused {
+                    step: failed.step,
+                    words: failed.words,
+                };
+            }
+        }
+        // `git worktree remove` that fails once it began deleting has
+        // dropped its entry of the place all the same, leaving the folder
+        // with whatever it could not delete or a process wrote into it
+        // meanwhile: the place is gone to git, and is refused here, what
+        // stands going at a later remove as a gone place's, never in this
+        // call, while the writer that made git fail may still be writing.
+        // What a process wrote after a removal that passed goes now.
+        let removed = self.git(&place.repository).remove_worktree(&place.location);
+        match (removed, self.entry(&place.repository, &place.location)) {
+            (_, Err(reason)) => refused(reason),
+            (Err(words), Ok(Some(_))) => refused(words),
+            (Ok(_), Ok(Some(_))) => refused(format!(
+                "git still holds a worktree at {} once it removed it",
+                place.location
+            )),
+            (Err(words), Ok(None)) => refused(format!(
+                "{words}; git no longer lists {} as a worktree, and flume removes what is left of it at the next settle",
+                place.location
+            )),
+            (Ok(_), Ok(None)) => self.left(place),
+        }
+    }
+
     /// The profile whose steps of one readiness or one teardown may run for
     /// `bound`.
     pub fn with_steps_bound(self, bound: Duration) -> GitWorktree {
@@ -357,6 +435,24 @@ impl GitWorktree {
             true => Path::new(location).join(program),
             false => PathBuf::from(program),
         };
+        // Its words name the file that the name finds, so whoever reads why it
+        // failed knows which program did.
+        let login = self.login.variables();
+        let path = login.iter().find(|(name, _)| name == "PATH");
+        let named = match (at.is_absolute(), env.get("PATH"), path) {
+            (true, ..) => Some(at.clone()),
+            (false, Some(path), _) | (false, None, Some((_, path))) => {
+                crate::host::process::found_on(path.as_ref(), &at)
+            }
+            (false, None, None) => None,
+        };
+        let nowhere = match named {
+            Some(_) => "",
+            None => {
+                ", since no folder of the login environment's PATH holds a program of that name"
+            }
+        };
+        let program = named.map_or(program.clone(), |file| file.display().to_string());
         let mut command = Command::new(at);
         command
             .args(arguments)
@@ -370,7 +466,7 @@ impl GitWorktree {
             )
             .envs(env);
         let ran = crate::host::process::run_bounded_whole(command, input, self.answer_bound)
-            .map_err(|error| format!("{program} could not run: {error}"))?;
+            .map_err(|error| format!("{program} could not run{nowhere}: {error}"))?;
         let why = match (ran.ended, ran.output) {
             (Bounded::Exited { success: true, .. }, Some(Ok(text))) => return Ok(text),
             (Bounded::Exited { success: true, .. }, Some(Err(why))) => why,
@@ -1006,75 +1102,11 @@ impl Place for GitWorktree {
     }
 
     fn remove(&self, place: &PlaceRef) -> Removed {
-        let refused = |words: String| Removed::Refused {
-            step: REMOVE_STEP.into(),
-            words,
-        };
-        if Path::new(&place.location).join(".git").is_dir() {
-            return refused(format!(
-                "{} is the repository's main worktree, which flume never removes",
-                place.location
-            ));
-        }
-        match self.read(place) {
-            PlaceRead::Gone => {
-                // A worktree whose directory is gone leaves git's entry of
-                // it, which goes too, and what stands at its location
-                // once git holds no worktree there goes with the place.
-                let _ = self.git(&place.repository).prune_worktrees();
-                return self.left(place);
-            }
-            PlaceRead::CouldNotRead { reason } => return refused(reason),
-            // What its own make left half done holds nobody's work, and has no
-            // files for a teardown to run in. flume host ended the git that
-            // was adding it before it began anything
-            // (a-launch-makes-one-place-whole-or-leaves-nothing).
-            PlaceRead::Live { branch, .. } if branch == place.branch && self.half_made(place) => {
-                let git = self.git(&place.repository);
-                return match git.remove_half_added(&place.location) {
-                    Ok(()) => self.left(place),
-                    Err(words) => refused(words),
-                };
-            }
-            PlaceRead::Live { holds, .. } if holds.any() => {
-                return refused(held_words(&place.location, holds));
-            }
-            PlaceRead::Live { .. } => {}
-        }
-        let ends = Instant::now() + self.steps_bound;
-        for step in &self.data.teardown {
-            if let Some(failed) = self
-                .steps(&place.location, step, false, ends)
-                .into_iter()
-                .find(|step| !step.passed)
-            {
-                return Removed::Refused {
-                    step: failed.step,
-                    words: failed.words,
-                };
-            }
-        }
-        // `git worktree remove` that fails once it began deleting has
-        // dropped its entry of the place all the same, leaving the folder
-        // with whatever it could not delete or a process wrote into it
-        // meanwhile: the place is gone to git, and is refused here, what
-        // stands going at a later remove as a gone place's, never in this
-        // call, while the writer that made git fail may still be writing.
-        // What a process wrote after a removal that passed goes now.
-        let removed = self.git(&place.repository).remove_worktree(&place.location);
-        match (removed, self.entry(&place.repository, &place.location)) {
-            (_, Err(reason)) => refused(reason),
-            (Err(words), Ok(Some(_))) => refused(words),
-            (Ok(_), Ok(Some(_))) => refused(format!(
-                "git still holds a worktree at {} once it removed it",
-                place.location
-            )),
-            (Err(words), Ok(None)) => refused(format!(
-                "{words}; git no longer lists {} as a worktree, and flume removes what is left of it at the next settle",
-                place.location
-            )),
-            (Ok(_), Ok(None)) => self.left(place),
-        }
+        self.taken_down(place, &self.data.teardown)
+    }
+
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.taken_down(place, &self.data.lets_go)
     }
 
     fn remove_branch(

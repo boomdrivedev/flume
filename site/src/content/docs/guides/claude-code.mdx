@@ -73,7 +73,7 @@ file](#the-persons-file), since herdr starts no
 program whose arguments hold a newline.
 
 The command runs in the place, with the agent's environment and these
-variables of flume's:
+variables that flume sets:
 
 | Variable | What it holds |
 |---|---|
@@ -83,6 +83,7 @@ variables of flume's:
 | `FLUME_STAGE` | the stage's name |
 | `FLUME_BRANCH` | the place's branch, where the place has one |
 | `FLUME_RECIPIENT` | the address of the place's agent, where it has one, by which its commands of flume's act |
+| `BOOM_CORRELATION` | the id of the place's claims, which `boom` writes on each claim the agent proposes: the id of the elaboration that the place runs, else the place's own id; only where the repository binds the claims profile `boom` and that Boom takes such an id |
 | `FLUME_RECORD` | the file of this start's record, which the agent compares itself with before it acks |
 
 The plugin's hooks name the binary that wrote it by its absolute path,
@@ -354,6 +355,7 @@ The state is the first that holds of these:
 |---|---|
 | `being made` | a launch is making the place |
 | `landed`, `dropped`, `done` | the place's work is over |
+| `failed` | the place's work is over, since a command's run failed and its kind ends there |
 | `stalled` | the place waited on its caller past its stall bound |
 | `answer being taken` | an answer to the stage's stop-short is being handed to its agent or carried by a fresh one, and its take holds |
 | `hibernating` | the stage's kind hibernates it, and its agent was ended with its session kept, idle or at its caller's word; a message, `flume resume` or its answer resumes it |
@@ -365,6 +367,7 @@ The state is the first that holds of these:
 | `past its bound`, `submission refused` | the place went back more times than its kind allows, or the merge queue refused its submission |
 | `landing refused` | the forge refused the landing of the place's submission, which the merge queue holds, and the place waits on its caller with the forge's words |
 | `waiting on done` | the last stage of a kind that does not land delivered, and that stage is `manual` |
+| `waiting on finish` | a `manual` stage delivered, and `flume finish` submits the place where it is the last of a kind that lands, or starts the next stage of a statechart |
 | `waiting on its session` | a lost conversation's retry, or a start that carries a conversation, waits while a process runs that conversation, or while flume cannot read whether one does |
 | `waiting for room` | the stage waits for room on the host, its stream or its pool |
 | `starting` | the agent is opened and has not said it started |

@@ -92,6 +92,7 @@ fn a_callers(name: &str) -> bool {
         "ZELLIJ",
         "SLUICE_",
         "FLUME_",
+        "BOOM_",
         "CLAUDE",
         "STAND_IN_",
     ]

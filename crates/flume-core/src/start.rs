@@ -15,15 +15,16 @@ use crate::batch::Carries;
 use crate::context::{asks_a_command, ContextUnread, ContextWanted, StartContext};
 use crate::joined::LeftOpen;
 use crate::machine::asks::runs::{
-    AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered, OpeningEnded,
-    PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening, StageClaimed,
-    StartEnded, StartEnds,
+    open_refused, script_unwritten, AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened,
+    OpenUnanswered, OpeningEnded, PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened,
+    RunOpening, StageClaimed, StartEnded, StartEnds,
 };
 use crate::open_sessions::told;
 use crate::prompt::{
-    after_roles, asks, before_last_needs, group_text, may_name, notes_path, render, session_part,
-    unasked_words, way_to_stop_short,
+    after_roles, amendments_text, asks, before_last_needs, group_text, may_name, notes_path,
+    render, session_part, unasked_words, way_to_stop_short,
 };
+use crate::proposed::{ProposedBy, StartClaims};
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
 use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
@@ -36,6 +37,10 @@ use std::sync::Arc;
 /// How many times a claim reads again what its start is given, where the
 /// place moved on since. After that the claim gives up.
 const CLAIMS: usize = 32;
+
+/// What a start answers once flume host was asked to end.
+const STOPPING: &str =
+    "flume host was asked to end and opens nothing more: the stage starts once flume host runs again";
 
 /// A start written as live, its agent or its command still to open.
 pub(crate) enum Claim {
@@ -50,6 +55,17 @@ pub(crate) enum Unclaimed {
     /// Nothing is written: the start wants its stage's context read
     /// first, by a caller that has left the lock of the host's room.
     Context(Box<ContextWanted>),
+    /// Nothing is written: the start wants what the claim store gives it read
+    /// first, by a caller that has left that lock too.
+    Claims,
+}
+
+/// What a claim is given that its caller read before it, under no lock of the
+/// host's room.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ReadFirst<'a> {
+    pub context: Option<&'a Result<StartContext, ContextUnread>>,
+    pub claims: Option<&'a StartClaims>,
 }
 
 impl From<Start> for Unclaimed {
@@ -181,6 +197,11 @@ pub(crate) enum Start {
     /// stage starts at a settle once a renewal moves the expiry
     /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
     Lapsed(String),
+    /// flume host was asked to end, so it opens nothing more, with the words
+    /// that say so: nothing is written and nothing opened, and the stage
+    /// starts at a settle of flume host's next run
+    /// (a-lost-stage-waits-for-its-caller).
+    Stopping(String),
     /// The stage's settings name a program no agent profile answers for,
     /// or a variable the host user's login environment lacks.
     Unresolved(String),
@@ -497,7 +518,9 @@ impl Engine {
     /// was given.
     /// The start's `batch`, what waits at the address of the place's agent,
     /// comes just before the way to stop short, wherever its template puts
-    /// that way.
+    /// that way. The place's amendments come last of all, each whole and in
+    /// order
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -510,6 +533,7 @@ impl Engine {
         listed: &[AnsweringRole],
         kinds: &BTreeMap<String, String>,
         batch: Option<&str>,
+        by: Option<&ProposedBy>,
     ) -> Result<String, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
@@ -522,18 +546,17 @@ impl Engine {
             .and_then(|bound| bound.merge_queue)
             .filter(|_| !place.branch.is_empty())
             .map(|merge_queue| merge_queue.checks(&place.place_ref()));
-        // A stage that proposes is told its origin and its wait on the
+        // A stage that proposes is told what names its claims and its wait on the
         // person's round just before the way to stop short, wherever its
         // template puts that way
         // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-        let proposing = place
-            .claims_origin
-            .as_deref()
-            .filter(|_| stage.proposes() || stage.talk())
-            .map(|origin| match stage.proposes() {
-                true => crate::prompt::proposing_text(origin),
-                false => crate::prompt::talk_text(origin),
-            });
+        let tells = stage.proposes() || stage.talk();
+        let by = by.filter(|_| tells);
+        let elaboration = place.elaboration.is_some();
+        let proposing = by.map(|by| match stage.proposes() {
+            true => crate::prompt::proposing_text(by, elaboration),
+            false => crate::prompt::talk_text(by, elaboration),
+        });
         // An agent that starts with the words of its intent is told how to read the
         // intent again
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
@@ -596,7 +619,7 @@ impl Engine {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
         }
-        if index == 0
+        if held.first_stage(index)
             && held.readiness.failed().is_some()
             && !asks(&stage.prompt, PromptPart::Unready)
         {
@@ -608,6 +631,10 @@ impl Engine {
         {
             text.push_str("\n\n");
             text.push_str(&after);
+        }
+        if let Some(amended) = amendments_text(&held.amendments.iter().collect::<Vec<_>>()) {
+            text.push_str("\n\n");
+            text.push_str(&amended);
         }
         Ok(text)
     }
@@ -652,12 +679,14 @@ impl Engine {
     /// The agent is opened once the lock is released. Otherwise the stage
     /// waits for room with its words. The sources that its context asks are
     /// asked once the lock is released too, and the room is then judged anew,
-    /// so a slow command holds up no other start.
+    /// so a slow command holds up no other start. The claim store is asked
+    /// before the lock is taken.
     pub(crate) fn start_stage(&self, id: &PlaceId, index: usize, words: Option<String>) -> Start {
         let of = (id.clone(), index);
         // What an earlier start of the stage waited on is not this one's.
         self.unread_contexts.keep(&of, None);
         let mut context = None;
+        let mut claims = None;
         // Held up to the claim that has the stage wait, so no settle beside
         // this one reads the context, or lets go of why it waits, before.
         let mut _reads = None;
@@ -666,14 +695,25 @@ impl Engine {
                 let _room = self.host.room();
                 let queue = self.queue();
                 let admit = Admit::Queue(&queue);
-                self.claim(id, index, words.clone(), admit, context.as_ref())
+                let read = ReadFirst {
+                    context: context.as_ref(),
+                    claims: claims.as_ref(),
+                };
+                self.claim(id, index, words.clone(), admit, read)
             };
             match claimed {
                 Ok(claim) => break claim,
                 Err(Unclaimed::Not(start)) => return start,
                 Err(Unclaimed::Context(wanted)) => {
-                    _reads = self.unread_contexts.begin(&of);
+                    _reads = self.begins_context(&of, &wanted);
                     context = Some(self.context_of(&of, &wanted));
+                }
+                Err(Unclaimed::Claims) => {
+                    let Some(read) = self.store.read(id) else {
+                        return Start::NoPlace;
+                    };
+                    let _asks = self.begins_claims(&read.state, index);
+                    claims = Some(self.start_claims(&read.state, index));
                 }
             }
         };
@@ -711,7 +751,10 @@ impl Engine {
     /// words, then the way to stop short. When it does not carry, it is the
     /// next start, with the stage's prompt and flume's words before the
     /// resume's (a-resume-goes-on-with-the-hibernating-stages-own-session).
-    /// A start whose context asks a command is claimed with `context`, as it
+    /// A start of a place whose agents can propose is claimed with what the
+    /// claim store gives it, in `first`; claimed without, it writes nothing and
+    /// wants that read.
+    /// A start whose context asks a command is claimed with its context, as it
     /// was read or the source that could not be asked. Claimed with none, it
     /// writes nothing and gives what it wants read, once nothing else refuses
     /// it or has it wait. With a source not asked, its stage waits for room.
@@ -723,12 +766,21 @@ impl Engine {
         index: usize,
         words: Option<String>,
         admit: Admit<'_>,
-        context: Option<&Result<StartContext, ContextUnread>>,
+        first: ReadFirst<'_>,
     ) -> Result<Claim, Unclaimed> {
+        // A stop of the computer ends the terminals beside flume host, so an
+        // open made now would fail in one that ends.
+        if self.watches.are_over() {
+            return Err(Start::Stopping(STOPPING.into()).into());
+        }
+        let ReadFirst { context, claims } = first;
         let Some(read) = self.store.read(id) else {
             return Err(Start::NoPlace.into());
         };
         if let Some(words) = self.lease_lapsed(&read.state) {
+            return Err(Start::Lapsed(words).into());
+        }
+        if let Some(words) = self.closed_before(&read.state, index) {
             return Err(Start::Lapsed(words).into());
         }
         // A session of a statechart stage's entry that is over starts no
@@ -751,6 +803,9 @@ impl Engine {
             .is_some_and(|session| !session.command.is_empty())
         {
             return Ok(self.claim_run(id, index, admit.queue())?);
+        }
+        if claims.is_none() && self.asks_for_claims(&read.state) {
+            return Err(Unclaimed::Claims);
         }
         // Before an agent's start opens, each copy the terminal brought
         // back under an earlier start of the place whose exit was heard is
@@ -775,8 +830,12 @@ impl Engine {
         let pool_room = queue
             .stream_pool(&place.stream.name)
             .and_then(|(_, room)| room);
+        // The host's settings may take the place's kind no more since its
+        // launch, or since its agent hibernated: its words refuse the start
+        // ahead of every other setting.
         let reading = match (
-            queue.stream(&place.stream.name).fault,
+            self.untaken_here(place)
+                .or(queue.stream(&place.stream.name).fault),
             self.stream_terminal(&place.stream.name),
         ) {
             (Some(fault), _) | (None, Err(fault)) => Err(fault),
@@ -899,8 +958,13 @@ impl Engine {
             Choice::Chose { account, .. } => Some(account.name.as_str()),
             _ => None,
         };
+        // The claim store's variables of the place's id, none where the store
+        // takes no such id, stand over the account's, since any agent of the place can propose
+        // (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+        let claims_variables = claims.map_or(BTreeMap::new(), |claims| claims.variables.clone());
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
+            env.extend(claims_variables);
             Ok((resolution, terminal, opens_in))
         });
         // The terminal the start records is asked whether it starts the
@@ -991,6 +1055,23 @@ impl Engine {
             Some(Carry::Yes { session }) => Some(session),
             _ => None,
         };
+        // No fresh agent is asked for claims without the words that say what
+        // names them (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        // One that goes on with its session was told them, so its start waits
+        // on no store.
+        let resolution = resolution.and_then(|resolved| {
+            if stage.proposes() && resume.is_none() {
+                let by = match claims {
+                    Some(claims) => claims.by.clone(),
+                    // It binds no store, or keeps no origin, which says so.
+                    None => self.proposed_by(&read.state),
+                };
+                by.map_err(|why| {
+                    format!("what names the claims of the stage {stage_name} cannot be read: {why}")
+                })?;
+            }
+            Ok(resolved)
+        });
         // A stage whose agent was cut off goes on in that agent's session
         // alone, once the person accepted what it had proposed: a fresh agent
         // knows nothing of what is left. Where the session is not carried,
@@ -1030,15 +1111,35 @@ impl Engine {
             None => self.left_holds(id, &read.state.stages[index]),
         }
         .or(copies);
+        // Its caller is told, and flume starts it anew only at a further ask
+        // (a-lost-stage-waits-for-its-caller).
+        let gone = after.as_ref().filter(|after| {
+            let settled = asked || !after.carry;
+            settled
+                && resume.is_none()
+                && crate::uncarried::stops(&read.state, index, after)
+                && !self.asked_anew(id, after)
+        });
+        if let Some(after) = gone.filter(|_| session.is_none()) {
+            let not = conversation.as_ref().and_then(|of| of.why.as_deref());
+            let why = not.unwrap_or(CARRIES_NONE);
+            let words = words.as_deref();
+            let ended = self.end_session_gone(id, &read.state, index, after, words, why);
+            return Err(match ended {
+                Ok(words) => Start::Over(words),
+                Err(why) => Start::Unrecorded(why),
+            }
+            .into());
+        }
+        // A new agent is told nothing of the session that its stage slept in.
+        let woke = words.as_deref().is_some_and(crate::hibernate::wakes_asking);
+        let kept_words = words.as_deref().and_then(crate::hibernate::without_waking);
         let fresh = if lost {
-            Some(then_words(StartReason::Lost.words(), words.as_deref()))
+            Some(then_words(StartReason::Lost.words(), kept_words))
         } else if hibernated {
-            Some(then_words(
-                StartReason::Hibernated.words(),
-                words.as_deref(),
-            ))
+            Some(then_words(StartReason::Hibernated.words(), kept_words))
         } else {
-            words.clone()
+            kept_words.map(str::to_string)
         };
         // The hibernated start a carried resume resumes: its identity's
         // next resume, and what it was given and took over.
@@ -1051,14 +1152,12 @@ impl Engine {
             .and_then(|after| after.resumed_by)
             .unwrap_or(ResumedBy::Caller);
         let made_from = self.store.made(id).len();
-        // Boom's last log entry, read beside the lines of `made.jsonl`
-        // before the claim's write, for a stage that proposes; a resume
-        // takes over its start's
+        // Boom's last log entry, read before the claim's write, for a stage
+        // that proposes; a resume takes over its start's
         // (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
-        let boom = resumes
-            .is_none()
-            .then(|| self.boom_entry(&read.state, index))
-            .flatten();
+        let boom = claims
+            .filter(|_| resumes.is_none())
+            .and_then(|claims| claims.entry.clone());
         let label = self.label_of(place);
         // The roles a stop-short may name, read once for the start before
         // its claim, so a claim written again reads no file again.
@@ -1115,6 +1214,7 @@ impl Engine {
             (Err(why), _) if commanded && context.is_some() => Some(Err(ContextUnread {
                 source: crate::context::SOURCES.into(),
                 why: why.clone(),
+                set_in: None,
             })),
             (_, Ok((resolution, _, _))) if !commanded => {
                 ContextWanted::of(place, stage, &resolution.resolved, sources.clone())
@@ -1161,12 +1261,18 @@ impl Engine {
             // words, so a fresh start after it that did not begin is given
             // them again.
             let stream = &held.place.stream.name;
+            // A conversation that goes on is given the amendments that it
+            // lacks, and a fresh one each of them.
+            let every = || held.amendments.iter().collect::<Vec<_>>();
+            let gives = match held.stages[index].start.as_ref() {
+                Some(last) if resume.is_some() => crate::amendments::lacked_by(held, last),
+                _ => every(),
+            };
             let way = |first: String| {
-                let way = format!("{first}\n\n{}", way_to_stop_short(agent, &identity));
-                match after_roles(&listed, &kinds, stream, agent) {
-                    Some(after) => format!("{way}\n\n{after}"),
-                    None => way,
-                }
+                let way = way_to_stop_short(agent, &identity);
+                let after = after_roles(&listed, &kinds, stream, agent);
+                let parts = [Some(first), Some(way), after, amendments_text(&gives)];
+                parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
             };
             let batch = batched
                 .as_ref()
@@ -1186,11 +1292,18 @@ impl Engine {
                 // for a bare resume where neither is, and the way to stop
                 // short, and keeps the words its start was given.
                 Some(_) if hibernated => {
-                    let resumed = match (&words, batch) {
-                        (Some(words), _) => then_batch(words.clone()),
-                        (None, Some(batch)) => batch.to_string(),
-                        (None, None) => StartReason::Woken.words(),
+                    // A question that flume's own end replaced takes no answer
+                    // any more, so its session is told to put it again.
+                    let again = crate::said::left_open(held, index, true, woke)
+                        .map(|end| crate::said::put_again(end, words.is_some()));
+                    let first = match (&words, &again, batch) {
+                        (Some(words), ..) => Some(words.clone()),
+                        (None, None, Some(_)) => None,
+                        (None, ..) => Some(StartReason::Woken.words()),
                     };
+                    let parts = [first, again, batch.map(str::to_string)];
+                    let resumed = parts.into_iter().flatten().collect::<Vec<_>>();
+                    let resumed = resumed.join("\n\n");
                     let given = resumes.as_ref().and_then(|from| from.words.clone());
                     Ok((way(resumed), given))
                 }
@@ -1205,19 +1318,38 @@ impl Engine {
                     let given = then_words(carried.clone(), told);
                     Ok((way(then_batch(carried)), Some(given)))
                 }
-                None => self
-                    .fill(
+                None => {
+                    let own = fresh_words(&held.stages[index], fresh.as_deref());
+                    // What was said so far goes in the prompt alone. The
+                    // record keeps the start's own words, so a later fresh
+                    // start says it once, as it stands then.
+                    let given = [own.as_deref(), batch].map(Option::unwrap_or_default);
+                    let given = given.join("\n\n");
+                    let retried = after
+                        .as_ref()
+                        .is_some_and(|after| after.resumed_by.is_none());
+                    let again = crate::said::left_open(held, index, false, woke)
+                        .filter(|end| !crate::said::gives_question(&given, end));
+                    let said = self.said_so_far(held, index, &given, again);
+                    let again = again
+                        .map(|end| crate::said::put_again(end, retried && kept_words.is_some()));
+                    let parts = [said, own, again];
+                    let parts = parts.into_iter().flatten().collect::<Vec<_>>();
+                    let own = (!parts.is_empty()).then(|| parts.join("\n\n"));
+                    self.fill(
                         held,
                         index,
                         &identity,
-                        fresh_words(&held.stages[index], fresh.as_deref()).as_deref(),
+                        own.as_deref(),
                         Some(agent),
                         group.as_ref().map(Option::as_ref),
                         &listed,
                         &kinds,
                         batch,
+                        claims.and_then(|claims| claims.by.as_ref().ok()),
                     )
-                    .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone())),
+                    .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone()))
+                }
             };
             let waits = match admit {
                 Admit::Queue(queue) => queue.must_wait(
@@ -1237,6 +1369,7 @@ impl Engine {
                 group: group.flatten(),
                 standing,
                 filled,
+                amendments: gives.iter().map(|of| of.amendment.id.clone()).collect(),
                 waits,
             }
         };
@@ -1442,8 +1575,8 @@ impl Engine {
     }
 
     /// Starts the stage at `index` and answers whether its state changed: a
-    /// start that flume's store refused whole, or one whose place is past
-    /// its lease's expiry, leaves the stage as it stood for the next settle.
+    /// start that flume's store refused whole, one whose place is past its
+    /// lease's expiry, or one asked while flume host ends, leaves the stage as it stood for the next settle.
     pub(crate) fn start_due(&self, id: &PlaceId, index: usize, words: Option<String>) -> bool {
         let state = || {
             let read = self.store.read(id)?;
@@ -1469,7 +1602,8 @@ impl Engine {
     /// It commits its `StageStarted` before the start is written, and marks
     /// the start a command's. A stream whose multiplexer names a terminal
     /// profile the resolver does not carry refuses it, as it refuses an
-    /// agent's start.
+    /// agent's start, and so do a host's settings that do not take the
+    /// place's kind.
     fn claim_run(
         &self,
         id: &PlaceId,
@@ -1482,7 +1616,8 @@ impl Engine {
         let place = &read.state.place;
         let stage_name = read.state.declared(index).name.clone();
         let terminal = self
-            .stream_terminal(&place.stream.name)
+            .untaken_here(place)
+            .map_or_else(|| self.stream_terminal(&place.stream.name), Err)
             .and_then(|terminal| {
                 let opens_in = queue.session_of(
                     &place.stream.name,
@@ -1807,7 +1942,7 @@ impl Engine {
                 Start::NeverBegun(identity)
             }
             Opened::Refused { reason } => {
-                let failure = format!("the terminal did not open {identity}: {reason}");
+                let failure = open_refused(&identity, &reason);
                 self.not_opened(id, &identity, failure);
                 Start::NotOpened(reason)
             }
@@ -1923,11 +2058,7 @@ impl Engine {
             ..AgentCommand::default()
         };
         if let Err(failure) = self.write_files(id, &folder, &command) {
-            self.run_failed(
-                id,
-                &identity,
-                &format!("{identity}'s script was not written: {failure}"),
-            );
+            self.run_failed(id, &identity, &script_unwritten(&identity, &failure));
             return Start::NotOpened(failure);
         }
         let at = match opens_in {
@@ -2263,6 +2394,7 @@ mod tests {
                 None,
                 &[],
                 &BTreeMap::new(),
+                None,
                 None,
             )
         };

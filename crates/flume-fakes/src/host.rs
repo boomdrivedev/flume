@@ -1,11 +1,11 @@
 use crate::{lock, Log};
 use flume_seams::{
     AttachedDrive, ConfigLayer, ConfigValue, ContextSource, HoldEnded, Host, HostConfiguration,
-    HostSettings, HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom,
-    LabelHeld, NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
-    RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, SetVersions,
-    Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld,
-    TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
+    HostSettings, HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, KindsTaken,
+    LabelFrom, LabelHeld, NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName,
+    RoleEntry, RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch,
+    SetVersions, Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom,
+    StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
 };
 use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
@@ -148,6 +148,10 @@ struct HostState {
     slept: Seconds,
     /// When the host last booted, none until a test reboots it.
     booted_at: Option<Seconds>,
+    /// When its user last signed in, none until a test signs them in again.
+    signed_in_at: Option<Seconds>,
+    /// Each shutdown and each sign-out of its user that it recorded.
+    stops: Vec<Seconds>,
     secrets: u64,
     files: BTreeMap<String, Seconds>,
     command: u64,
@@ -188,6 +192,8 @@ struct HostState {
     context: BTreeMap<String, ContextSource>,
     plugins: BTreeMap<String, String>,
     login: BTreeMap<String, String>,
+    /// The file that each program's name finds.
+    programs_found: BTreeMap<String, String>,
     /// What the sources declare of roles: each address's entry, each
     /// entry that declares nothing, and each roles file not read.
     roles: HostRoles,
@@ -211,6 +217,10 @@ struct HostState {
     configuration: HostConfiguration,
     /// The sources the configuration declares, by name.
     sources: BTreeMap<String, HostSource>,
+    /// The kinds the configuration has the host take.
+    kinds_taken: KindsTaken,
+    /// Whether an attach kept the host's name.
+    machine_kept: bool,
     /// Whether a start's hold makes a scope, false until set.
     scope: bool,
     /// Why a start's hold makes no scope, in the host's words, none until
@@ -323,6 +333,8 @@ impl Default for FakeHost {
                 now: 1_000_000,
                 moves: MOVES.get(),
                 booted_at: None,
+                signed_in_at: None,
+                stops: vec![],
                 secrets: 0,
                 files: BTreeMap::new(),
                 command: 1,
@@ -346,6 +358,7 @@ impl Default for FakeHost {
                 context: BTreeMap::new(),
                 plugins: BTreeMap::new(),
                 login: BTreeMap::from([("HOME".to_string(), "/home/user".to_string())]),
+                programs_found: BTreeMap::new(),
                 roles: HostRoles::default(),
                 streams: BTreeMap::new(),
                 selectors: BTreeMap::new(),
@@ -354,6 +367,8 @@ impl Default for FakeHost {
                 pools: BTreeMap::new(),
                 usage: BTreeMap::new(),
                 sources: BTreeMap::new(),
+                kinds_taken: KindsTaken::Every,
+                machine_kept: false,
                 configuration: HostConfiguration::default(),
                 scope: false,
                 unscoped: None,
@@ -437,10 +452,37 @@ impl FakeHost {
     /// fake terminal's agents stand as the test leaves them, so a test
     /// scripts whatever the terminal brings back
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// It records its shutdown as it stops.
     pub fn reboot(&self) {
+        self.reboot_after(1);
+    }
+
+    /// The host shuts down, records it, and boots `off` seconds later.
+    pub fn reboot_after(&self, off: Seconds) {
+        let mut state = lock(&self.state);
+        let now = state.now;
+        state.stops.push(now);
+        state.now += off;
+        state.booted_at = Some(state.now);
+    }
+
+    /// The host loses its power, so it records no shutdown, and boots a second
+    /// later.
+    pub fn lose_power(&self) {
         let mut state = lock(&self.state);
         state.now += 1;
         state.booted_at = Some(state.now);
+    }
+
+    /// The host's user signs out, which it records, and in again: its clock
+    /// moves on a second and that time is their sign-in. The fake terminal's agents stand as the
+    /// test leaves them, as after a reboot.
+    pub fn sign_in_again(&self) {
+        let mut state = lock(&self.state);
+        let now = state.now;
+        state.stops.push(now);
+        state.now += 1;
+        state.signed_in_at = Some(state.now);
     }
 
     /// The host restarts: every command of flume's that ran is gone, and
@@ -469,6 +511,12 @@ impl FakeHost {
     /// The name the host's machine gives it, which a take records.
     pub fn set_machine(&self, name: &str) {
         lock(&self.state).machine = name.to_string();
+    }
+
+    /// The host goes by `name`, which its attach kept.
+    pub fn keep_machine(&self, name: &str) {
+        self.set_machine(name);
+        lock(&self.state).machine_kept = true;
     }
 
     /// The bound on agents the host's configuration states, or none.
@@ -597,6 +645,12 @@ impl FakeHost {
     /// `[agents]`.
     pub fn set_every_agent(&self, settings: Settings) {
         lock(&self.state).every_agent = settings;
+    }
+
+    /// The program `name` finds `file` in the login environment.
+    pub fn set_program(&self, name: &str, file: &str) {
+        let (name, file) = (name.into(), file.into());
+        lock(&self.state).programs_found.insert(name, file);
     }
 
     /// The source of context `name` that the host's configuration names.
@@ -872,6 +926,11 @@ impl FakeHost {
         );
     }
 
+    /// The configuration has the host take the kinds `taken` alone.
+    pub fn set_kinds_taken(&self, taken: KindsTaken) {
+        lock(&self.state).kinds_taken = taken;
+    }
+
     /// The configuration declares no source `name`: its file is gone.
     pub fn remove_source(&self, name: &str) {
         lock(&self.state).sources.remove(name);
@@ -909,6 +968,15 @@ impl Host for FakeHost {
         lock(&self.state).booted_at
     }
 
+    fn signed_in_at(&self) -> Option<Seconds> {
+        lock(&self.state).signed_in_at
+    }
+
+    fn stopped_between(&self, from: Seconds, to: Seconds) -> bool {
+        let state = lock(&self.state);
+        state.stops.iter().any(|at| (from..=to).contains(at))
+    }
+
     fn sleep(&self, seconds: Seconds) {
         self.log.push(format!("sleep {seconds}"));
         self.advance(seconds);
@@ -944,6 +1012,10 @@ impl Host for FakeHost {
 
     fn machine(&self) -> String {
         lock(&self.state).machine.clone()
+    }
+
+    fn machine_kept(&self) -> bool {
+        lock(&self.state).machine_kept
     }
 
     fn bound(&self) -> Option<u32> {
@@ -1164,6 +1236,10 @@ impl Host for FakeHost {
         lock(&self.state).login.get(name).cloned()
     }
 
+    fn program(&self, name: &str) -> Option<String> {
+        lock(&self.state).programs_found.get(name).cloned()
+    }
+
     fn usage(&self, path: &str) -> Result<HostUsage, String> {
         self.log.push(format!("usage {path}"));
         lock(&self.state)
@@ -1179,6 +1255,10 @@ impl Host for FakeHost {
             unsaid(line.to_string());
         }
         self.logged.push(line);
+    }
+
+    fn kinds_taken(&self) -> KindsTaken {
+        lock(&self.state).kinds_taken.clone()
     }
 
     fn sources(&self) -> BTreeMap<String, HostSource> {

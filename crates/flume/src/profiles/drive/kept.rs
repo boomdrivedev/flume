@@ -50,7 +50,12 @@ pub(super) fn rule_of(name: &str) -> Rule {
     ];
     let ends = [name_of::<v1::StageEnded>(), name_of::<v2::StageEnded>()];
     let makes_id = [name_of::<v1::QuestionAsked>(), name_of::<v1::MoveMade>()];
-    let offers = [name_of::<v1::LaunchOffered>(), name_of::<v1::LeaseTaken>()];
+    let offers = [
+        name_of::<v1::LaunchOffered>(),
+        name_of::<v1::LeaseTaken>(),
+        name_of::<v10::LaunchOffered>(),
+        name_of::<v10::LaunchDeclined>(),
+    ];
     let version = name.split('.').next().unwrap_or_default();
     let names = if version == "v10" {
         "place_id"
@@ -66,7 +71,7 @@ pub(super) fn rule_of(name: &str) -> Rule {
         _ if name == name_of::<v1::LiveControlAsked>() => Rule::Asked,
         _ if name == name_of::<v1::LiveControlAnswered>() => Rule::Answered,
         _ if OWN.contains(&name) => Rule::Own,
-        _ if offers.contains(&name) => Rule::Log,
+        _ if offers.contains(&name) || NOT_ACTED_ON.contains(&name) => Rule::Log,
         // A delivery's events, a decline, an account's reading, and what
         // flume does nothing of; a status of a request to merge is read from
         // the log.
@@ -74,6 +79,14 @@ pub(super) fn rule_of(name: &str) -> Rule {
         _ => place(names, None),
     }
 }
+
+/// The events of version 10 that name a launch or a member's message, and no
+/// place. flume keeps them and does nothing of them yet.
+const NOT_ACTED_ON: [&str; 3] = [
+    name_of::<flume_events::v10::ElaborationCloseRequested>(),
+    name_of::<flume_events::v10::MemberMessageAnswered>(),
+    name_of::<flume_events::v10::MemberMessageSent>(),
+];
 
 /// The name of a place's registration on this computer, and of its end.
 pub(super) const PLACED: &str = name_of::<host::v1::PlaceRegistered>();
@@ -177,12 +190,14 @@ impl Entry {
         })
     }
 
-    /// Whether a place's state is built from it: an event of version 10, or
-    /// flume's answer of a move or of a live control.
+    /// Whether a place's state is built from it: an event of version 10,
+    /// flume's answer of a move or of a live control, or the new words of a
+    /// question.
     fn decides(&self) -> bool {
         self.name.starts_with("v10.")
             || self.name == name_of::<flume_events::v1::MoveAnswered>()
             || self.name == name_of::<flume_events::v1::LiveControlAnswered>()
+            || self.name == name_of::<flume_events::v1::QuestionWordsChanged>()
     }
 }
 
@@ -272,7 +287,9 @@ impl Index {
         }
         self.unread_offers |= entry.unread.is_some();
         if OFFER_EVENTS.contains(&entry.name) {
-            if let Some(launch) = field("launch") {
+            // Version 10 names the launch in `launch_id`, each earlier one in
+            // `launch`.
+            if let Some(launch) = field("launch_id").or_else(|| field("launch")) {
                 self.launches.entry(launch).or_default().push(at);
             }
         }
@@ -711,6 +728,42 @@ mod tests {
             given: 0,
         };
         assert_eq!(kept.counts(), counts);
+    }
+
+    /// The new words of a question are a fact of its place's state, and the
+    /// question's other events of version 1 are none.
+    #[test]
+    fn a_questions_new_words_are_among_what_a_place_is_built_from() {
+        let checkers = HeldCheckers::new(flume_events::checker);
+        let of = |n: i64, name: &str| {
+            let mut files = flume_events::v1::SCHEMA.files.iter().copied();
+            let (_, file) = files
+                .find(|(known, _)| *known == name)
+                .expect("the event's schema");
+            let file: Value = serde_json::from_str(file).expect("a schema is JSON");
+            let mut event = row(n);
+            event.name = format!("v1.{name}");
+            event.args = file["examples"][0].clone();
+            event.args["place"] = format!("{:032x}", 1).into();
+            event
+        };
+        let heads = || Heads {
+            head: SeqNum::new(2, 0, 0),
+            border: None,
+        };
+        let mut kept = Kept::default();
+        kept.refresh("flume_a", &checkers, heads, |_| {
+            Ok(vec![
+                of(1, "QuestionMovesChanged"),
+                of(2, "QuestionWordsChanged"),
+            ])
+        })
+        .expect("a read");
+        let place = format!("{:032x}", 1);
+        let deciding = kept.deciding(&place).expect("the place's events");
+        let names: Vec<_> = deciding.iter().map(|event| event.name()).collect();
+        assert_eq!(names, ["v1.QuestionWordsChanged"]);
+        assert_eq!(kept.count(&place), (2, 1));
     }
 
     /// An event that does not read holds back the reads of its own place and

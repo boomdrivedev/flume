@@ -218,6 +218,43 @@ The act's claim SHALL reserve the move in the place, and the act's first write t
 - **WHEN** a move is taken, its act then refuses, and flume host stops before the answer
 - **THEN** the move is answered done after the start, without the act's words, which memory alone held
 
+### Requirement: A move that comes at a wrong moment waits
+
+A member's `answer`, `retry` or `ask` that flume host reads while a retry of its place that names its question runs, and any move not taken once flume host was asked to end, SHALL get no answer and SHALL change nothing. flume host SHALL say so in a line. Its next run that finds neither SHALL do the move while its question takes it, so nobody sends the words again.
+
+#### Scenario: While a retry runs
+
+- **WHEN** the unit test `a_members_words_wait_while_a_retry_that_names_its_question_runs` makes a member's `answer` to a stop-short, and a member's `retry` of a lost stage, and has the moves read while a retry that names the question runs, and once more after it
+- **THEN** the first reading answers neither and leaves the place as it was, and the second does each once, the answer with the member's words
+
+#### Scenario: While flume host ends
+
+- **WHEN** the unit test `a_members_words_wait_for_the_next_run_while_flume_host_ends` makes the same moves, and has the moves read once flume host was asked to end, and again by its next run
+- **THEN** the store holds each with no answer until the next run does it once
+
+### Requirement: A move waits while its question's agent wakes
+
+A member's move, but a `retry`, that flume host reads while the agent that asked its question is woken with that question open, from the wait for room until that agent has begun, SHALL get no answer and SHALL change nothing. flume host SHALL say so in a line. Its next run after the agent has begun SHALL do the move while the question takes it (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+
+#### Scenario: An answer on a full computer
+
+- **WHEN** the engine scenario `waiting talks: an answer while a message wakes the talk` has a member answer while conclude waits for room, and again while its agent has yet to start
+- **THEN** the store holds the move with no answer at each, also after a restart, and once the agent has begun the next run does it in the same session
+
+### Requirement: A retry while the agent wakes says so
+
+A member's `retry` that flume host reads while the agent that asked its question is woken with that question open SHALL be answered at once, not done, since it changes nothing. Its words SHALL say that the agent is being woken already and goes on where it was, and that its question stays open. It SHALL start nothing beside that wake (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+
+#### Scenario: A second press on a full computer
+
+- **WHEN** the engine scenario `proposing stages: Try again on a talk that sleeps` has a member retry draft, which sleeps on its question, twice while the computer has no room
+- **THEN** the first is answered done and the second not done, its words saying that the agent is being woken already, draft stands as it did, and its one resume goes on in its session once there is room
+
+#### Scenario: A press on a talk that a message wakes
+
+- **WHEN** the engine scenario `waiting talks: an answer while a message wakes the talk` has a member retry conclude while it waits for room, and again while its agent has yet to start
+- **THEN** each is answered not done with the same words and starts nothing, and the member's answer made between them waits on
+
 ### Requirement: An answer the store refuses is answered again
 
 Where the store refuses a move's answer, flume host SHALL say so in a line, and SHALL answer the move again at its next run. A move of a place the store does not hold is the store's error: flume host SHALL say it in one line while it stands, and not again at each run.
@@ -305,7 +342,7 @@ Where flume ended a stage short itself, for its quiet agent or for finding no ro
 
 ### Requirement: A member's move runs the act of flume's own command
 
-flume host SHALL do a move through the act its own command runs: `answer` as `flume retry <place> <stage> --words <words> --answers <key>` for a stop-short and as `flume answer <place> <region> <words>` for a decision, each given by the move's `by`; `retry` as `flume retry` naming the wait's stage, or its submission; and `drop` as `flume drop <place>`, unforced.
+flume host SHALL do a move through the act its own command runs: `answer` as `flume retry <place> <stage> --words <words> --answers <key>` for a stop-short and as `flume answer <place> <region> <words>` for a decision, each given by the move's `by`; `retry` as `flume retry` naming the wait's stage, or its submission, but as `flume resume` for an elaboration's talk that sleeps; and `drop` as `flume drop <place>`, unforced.
 
 #### Scenario: A member's answer to a stop-short
 
@@ -331,3 +368,77 @@ flume host SHALL do a move through the act its own command runs: `answer` as `fl
 
 - **WHEN** a member's `drop` is made on the question of a place whose agent is not quiet, and flume host does it over the fakes
 - **THEN** the place stays live, and the move is answered not done with the words that `flume drop` unforced answers
+
+### Requirement: A person asks back
+
+`flume retry <place> <stage> --ask-back --words "<words>"` SHALL end the open question of a stop-short under its id and give the words to the agent's session as a message. The words SHALL say that nothing was answered, give the question's id and ask for the same set again with a reply. It SHALL record a `QuestionAskedBack` and no answer (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: Asked back
+
+- **WHEN** the scenario `question moves: a person asks back` has conclude stop short with a set, and ada asks back "what does the second one cost"
+- **THEN** conclude's session resumes with those words and the question's id, the store holds one `QuestionAskedBack` and no answer, and the question takes no move
+
+#### Scenario: What was picked
+
+- **WHEN** the same command gives `--picked` with one option of the set, and in another run an option that the set does not have
+- **THEN** the event holds what was picked, and the second is refused naming the option, the question standing
+
+#### Scenario: A question of flume's own
+
+- **WHEN** a person asks back on the question of a stage that flume ended short itself
+- **THEN** it is refused, since no agent asked anything
+
+### Requirement: Asking back is no answer to count from
+
+What a stage made SHALL count from the ask or the answer before the question that was asked back.
+
+#### Scenario: Proposed before it was asked back
+
+- **WHEN** the scenario `question moves: asking back moves no count` has draft propose `a@1`, stop short, be asked back, and go quiet with nothing more
+- **THEN** `a@1` counts, and draft waits on its round
+
+### Requirement: A set asked again names the question before it
+
+A set MAY hold `replies` and `follows`, both or neither. flume SHALL refuse to ask a set that holds one alone, or whose `follows` names no question of the place that was asked back, naming what to mend. Status SHALL give the replies with the question.
+
+#### Scenario: Asked again with a reply
+
+- **WHEN** the scenario `question moves: a set is asked again` has conclude, asked back, ask the set again with a reply and the id of the question before
+- **THEN** the new question stands under an id of its own, with the reply and the id, and takes `answer`
+
+#### Scenario: A question that nobody asked back
+
+- **WHEN** a set names in `follows` a question that was answered
+- **THEN** the ask is refused, naming `follows`
+
+### Requirement: flume does each move of version 10
+
+flume host SHALL do each `v10.MoveMade` with no answer as it does one of version 1, and answer it by `v1.MoveAnswered`. An `ask` SHALL ask back in the member's name, with what they had picked. A question SHALL take `ask` only where an agent asked it (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+
+#### Scenario: Each move
+
+- **WHEN** the scenario `question moves: each move of version 10` makes an answer, a retry, a drop and an ask, each on a question that takes it, and reads them twice
+- **THEN** each is done once and answered done, and the ask leaves a `QuestionAskedBack` by the member with what was picked
+
+#### Scenario: No agent asked
+
+- **WHEN** a member asks back on a decision, on a wait, or on a stage that flume ended short in its own words
+- **THEN** the question's moves hold no `ask`, and the move is answered not done
+
+### Requirement: An answer holds steps and files
+
+An answer MAY give, for a part that is answered by steps, each step that is done and the one that failed with words, and for any part one to four files. flume SHALL refuse a step that the part does not have, one that stands twice, a failed step without words, and more than four files in one answer. The agent's text SHALL say of each step whether it is done, what failed with the words, and each file with its name, type and digest.
+
+#### Scenario: A step that failed
+
+- **WHEN** the test `an_answer_with_steps_and_files_reads_as_text` answers a part of three steps with the first done, the second failed with "It prints nothing." and one picture
+- **THEN** the text names the first as done, the second as failed with those words, the third as not done, and the picture by its name
+
+### Requirement: New words go along with a move
+
+The new words that a move carries SHALL reach the agent after the answer or the ask, each with its signal. A move that no agent would hear of, a retry, a drop or an answer to a decision, SHALL be answered not done where it carries any.
+
+#### Scenario: With an answer
+
+- **WHEN** the scenario `question moves: new words go along` answers a question with the words of one signal, and in another run drops the place with them
+- **THEN** the agent gets the answer and then the words with their signal, and the drop is answered not done and the place goes on

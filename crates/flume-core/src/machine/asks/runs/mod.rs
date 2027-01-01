@@ -21,13 +21,13 @@ family!(
     // Its prompt.
     AgentStarted, PromptReceived, BegunAfter, SendingClaimed, SendingTaken, FailureAdded,
     // A stage that starts afresh, or resumes.
-    WaitsAgain, UncarriedRead, UnsettledRead, ResumeWaits,
+    WaitsAgain, UncarriedRead, SessionGone, UnsettledRead, ResumeWaits,
     // What a settle reads of its agent.
     AgentRead, IdleOver, IdleBegun, ReadOut, AgentsWaiting, ObservationsRecorded, UnreadReported,
-    OwnWorkReported, OutlivesBegun, OutlivesReported, SessionReadAgain,
+    OwnWorkReported, OutlivesBegun, OutlivesReported, SessionReadAgain, ContextReadAgain,
     // Its end.
-    RunBegun, RunFailed, StartEnded, StageEnded, StageIdled, LeftInPane, EndedQuiet,
-    RunOver, HoldsDue, HoldsEnded,
+    RunBegun, RunFailed, StartEnded, CutOffFound, StageEnded, StageIdled, LeftInPane, EndedQuiet,
+    WordGiven, RunOver, HoldsDue, HoldsEnded,
     // Its hibernation.
     TurnEnded, HibernationClaimed, HibernationLetGo, HibernationEnded, RoundWaited,
     // What its caller is shown.

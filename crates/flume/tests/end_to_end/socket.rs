@@ -8,7 +8,10 @@
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
-use crate::common::{relays_of_no_place, stopped, KeyRead};
+#[path = "cloud_amendments.rs"]
+mod amendments;
+
+use crate::common::{cores_of_no_place, relays_of_no_place, stopped, KeyRead};
 use flume::commands::Build;
 use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::config::HostConfig;
@@ -22,7 +25,7 @@ use flume_conformance::seams::kinds::hash_of;
 use flume_core::{
     Answer, HeldKind, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage,
 };
-use flume_fakes::{kind_identity, FakeDriveStore, FakeInbox, HOST_LOCK};
+use flume_fakes::{kind_identity, FakeDriveStore, FakeInbox, Plan, HOST_LOCK};
 use flume_seams::inbox::Inbox;
 use flume_seams::*;
 use futures::StreamExt as _;
@@ -935,6 +938,7 @@ impl ScratchHost {
             versions,
             kinds,
             relays: relays_of_no_place(),
+            cores: cores_of_no_place(),
         };
         let scope = self.tasks.scope();
         let attached = Attached::of(&self.accounts, &self.host_toml(account));
@@ -3322,9 +3326,10 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
 /// A frame of the cloud's that flume host does not take, a binary frame, a
 /// message it does not take, a `v2.Drives` its schema refuses, a
 /// `v3.DriveRepositories` its schema refuses, a `v4.Spoken` its schema
-/// refuses, a `v8.Drives` its schema refuses and a `v8.DrivePhases`, is left
+/// refuses and a `v8.Drives` its schema refuses, is left
 /// unread in one line naming the account and the check,
-/// and no more of the frame than its message's name; the socket stays
+/// and no more of the frame than its message's name; a `v8.DrivePhases` is
+/// passed over with no line; the socket stays
 /// open, and a `v2.Drives`, a `v3.DriveRepositories`, a `v4.Spoken` and a
 /// `v8.Drives` after them are read
 /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
@@ -3447,11 +3452,9 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
     })
     .await;
     let unread = host.unread();
-    assert_eq!(unread.len(), 7, "{unread:?}");
+    assert_eq!(unread.len(), 6, "{unread:?}");
     assert!(
-        unread[5..]
-            .iter()
-            .all(|line| line.contains("the account acct-1") && starts_with_its_time(line)),
+        unread[5].contains("the account acct-1") && starts_with_its_time(&unread[5]),
         "{unread:?}"
     );
     assert!(
@@ -3459,7 +3462,13 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
             && !unread[5].contains("No Store"),
         "{unread:?}"
     );
-    assert!(unread[6].contains("it names v8.DrivePhases"), "{unread:?}");
+    assert!(
+        host.said()
+            .iter()
+            .all(|line| !line.contains("v8.DrivePhases")),
+        "a line names the phases: {:?}",
+        host.said()
+    );
     pass(Duration::from_secs(1)).await;
     assert!(
         cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),

@@ -59,6 +59,7 @@ fn theirs(world: &World, outcome: &str, commit: Option<Revision>) -> PlaceFacts 
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
             launch_id: Some("launch-a".into()),
+            elaboration: None,
         },
     );
     place.ended = Some(EndedFacts {

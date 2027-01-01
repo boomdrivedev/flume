@@ -8,8 +8,9 @@
 //! holds (an-expired-offer-is-neither-launched-nor-acted-on). It takes an
 //! offer whose launch's own resolution finds nothing lacking, by
 //! `v1.LeaseTaken` under a new place's id and the host's id, and declines
-//! one it cannot take by `v5.LaunchDeclined`, naming the first thing it
-//! lacks, once for each lack
+//! one it cannot take by `v10.LaunchDeclined`, naming the first thing in the
+//! way, once for each thing, its words giving that thing first where the host
+//! lacks nothing, and last when it looks again
 //! (a-host-declines-an-offer-once-for-each-lack-it-names). It launches a
 //! place only from its take that is settled and the first of its lease in
 //! the store's settled order, while the lease is live by its clock
@@ -28,14 +29,31 @@
 //! declines no offer of the launch.
 
 use crate::acts::landed_as;
-use crate::joined::SharedState;
-use crate::launch::{Again, Lack, Lacking, Resolving, Unmade};
+use crate::amendments::runs_no_agent;
+use crate::joined::{Passing, SharedState};
+use crate::launch::{Again, Cause, Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
 use crate::{lock, Act, Answer, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+
+/// How long after flume host decided every offer it decides them all again.
+/// It is the lead's own wait, so what stood in an offer's way is seen gone
+/// within it, with no new offer.
+pub const LOOKS_AGAIN: Seconds = 60;
+
+/// How long a failure that passes, such as a merge queue that cannot be read,
+/// stands in the way of an offer before the offer is declined for it. A
+/// shorter one is over before anybody could act on it.
+pub(crate) const STANDS_AFTER: Seconds = 10 * 60;
+
+/// When an offer that waits is looked at again, in the words that end a
+/// decline and that the log and status give.
+pub fn looks_again() -> String {
+    format!("about every {LOOKS_AGAIN} seconds, and at each change of the drive's offers")
+}
 
 /// Each lease's expiry that flume host said a place waits on, by the
 /// place's id in the store and the expiry: flume host's one memory, which
@@ -131,11 +149,58 @@ fn tries_before(offers: &[OfferFacts], at: usize) -> Vec<&OfferFacts> {
 
 /// Whether `place` is of a lease that `offer` replaces: an older one of its
 /// launch, or one of a launch of `before`, the earlier tries of its work.
+/// One that took that lease in its own id goes on under it.
 fn replaces(offer: &OfferFacts, before: &[&OfferFacts], place: &PlaceFacts) -> bool {
+    let first = offer.newest().and_then(NumberFacts::first_take);
+    if first.is_some_and(|take| take.place == place.id) {
+        return false;
+    }
     place.lease.as_ref().is_some_and(|lease| {
         (lease.launch == offer.launch && lease.number < offer.lease)
             || before.iter().any(|of| of.launch == lease.launch)
     })
+}
+
+/// The elaboration that `offer` runs, none for work of none.
+fn elaboration_of(offer: &OfferFacts) -> Option<&str> {
+    offer.offer.elaboration.as_deref()
+}
+
+/// Whether the offer at `at` of `offers` is a later launch of the elaboration
+/// that `place` runs, of `places`, the store's, at `now`: one that was offered
+/// after the place's own launch. A place whose launch no offer gives, as one
+/// that a sent note launched, is earlier than an offer that still stands: one
+/// whose place works, or whose lease is live with no take
+/// (an-open-elaboration-stays-with-its-computer).
+fn moves_on(
+    offers: &[OfferFacts],
+    at: usize,
+    place: &PlaceFacts,
+    places: &[PlaceFacts],
+    now: Seconds,
+) -> bool {
+    let offer = &offers[at];
+    let same = place.launch.elaboration.as_deref();
+    if same.is_none() || elaboration_of(offer) != same {
+        return false;
+    }
+    let lease = place.lease.as_ref().map(|lease| &lease.launch);
+    let launch = lease.or(place.launch.launch_id.as_ref());
+    if launch == Some(&offer.launch) {
+        return false;
+    }
+    if let Some(own) = offers.iter().position(|of| Some(&of.launch) == launch) {
+        return own < at;
+    }
+    match offer.newest().and_then(NumberFacts::first_take) {
+        Some(take) => {
+            let taken = places.iter().find(|place| place.id == take.place);
+            taken.is_none_or(|taken| taken.ended.is_none())
+        }
+        None => offer
+            .expires_at(offer.lease)
+            .is_some_and(|expiry| after(expiry, now)),
+    }
 }
 
 /// Where the places of the leases before the newest of `offer`, and of each
@@ -167,6 +232,43 @@ fn ran_before(
     again
 }
 
+/// One look at the offers of a drive's store, as the host that decides them.
+struct Look<'a> {
+    drive: &'a dyn DriveStore,
+    host: &'a str,
+    now: Seconds,
+    /// The failures that pass which the look before found.
+    was: Vec<Passing>,
+    /// Those that this one found.
+    passing: Vec<Passing>,
+}
+
+impl Look<'_> {
+    /// Whether `lacking`, which stands in the way of `offer`, is to be told
+    /// now: at once, or once it stood for [`STANDS_AFTER`] where it passes.
+    fn stands(&mut self, offer: &OfferFacts, lacking: &Lacking) -> bool {
+        if !lacking.passes {
+            return true;
+        }
+        let key = (offer.launch.clone(), lacking.cause);
+        let before = self.was.iter().find(|(of, _)| *of == key);
+        let since = before.map_or(self.now, |(_, since)| *since);
+        self.passing.push((key, since));
+        self.now - since >= STANDS_AFTER
+    }
+
+    /// Keeps what stood in the way of `offer`, whose lease ran out and which
+    /// planning can offer at its next one, for as long as it would have to
+    /// stand anew.
+    fn lapses(&mut self, offer: &OfferFacts) {
+        let expiry = offer.expires_at(offer.lease).and_then(rfc3339_read);
+        if expiry.is_some_and(|at| self.now - at < STANDS_AFTER) {
+            let of = self.was.iter().filter(|((of, _), _)| *of == offer.launch);
+            self.passing.extend(of.cloned());
+        }
+    }
+}
+
 impl Engine {
     /// Decides each open offer of flume's store of the drive `of`, as the
     /// host `host`, which the `host.toml` that the drive's store syncs
@@ -179,11 +281,14 @@ impl Engine {
     /// store's guard takes no second take of a lease by the host
     /// (every-act-of-flume-is-safe-to-repeat). Where the resolution, or
     /// the stream's room, finds a lack, it declines the offer by
-    /// `v5.LaunchDeclined` with the first lack and its words, where the
-    /// store speaks version 5 and the host's newest decline of the lease
-    /// names another lack or there is none; a store that does not speak
-    /// version 5 is given no decline
+    /// `v10.LaunchDeclined` with the first lack and its words, where the
+    /// store speaks version 10 and no decline of the lease by the host names
+    /// the same thing, the words naming what stands in the way ([`Cause`]) and
+    /// when the offer is looked at again; a store that does not speak version
+    /// 10 is given no decline
     /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+    /// A failure that passes, and an older place that still stands, are
+    /// declined once they stood for [`STANDS_AFTER`].
     /// It launches a place from each settled take of the host's that is
     /// the first of its launch's newest lease, while the lease is live and
     /// the store launches no place for it; each decision reads the store
@@ -234,7 +339,9 @@ impl Engine {
             .collect();
         // The store's places are read once, and only where a lease was
         // replaced.
-        let replaced = offers.iter().any(|offer| offer.lease > 1)
+        let replaced = offers
+            .iter()
+            .any(|offer| offer.lease > 1 || elaboration_of(offer).is_some())
             || tries.iter().any(|before| !before.is_empty());
         let places = if replaced {
             drive
@@ -243,7 +350,25 @@ impl Engine {
         } else {
             vec![]
         };
-        for (offer, before) in offers.iter().zip(&tries) {
+        // Read only where an offer names an elaboration, which alone can be
+        // closed (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+        let closes = match offers.iter().any(|offer| offer.offer.elaboration.is_some()) {
+            true => drive.close_requests().map_err(|why| {
+                format!(
+                    "flume's store {} gives no requests to close: {why}",
+                    drive.id()
+                )
+            })?,
+            false => vec![],
+        };
+        let mut look = Look {
+            drive: drive.as_ref(),
+            host,
+            now,
+            was: self.store.passing(of),
+            passing: vec![],
+        };
+        for (at, (offer, before)) in offers.iter().zip(&tries).enumerate() {
             if let Some(landed) = landing_of(offer, before, &places) {
                 self.drop_landed(of, offer, before, &landed, &places, &mut decided);
                 continue;
@@ -253,29 +378,60 @@ impl Engine {
             if later.into_iter().any(|of| of.launch == offer.launch) {
                 continue;
             }
-            if !self.drop_replaced(of, offer, before, &places, &mut decided) {
+            // So it does from an elaboration's earlier launch, whose place is
+            // the later one's to drop.
+            let same = elaboration_of(offer);
+            let mut later = offers[at + 1..].iter();
+            if same.is_some() && later.any(|of| elaboration_of(of) == same) {
                 continue;
             }
+            if self.goes_on_here(of, offer, &places, host, &mut decided)? {
+                continue;
+            }
+            let moved = |place: &PlaceFacts| moves_on(&offers, at, place, &places, now);
+            let stands = self.drop_replaced(of, offer, before, &places, moved, &mut decided);
             if unread.iter().any(|of| of.holds_back(offer)) {
+                continue;
+            }
+            if closes.iter().any(|of| of.launch == offer.launch) {
                 continue;
             }
             let number = offer.lease;
             let again = ran_before(offer, before, &places, host);
             let live = offer.expires_at(number).is_some_and(|at| after(at, now));
             let first = offer.newest().and_then(NumberFacts::first_take);
+            // An offer that names another computer is that one's alone: this
+            // one neither takes nor declines it.
+            let named = offer.offer.host.as_deref();
+            let others = named.is_some_and(|named| named != host);
+            if !live && first.is_none() {
+                look.lapses(offer);
+            }
+            if let Some(why) = stands {
+                if live && first.is_none() && !others {
+                    let lacking = Lacking {
+                        passes: true,
+                        ..Cause::Earlier.of(why)
+                    };
+                    self.decline(&mut look, offer, &lacking, &mut decided);
+                }
+                continue;
+            }
             if let Some(take) = first {
                 if live && take.host.as_deref() == Some(host) {
                     self.launch_taken(of, offer, &take.place, again, &mut decided)?;
                 }
                 continue;
             }
-            if !live {
+            if !live || others {
                 continue;
             }
             let resolved = match self.offer_resolves(of, offer, again) {
                 // A decline leaves the offer open and its work waiting for a
                 // computer for good, so the take ends it as refused.
-                Err(lacking) if lacking.branch && !before.is_empty() => Ok(()),
+                Err(lacking) if lacking.cause == Some(Cause::Branch) && !before.is_empty() => {
+                    Ok(())
+                }
                 resolved => resolved,
             };
             match resolved {
@@ -305,63 +461,93 @@ impl Engine {
                     }
                 }
                 Err(lacking) => {
-                    let again = offer
-                        .newest()
-                        .and_then(|newest| newest.newest_decline_by(host))
-                        .is_some_and(|newest| newest.lack == lacking.lack.word());
-                    if again || lacking.passes || !drive.speaks(DECLINES) {
+                    if !self.decline(&mut look, offer, &lacking, &mut decided) {
                         decided
                             .left
-                            .push((offer.launch.clone(), number, lacking.words));
-                        continue;
-                    }
-                    let decline = launch_declined_event(
-                        &offer.launch,
-                        number,
-                        host,
-                        lacking.lack.word(),
-                        &of_host(&lacking.words, self.host.login("HOME")),
-                        &rfc3339_of(now),
-                    );
-                    match drive.commit(&[decline]) {
-                        Ok(0) => {}
-                        Ok(_) => {
-                            self.log(&format!(
-                                "declined lease {number} of the launch {}, lacking its {}: {}",
-                                offer.launch,
-                                lacking.lack.word(),
-                                lacking.words
-                            ));
-                            decided
-                                .declined
-                                .push((offer.launch.clone(), number, lacking.lack));
-                        }
-                        Err(why) => decided.left.push((
-                            offer.launch.clone(),
-                            number,
-                            format!("flume's store {} refused the decline: {why}", drive.id()),
-                        )),
+                            .push((offer.launch.clone(), number, lacking.said()));
                     }
                 }
             }
         }
+        self.store.keep_passing(of, look.passing);
         for (launch, lease, words) in self.store.newly_left(of, &decided.left) {
             self.log(&format!(
-                "lease {lease} of the launch {launch} is left for a later look: {words}"
+                "lease {lease} of the launch {launch} is left for a later look, {}: {words}",
+                looks_again()
             ));
         }
         Ok(decided)
     }
 
+    /// Declines `offer`, which `lacking` stands in the way of, where the store
+    /// speaks version 10, no decline of the lease by this host names the same
+    /// thing, and it stands long enough ([`Look::stands`]). False where it
+    /// does not, and the offer is left as it is
+    /// (a-host-declines-an-offer-once-for-each-lack-it-names).
+    fn decline(
+        &self,
+        look: &mut Look,
+        offer: &OfferFacts,
+        lacking: &Lacking,
+        decided: &mut OffersDecided,
+    ) -> bool {
+        let (drive, number) = (look.drive, offer.lease);
+        let stands = look.stands(offer, lacking);
+        let told = offer.newest().is_some_and(|newest| {
+            newest
+                .declines_by(look.host)
+                .any(|before| lacking.was_told_by(before))
+        });
+        if told || !stands || !drive.speaks(DECLINES) {
+            return false;
+        }
+        let words = format!(
+            "{}. This computer looks again {}, and takes the launch with no new offer once nothing is in the way and its lease still stands",
+            lacking.said(),
+            looks_again()
+        );
+        let decline = launch_declined_event(
+            &offer.launch,
+            number,
+            look.host,
+            lacking.lack.word(),
+            &of_host(&words, self.host.login("HOME")),
+            &rfc3339_of(look.now),
+        );
+        match drive.commit(&[decline]) {
+            Ok(0) => {}
+            Ok(_) => {
+                self.log(&format!(
+                    "declined lease {number} of the launch {}, {}: {words}",
+                    offer.launch,
+                    match lacking.cause {
+                        Some(_) => "which it cannot start now".to_string(),
+                        None => format!("lacking its {}", lacking.lack.word()),
+                    }
+                ));
+                decided
+                    .declined
+                    .push((offer.launch.clone(), number, lacking.lack));
+            }
+            Err(why) => decided.left.push((
+                offer.launch.clone(),
+                number,
+                format!("flume's store {} refused the decline: {why}", drive.id()),
+            )),
+        }
+        true
+    }
+
     /// Drops each place of this host's in the drive `of` that `places`, the
     /// store's, holds under a lease of `offer`'s launch older than its
-    /// newest, or of a launch of `before`, the earlier tries of its work,
+    /// newest, or of a launch of `before`, the earlier tries of its work, or
+    /// that `moved` says runs an earlier launch of its elaboration,
     /// with no end: as `flume drop` drops it, its `PlaceEnded`
     /// `dropped` committed under its own lease, then its agent ended and
     /// the place tidied
     /// (a-host-has-no-runner, a-launch-granted-again-starts-from-its-base).
     /// A place that this computer does not register is another host's, and
-    /// is left. False while one cannot be read or dropped here, or stands
+    /// is left. Why, while one cannot be read or dropped here, or stands
     /// untidied, one with an end too, as where it holds files that are not
     /// committed. The offer then waits for a decision that finds it gone, so
     /// no new place is refused where the old one stands, and it says why.
@@ -371,27 +557,163 @@ impl Engine {
         offer: &OfferFacts,
         before: &[&OfferFacts],
         places: &[PlaceFacts],
+        moved: impl Fn(&PlaceFacts) -> bool,
         decided: &mut OffersDecided,
-    ) -> bool {
-        let words = format!(
-            "planning offered its launch {} again, at lease {}",
-            offer.launch, offer.lease
-        );
-        let mut clear = true;
+    ) -> Option<String> {
+        let mut stands = None;
         for place in places {
-            if !replaces(offer, before, place) {
+            let words = if replaces(offer, before, place) {
+                format!(
+                    "planning offered its launch {} again, at lease {}",
+                    offer.launch, offer.lease
+                )
+            } else if moved(place) {
+                format!(
+                    "the drive offered a later launch of its elaboration, {}",
+                    offer.launch
+                )
+            } else {
                 continue;
-            }
+            };
             let waits = match self.drop_older(of, place, &words, decided) {
                 Ok(()) => self.untidied(of, &place.id),
                 Err(why) => Some(why),
             };
             if let Some(why) = waits {
-                decided.left.push((offer.launch.clone(), offer.lease, why));
-                clear = false;
+                let left = (offer.launch.clone(), offer.lease, why.clone());
+                decided.left.push(left);
+                stands.get_or_insert(why);
             }
         }
-        clear
+        stands
+    }
+
+    /// Whether the place of `offer`'s launch, which runs an elaboration and
+    /// stands on this host, goes on under the launch's newest lease: a lease
+    /// that nobody took is taken in the place's own id, and nothing of the
+    /// place is dropped
+    /// (an-open-elaboration-stays-with-its-computer). False where no such place
+    /// stands here, where another place took the lease, and where the offer
+    /// names another computer, for which the old place goes.
+    fn goes_on_here(
+        &self,
+        of: &str,
+        offer: &OfferFacts,
+        places: &[PlaceFacts],
+        host: &str,
+        decided: &mut OffersDecided,
+    ) -> Result<bool, String> {
+        if elaboration_of(offer).is_none() {
+            return Ok(false);
+        }
+        let of_offer = |place: &&PlaceFacts| {
+            let lease = place.lease.as_ref();
+            lease.is_some_and(|lease| lease.launch == offer.launch && lease.number < offer.lease)
+        };
+        let mut open = places.iter().filter(|place| place.ended.is_none());
+        let Some(place) = open.find(of_offer) else {
+            return Ok(false);
+        };
+        let first = offer.newest().and_then(NumberFacts::first_take);
+        if first.is_some_and(|take| take.place != place.id) {
+            return Ok(false);
+        }
+        let named = offer.offer.host.as_deref();
+        if first.is_none() && named.is_some_and(|named| named != host) {
+            return Ok(false);
+        }
+        match self.stands_here(of, &place.id) {
+            Ok(Some(_)) => {}
+            Ok(None) => return Ok(false),
+            Err(why) => {
+                let left = (offer.launch.clone(), offer.lease, why);
+                decided.left.push(left);
+                return Ok(true);
+            }
+        }
+        if first.is_some() {
+            self.store.goes_on_under(&place.id, offer.lease);
+            return Ok(true);
+        }
+        let now = self.host.now();
+        if !(offer.expires_at(offer.lease)).is_some_and(|at| after(at, now)) {
+            return Ok(true);
+        }
+        let (number, launch) = (offer.lease, offer.launch.clone());
+        let take = lease_taken_event(&launch, number, &place.id, Some(host), &rfc3339_of(now));
+        let drive = self.drives.store(of);
+        match drive.commit(&[take]) {
+            Ok(0) => {}
+            Ok(_) => {
+                self.log(&format!(
+                    "took lease {number} of the launch {launch} for its place {}, which goes on",
+                    place.id
+                ));
+                decided.taken.push((launch, number, place.id.clone()));
+            }
+            Err(why) => {
+                let words = format!("flume's store {} refused the take: {why}", drive.id());
+                decided.left.push((launch, number, words));
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether the drive of `place` offers a later launch of the elaboration
+    /// that it runs, so what waits in the claim store is the next place's; or
+    /// why the drive's offers cannot be read.
+    pub(crate) fn elaboration_moves_on(&self, place: &PlaceRecord) -> Result<bool, String> {
+        let state = self.store.place_state(&place.id);
+        let Some(state) = state.filter(|_| place.elaboration.is_some()) else {
+            return Ok(false);
+        };
+        let drive = self.drive_of(place);
+        // Only an offer of the store can move it, and this computer's own
+        // drive gets none.
+        if crate::drive::drive_of(place) == LOCAL_DRIVE {
+            return Ok(false);
+        }
+        let (offers, places) = (drive.offers()?, drive.places()?);
+        let Some(own) = places.iter().find(|own| own.id == state.id) else {
+            return Ok(false);
+        };
+        let now = self.host.now();
+        Ok((0..offers.len()).any(|at| moves_on(&offers, at, own, &places, now)))
+    }
+
+    /// Whether the drive `of` offers a launch of the elaboration `elaboration`
+    /// later than its places, of `places`, the store's, and that launch's
+    /// place does not stand yet. A launch that a request closed gives none. Or
+    /// why the store cannot be read.
+    pub(crate) fn later_launch(
+        &self,
+        of: &str,
+        elaboration: &str,
+        places: &[PlaceFacts],
+    ) -> Result<bool, String> {
+        if of == LOCAL_DRIVE {
+            return Ok(false);
+        }
+        let drive = self.drives.store(of);
+        let (offers, closes) = (drive.offers()?, drive.close_requests()?);
+        let now = self.host.now();
+        let own: Vec<&PlaceFacts> = places
+            .iter()
+            .filter(|place| place.launch.elaboration.as_deref() == Some(elaboration))
+            .collect();
+        Ok((0..offers.len()).any(|at| {
+            let launch = &offers[at].launch;
+            let of_launch = |place: &&PlaceFacts| {
+                let lease = place.lease.as_ref().map(|lease| &lease.launch);
+                lease.or(place.launch.launch_id.as_ref()) == Some(launch)
+            };
+            elaboration_of(&offers[at]) == Some(elaboration)
+                && !closes.iter().any(|close| close.launch == *launch)
+                && !own.iter().any(of_launch)
+                && own
+                    .iter()
+                    .all(|place| moves_on(&offers, at, place, places, now))
+        }))
     }
 
     /// Drops `place`, whose lease was replaced, where it stands here with its
@@ -724,11 +1046,7 @@ impl Engine {
             is_branch_kept: false.into(),
             had_nothing_to_land: false.into(),
             launch_id: Some(lease.launch.clone()).into(),
-            lease: Some(v10::LeaseOrNoneInner {
-                launch_id: lease.launch.clone().into(),
-                lease_number: lease.number.into(),
-            })
-            .into(),
+            lease_number: Some(lease.number).into(),
             outcome: v10::Ended::Refused,
             place_id: place.to_string().into(),
             reason: Some(v10::TextOrNoneInner {
@@ -770,6 +1088,14 @@ impl Engine {
         let lease = state.lease.as_ref()?;
         let drive = self.drive_of(&held.place);
         let offer = drive.offer_of(&lease.launch).ok()??;
+        // A place of an elaboration that took the newer lease goes on under
+        // it, also before the next look at the offers says so.
+        let first = offer.newest().and_then(NumberFacts::first_take);
+        let own = first.is_some_and(|take| take.place == state.id);
+        let lease = LeaseFacts {
+            launch: lease.launch.clone(),
+            number: if own { offer.lease } else { lease.number },
+        };
         if self
             .replaced(drive.as_ref(), &offer, lease.number)
             .unwrap_or(false)
@@ -824,9 +1150,11 @@ impl Engine {
     /// on unread, and no recipient
     /// (a-launch-carries-parameters-that-flume-never-reads,
     /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
-    /// No clone there, or no base the clone gives, is the lack
-    /// `repository`. So is a saved commit that the offer names, since flume
-    /// fetches none yet: the launch goes on from it on another host, and is
+    /// A kind named with its source that the host's settings do not take is
+    /// refused before the clone is looked for.
+    /// No clone there is the lack `repository`. No base that the clone gives
+    /// is `blocked`, and so is a saved commit that the offer names, since
+    /// flume fetches none yet: the launch goes on from it on another host, and is
     /// never begun anew here in silence
     /// (a-launch-granted-again-starts-from-its-base). A decision, `resolving` [`Resolving::Offered`], reads
     /// an offer naming no base at the branch [`Engine::decided_branch`]
@@ -839,6 +1167,7 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Launch, Lacking> {
         let offered = &offer.offer;
+        self.takes_named(&offered.kind)?;
         let folder = self.host.clone_of(&offered.repository).ok_or_else(|| {
             Lack::Repository.of(format!(
                 "this host keeps no clone of {} under the root of its clones",
@@ -846,7 +1175,7 @@ impl Engine {
             ))
         })?;
         if let Some(saved) = &offered.saved {
-            return Err(Lack::Repository.of(format!(
+            return Err(Cause::Saved.of(format!(
                 "the offer names the saved commit {} of the launch {}, lease {}, to go on from, and the flume of this host cannot fetch a saved commit",
                 saved.head, saved.launch, saved.lease
             )));
@@ -857,7 +1186,7 @@ impl Engine {
             // branch the copy names (flumes-reads-start-no-git-process).
             None if resolving.decides() => {
                 self.decided_branch(&folder).map_err(|reason| {
-                    Lack::Repository.of(format!(
+                    Cause::Base.of(format!(
                         "the clone of {} at {folder} names no branch, and the offer names no base: {reason}",
                         offered.repository
                     ))
@@ -867,14 +1196,14 @@ impl Engine {
                 .launch_default_branch(&folder)
                 .map_err(|unmade| Lacking {
                     passes: unmade.passes,
-                    ..Lack::Repository.of(format!(
+                    ..Cause::Base.of(format!(
                         "the clone of {} at {folder} names no default branch, and the offer names no base: {}",
                         offered.repository, unmade.words
                     ))
                 })?,
         };
         if offered.hold_submission {
-            return Err(Lack::Kind.of(
+            return Err(Cause::Hold.of(
                 "the offer asks for its submission to be held, and work has no hold: name the work that comes first, or the promotion policy manual"
                     .into(),
             ));
@@ -892,6 +1221,7 @@ impl Engine {
             params: offered.parameters.clone(),
             drive: Some(of.to_string()),
             id: Some(offer.launch.clone()),
+            elaboration: offered.elaboration.clone(),
             ..Launch::default()
         })
     }
@@ -926,7 +1256,12 @@ impl Engine {
     /// reserved. None where it would start; a host with no bound and a
     /// stream with none have room
     /// (flume-takes-a-launch-only-under-a-lease-while-its-stream-has-room).
+    /// A kind with no agent waits for no agent's room and takes none
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     fn room_lacking(&self, place: &PlaceRecord) -> Option<Lacking> {
+        if runs_no_agent(&place.kind) {
+            return None;
+        }
         let queue = self.queue();
         let stream = &place.stream.name;
         if queue

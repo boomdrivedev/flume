@@ -14,9 +14,8 @@ The kinds profile SHALL read every declaration, a repository's
 `.config/flume.toml` at the base's revision, a launch's `--kinds` file
 and flume's own, through `weir-kinds` at a pinned revision, with no
 reader of flume's own, mapping the format's fields onto the seam's
-types and ignoring every section it does not know; a declaration weir
-refuses SHALL be answered as could not be read, naming every field that
-fails (19, 20, 23, 84, 85, core.4).
+types; a declaration weir refuses SHALL be answered as could not be
+read, naming every field that fails (19, 20, 23, 84, 85, core.4).
 
 #### Scenario: Seam scenarios over the profile
 
@@ -31,7 +30,7 @@ fails (19, 20, 23, 84, 85, core.4).
 #### Scenario: An elaboration section
 
 - **WHEN** a launch's declaration holds a kind with an elaboration section
-- **THEN** the kind is read and the section ignored (23, C.2)
+- **THEN** the kind is read and the section passed over (23, C.2)
 
 ### Requirement: The binding from the default branch
 
@@ -384,8 +383,8 @@ A `landing_fix` weir refuses, a bare name or a name with no source or
 no version among them, and either field on a kind with stages, SHALL be
 answered as could not be read in weir's words, naming the field; a
 bound past what flume counts SHALL be refused naming the field; and
-`fix` and `max_fixes` SHALL be read as the sections weir returns them
-as, and ignored (4, 23, 84; weir 57; weir record 0005; core.4).
+`fix` and `max_fixes` SHALL be refused, naming `landing_fix` and
+`max_landing_fixes` (4, 23, 84; weir 57; core.4).
 
 #### Scenario: A landing fix weir refuses
 
@@ -400,7 +399,123 @@ as, and ignored (4, 23, 84; weir 57; weir record 0005; core.4).
 #### Scenario: The fields' old spellings
 
 - **WHEN** the scratch repository's `train`, landing with `stages = []`, gives `fix = "repo/mend@1"` and `max_fixes = 2`
-- **THEN** `train` reads naming no fix and no bound (23; weir record 0005)
+- **THEN** its kinds are answered as could not be read, naming `kinds.train.fix` with `landing_fix`, and `kinds.train.max_fixes` with `max_landing_fixes`
+
+### Requirement: A key that a kind's form lacks refuses the kind
+
+A key that the kind format does not name SHALL refuse its declaration or
+package, in a kind's own table, a stage's, any table of a statechart, or
+settings given to a kind declared elsewhere. Where weir reads the text,
+the refusal SHALL name every such key, beside each fault that flume finds
+(`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`). A
+key inside a state's `params` is no such key.
+
+#### Scenario: A launch of a kind with a misspelled key
+
+- **WHEN** a repository's kind `bump` holds `polcy = "manual"` on its first stage and `brnch = "bump"` on its own table, and a place of `bump` is launched
+- **THEN** the launch is refused naming `kinds.bump.brnch` and `kinds.bump.stages[0].polcy`, and nothing is made
+
+#### Scenario: A key in each table of a statechart
+
+- **WHEN** a launch's file declares a statechart kind with one unknown key on its own table, a region, a state, a decision, an effect and a transition
+- **THEN** the file is refused, naming each of the six by its path
+
+#### Scenario: A package
+
+- **WHEN** a source's package `lint@1` holds `lables = "x"` on its statechart kind
+- **THEN** a launch of it is refused naming the package, its `kind.toml`, `kinds.lint.lables` and the closest key `label`
+
+#### Scenario: Settings beside misspelled stages
+
+- **WHEN** a repository's `[kinds.tidy.agents]` stands beside `[[kinds.tidy.stagse]]` and no other key of `tidy`
+- **THEN** the repository's kinds are refused naming `kinds.tidy.stagse` and the closest key `stages`
+
+### Requirement: A key that flume does not read refuses an agents table
+
+A key that flume does not read SHALL refuse the declaration or package whose agents table holds it: a kind's, a stage's, an entry of a stage's `agents`, or a repository's (`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`). A key whose value is a table SHALL be refused alike, since the table is flume's alone. A key that the host or the launch gives SHALL be refused saying whose it is.
+
+#### Scenario: A misspelled key in each agents table
+
+- **WHEN** a repository gives `modle` in `[agents]`, `efort` in `[kinds.change.agents]`, `subagent` in `[kinds.change.agents.stages.verify]` and `tool` in an entry of a stage's `agents`, and one of its kinds is launched
+- **THEN** the launch is refused naming the file, each key by its path, its table and the closest key, `model`, `effort`, `subagents` and `tools`, and nothing is made
+
+#### Scenario: A table in an agents table
+
+- **WHEN** a package's statechart kind gives a stage `agents = [{ dashboard = { x = 1 } }]`
+- **THEN** the package is refused naming the key's path and that it is taken out or kept in a `note`
+
+#### Scenario: A key that the host gives
+
+- **WHEN** a repository's `[kinds.fix.agents]` gives `session = "x"`, or `servers = "account"`
+- **THEN** a launch of a fix is refused naming the field and that no declaration gives it
+
+### Requirement: A refusal of a key says what to write
+
+A refusal of a key SHALL give the key's path in the file and its table,
+and then the closest key that the format has for that table. Where none
+is close, it SHALL say to take the key out or to keep its words in a
+`note`. It SHALL give no value of the file.
+
+#### Scenario: A close key and none
+
+- **WHEN** a stage of `bump` holds `quite = "45m"`, and the kind's own table holds `owner = "docs"`
+- **THEN** the refusal says that `quite` is no key of `kinds.bump.stages[0]` and that the closest is `quiet`, and that `owner` is no key of `kinds.bump` and is taken out or kept in a `note`
+
+### Requirement: A refusal of a repository's kinds names their file
+
+Where a repository's kinds cannot be read, the refusal of a launch and
+status SHALL name the file that declares them, beside the repository and
+the revision.
+
+#### Scenario: Status of a repository with a misspelled key
+
+- **WHEN** a repository's `.config/flume.toml` at its default branch holds a kind with `polcy`, and its status is asked
+- **THEN** status answers, and its entry for the repository's kinds is refused, naming `.config/flume.toml`, the revision, the key's path and `policy`
+
+### Requirement: Words for a person stand in a kind
+
+`doc` and `note` SHALL stand in each table of a kind that the refusal
+covers, whatever their value, and SHALL change nothing that flume runs.
+
+#### Scenario: Words on a kind, a stage and a transition
+
+- **WHEN** a kind and its stage hold `doc` and `note`, and a statechart kind holds them on its own table, a state and a transition
+- **THEN** both kinds read, each equal to the same kind without those keys but for a statechart's text
+
+### Requirement: Another tool's table in a kind is passed over
+
+A key that the format does not name and whose value is a table SHALL be
+passed over, except where the format has a close name for it, which is a
+misspelling and is refused. An array of tables SHALL be refused as any
+other key is.
+
+#### Scenario: Another tool's table and a misspelled one
+
+- **WHEN** one kind holds `[kinds.review.elaboration]` and `[kinds.review.dashboard]`, and another file's kind holds `[kinds.review.elaboraton]`
+- **THEN** the first reads, and the second is refused naming `kinds.review.elaboraton` and the closest key `elaboration`
+
+### Requirement: A statechart's agents table is never another tool's
+
+An `agents` key that a statechart kind holds outside a state's `params`
+SHALL refuse the kind, saying that a stage's agents stand in its state's
+`params`.
+
+#### Scenario: Agents on a statechart kind and on a state
+
+- **WHEN** a statechart kind `ship` holds `[kinds.ship.agents]` with `model = "opus"`, or its state `main.build` holds `agents = { rule = "every-file", pattern = "*.md" }` beside its `params`
+- **THEN** each is refused naming the key's path and that a stage's agents stand in its state's `params`
+
+### Requirement: A held kind is read back whatever keys it holds
+
+A place's held statechart kind SHALL be read back as its launch fixed
+it, with no key of it refused, so a place launched before flume refused
+such a key runs on
+(`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
+
+#### Scenario: A held kind with a misspelled key
+
+- **WHEN** a held statechart kind's text holds `lables = "x"` on the kind and `colour = "red"` on a state, and is read back with the templates' text
+- **THEN** it gives the statechart that the same text without the two keys gives, and refuses nothing
 
 ### Requirement: A base place's launch resolves the landing fix the profile reads
 
@@ -598,6 +713,15 @@ declaration of it alone, and each state's stage parameters (19, 84, 85,
 
 - **WHEN** one declaration holds a simple kind and a statechart kind, and another a table holding both `stages` and `regions`
 - **THEN** the first gives both kinds, each in its format, and the second is answered as could not be read, naming the field (85, 177; weir 95)
+
+### Requirement: A statechart kind says whether it starts unready
+
+The kinds profile SHALL give a statechart kind's `starts_unready` as its declaration writes it, and `false` where it is left out, as it does a simple kind's (`flume-defines-no-field-of-the-kind-format`).
+
+#### Scenario: A statechart kind that starts unready
+
+- **WHEN** a declaration's statechart kind sets `starts_unready` to true, to false, and not at all
+- **THEN** the seam's kind starts unready in the first case alone
 
 ### Requirement: A stage's prompt is read beside its declaration
 

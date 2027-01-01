@@ -183,7 +183,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 }
 
 /// The member every move of these scenarios is made by.
-const MEMBER: &str = "member-7f3a";
+pub(super) const MEMBER: &str = "member-7f3a";
 
 const ASKED: &str = "Which base does this fix land on?";
 
@@ -220,7 +220,7 @@ pub(super) fn question(world: &World, id: &PlaceId, key: &str) -> Result<Questio
 /// The moves that the question of the place `id` whose key begins with `key`
 /// takes now; none where the place asks no such question. The store's
 /// question keeps the moves that it took as it was asked.
-fn taken_now(world: &World, id: &PlaceId, key: &str) -> Result<Vec<String>, String> {
+pub(super) fn taken_now(world: &World, id: &PlaceId, key: &str) -> Result<Vec<String>, String> {
     let held = world.held(id).ok_or("the place is gone")?;
     Ok(flume_core::drive::held_questions(&held)
         .into_iter()
@@ -270,6 +270,8 @@ pub(super) fn make(
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
         answers: None,
+        picked: None,
+        said: vec![],
     };
     world.drive.commit(&[stored.made_event(&made)])?;
     Ok(id)
@@ -314,7 +316,7 @@ fn answer_of(world: &World, id: &str) -> Result<MoveAnswerFacts, String> {
 }
 
 /// The store's answer of the move `id`: done.
-fn answered_done(world: &World, id: &str) -> Outcome {
+pub(super) fn answered_done(world: &World, id: &str) -> Outcome {
     let answer = answer_of(world, id)?;
     ensure_eq!(
         (answer.done, answer.words.as_deref(), answer.host.as_deref()),
@@ -395,7 +397,7 @@ fn a_stop_short_waited_on(_: &()) -> Outcome {
     let id = fix_asking(&world, "one")?;
     ensure_eq!(
         question(&world, &id, &asking_key().to_string())?.moves,
-        words(&["answer", "retry", "drop"]),
+        words(&["answer", "retry", "drop", "ask"]),
         "the stop-short's moves"
     );
     Ok(())
@@ -403,7 +405,7 @@ fn a_stop_short_waited_on(_: &()) -> Outcome {
 
 /// The fix `name` begun, its code stage ended short by flume for its agent,
 /// quiet past its limit with nothing delivered and nothing said.
-fn fix_idled(world: &World, name: &str) -> Result<PlaceId, String> {
+pub(super) fn fix_idled(world: &World, name: &str) -> Result<PlaceId, String> {
     world.agent.no_send_back();
     let id = fix_begun(world, name)?;
     world.settle(&id);
@@ -557,6 +559,8 @@ fn answered(_: &()) -> Outcome {
             by: Some("design".into()),
             made: None,
             answers: None,
+            asks_back: false,
+            question: None,
         },
     );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
@@ -570,7 +574,7 @@ fn answered(_: &()) -> Outcome {
     );
     ensure_eq!(
         asked.moves,
-        words(&["answer", "retry", "drop"]),
+        words(&["answer", "retry", "drop", "ask"]),
         "the store's moves of the question, as asked"
     );
     Ok(())
@@ -649,6 +653,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
             launch_id: None,
+            elaboration: None,
         },
     );
     let asked = QuestionFacts {
@@ -662,6 +667,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         hold: None,
         answer: None,
         set: None,
+        asked_back: None,
     };
     elsewhere.questions = vec![asked.clone()];
     let launch = elsewhere.launched_event().ok_or("no launch")?;
@@ -1160,12 +1166,12 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
     let asked = question(&world, &id, &key)?;
     ensure_eq!(
         (asked.answer, asked.moves),
-        (None, words(&["answer", "retry", "drop"])),
+        (None, words(&["answer", "retry", "drop", "ask"])),
         "the store's question, its answer and its moves"
     );
     ensure_eq!(
         taken_now(&world, &id, &key)?,
-        words(&["answer", "retry", "drop"]),
+        words(&["answer", "retry", "drop", "ask"]),
         "the moves the question takes now"
     );
     agreeing_with_status(&world, &id)
@@ -1331,6 +1337,8 @@ fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
         answers: None,
+        picked: None,
+        said: vec![],
     };
     attached.commit(&[stored.made_event(&made)])?;
     for drive in world.drives.drives()? {

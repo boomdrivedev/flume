@@ -5,6 +5,7 @@
 //! new field is added to its list in the commit that adds it.
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::amendments::{AmendedAgent, AmendmentStatus, AwaitedBy};
 use flume_core::*;
 use flume_seams::*;
 use serde_json::Value;
@@ -123,8 +124,23 @@ fn repository_status() -> RepositoryStatus {
             lands: Some(true),
             refused: Some("the kind flume/fix@1 lands, and no merge queue lands it".into()),
         }],
+        context: vec![context_source()],
+        context_unread: Some("no such file".into()),
         copies: Some(copies()),
         last_read: Some(last_read()),
+    }
+}
+
+/// A source of context, every field present.
+fn context_source() -> ContextSourceStatus {
+    ContextSourceStatus {
+        name: "boom".into(),
+        run: vec!["boom".into(), "rules".into()],
+        program: Some("/opt/bin/boom".into()),
+        file: Some("rules.md".into()),
+        from: Layer::Repository,
+        set_in: Some(".config/flume.toml".into()),
+        over: Some("/etc/flume/config.toml".into()),
     }
 }
 
@@ -219,6 +235,7 @@ fn place_status() -> PlaceStatus {
             waits_until: Some(MessageWaitsUntil::Confirmed),
         }],
         claims_origin: None,
+        elaboration: None,
         launch_id: Some("unit-7f3a".into()),
         kind: "fix".into(),
         version: 1,
@@ -246,6 +263,7 @@ fn place_status() -> PlaceStatus {
         params: Some("/d/places/1/fix--one/params".into()),
         rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         context_left_out: vec!["code: goals, since nobody gives it".into()],
+        context_sources: vec![context_source()],
         lands: true,
         phase: Phase::Over {
             over: Over::Landed {
@@ -266,6 +284,7 @@ fn place_status() -> PlaceStatus {
                 words: "offline".into(),
             }],
         },
+        not_set_up: Some("not set up: its kind runs no agent".into()),
         stages: vec![StageStatus {
             name: "code".into(),
             state: StageState::EndedShort,
@@ -468,6 +487,12 @@ fn place_status() -> PlaceStatus {
                 words: "test x failed".into(),
             }),
             waiting: Some("the count is reached".into()),
+            unanswered: Some(SubmitUnanswered {
+                times: 2,
+                at: 120,
+                words: "the push got no answer".into(),
+            }),
+            again_at: Some(420),
         }),
         refused_acts: vec!["a push".into()],
         cannot_read: vec!["the agent's state".into()],
@@ -489,11 +514,13 @@ fn place_status() -> PlaceStatus {
                 ended_at: Some(3720),
                 left_in_pane: true,
             }),
+            cut_off_by: None,
         }),
         stalled: true,
         answer_take: Some(AnswerTake {
             stop_short: "stage/code/2/ended-short".parse().unwrap(),
             take: AnswerClaim {
+amendments: vec![],
                 by: Some("east/ops".into()),
                 key: Some("stage/code/2/ended-short".parse().unwrap()),
                 at: 130,
@@ -519,6 +546,7 @@ fn place_status() -> PlaceStatus {
             ),
             since: Some(95),
         }),
+        merge_queue_unreached_since: Some(1_700_000_960),
         priority: 2,
         priority_from: PriorityHeld {
             from: PriorityFrom::Control,
@@ -587,6 +615,19 @@ fn place_status() -> PlaceStatus {
             start: 2,
             at: 105,
             words: "the start that carried its conversation ended before it said it started".into(),
+        }],
+        amendments: vec![super::amendments::amendment('a', None)],
+        amendments_held: vec![AmendmentStatus {
+            amendment_id: "a".repeat(32),
+            kept_at: 100,
+            queued: false,
+            agents: vec![AmendedAgent {
+                stage: "code".into(),
+                run: 2,
+                by: AmendmentBy::Message,
+                at: 110,
+            }],
+            waits_for: Some(AwaitedBy::Confirm),
         }],
         ends: vec![
             EndStatus {
@@ -871,6 +912,7 @@ noticed_at: None,
         }),
         copies: Some(copies()),
         last_read: Some(last_read()),
+        read_at: Some(1_700_000_960),
     }
 }
 
@@ -951,6 +993,11 @@ fn holding_start() -> HoldingStart {
 
 fn host_status() -> HostStatus {
     HostStatus {
+        computer: Some(ComputerName {
+            name: "studio-agents".into(),
+            kept: true,
+        }),
+        kinds_taken: Some("this computer's settings take only timber/apply".into()),
         undelivered: vec![UndeliveredMessage {
             address: "place/fix--two/0a1b2c3d".into(),
             key: "message/place/fix--two/0a1b2c3d/2222bbbb".into(),
@@ -984,6 +1031,7 @@ fn host_status() -> HostStatus {
                 name: Some("work".into()),
                 from: SessionFrom::StreamName,
             },
+            known_as: Some("work-1".into()),
             sessions: vec![NamedSession {
                 name: "work-design".into(),
                 kinds: vec![NamedFor {
@@ -1359,6 +1407,11 @@ fn tidied() -> Tidied {
             place,
             words: "the merge queue ends no claim of /r/places/fix--one: no process serves /tmp/flume-501/host-0a1b2c3d4e.sock".into(),
         }],
+        taken_back: vec![TakenBack {
+            place: PlaceId::new("/r/places/fix--one"),
+            versions: vec!["a@1".into()],
+            drafts: true,
+        }],
     }
 }
 
@@ -1396,6 +1449,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     stream: Some("work".into()),
                     priority: Some(5),
                     launch_id: Some("unit-7f3a".into()),
+                    elaboration: None,
                 },
                 end: Some(EndedFacts {
                     outcome: "dropped".into(),
@@ -1441,6 +1495,11 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 status: Some(place_status()),
                 tidy: Some(tidied()),
                 key: Some("message/place/fix--one/0a1b2c3d/1111aaaa".into()),
+                left: Some(flume_core::SessionLeft {
+                    stage: "talk".into(),
+                    session: Some("s-1".into()),
+                    waited_for_room: false,
+                }),
             },
         ),
         (
@@ -1501,6 +1560,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         words: Some("Which design does the brief mean?".into()),
                         open_until: Some(3700),
                         closed: None,
+                        cut_off_by: None,
                     },
                     stop_short: Some(StopShortWaited {
                         words: Some("Which design does the brief mean?".into()),
@@ -1508,6 +1568,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         key: "stage/construct/1/ended-short".parse().expect("a key"),
                         addressee: Some("east/ops".into()),
                     }),
+                    finishes: false,
                 }],
                 messages: vec![CollectedMessage {
                     key: "message/east/planner/0a1b2c3d".into(),
@@ -1571,6 +1632,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                             stream: Some("work".into()),
                             priority: Some(5),
                             launch_id: Some("unit-7f3a".into()),
+                            elaboration: None,
                         }),
                     },
                     LaunchRead {
@@ -1646,6 +1708,12 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     hash: format!("sha256:{}", "1".repeat(64)),
                 }],
                 removed: vec!["acme/lint@1".into()],
+            },
+        ),
+        (
+            "checked",
+            Answer::Checked {
+                kinds: vec!["repo/review@1".into()],
             },
         ),
         (
@@ -2354,6 +2422,26 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].uncarried[].stage",
             "status.places[].uncarried[].start",
             "status.places[].uncarried[].words",
+            "status.places[].amendments",
+            "status.places[].amendments[].change",
+            "status.places[].amendments[].claims",
+            "status.places[].amendments[].claims[].claim",
+            "status.places[].amendments[].claims[].replaces",
+            "status.places[].amendments[].follows",
+            "status.places[].amendments[].id",
+            "status.places[].amendments[].made_by",
+            "status.places[].amendments[].words",
+            "status.places[].amendments_held",
+            "status.places[].amendments_held[].agents",
+            "status.places[].amendments_held[].agents[].at",
+            "status.places[].amendments_held[].agents[].by",
+            "status.places[].amendments_held[].agents[].run",
+            "status.places[].amendments_held[].agents[].stage",
+            "status.places[].amendments_held[].amendment_id",
+            "status.places[].amendments_held[].kept_at",
+            "status.places[].amendments_held[].queued",
+            "status.places[].amendments_held[].waits_for",
+            "status.places[].not_set_up",
             "status.places[].readiness",
             "status.places[].readiness.steps",
             "status.places[].readiness.steps[].passed",
@@ -2412,6 +2500,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].submission.verdict.failed",
             "status.places[].submission.verdict.failed.words",
             "status.places[].submission.waiting",
+            "status.places[].submission.unanswered",
+            "status.places[].submission.unanswered.at",
+            "status.places[].submission.unanswered.times",
+            "status.places[].submission.unanswered.words",
+            "status.places[].submission.again_at",
             "status.places[].take",
             "status.places[].take.asked",
             "status.places[].take.commit",
@@ -2431,10 +2524,12 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].contested.files",
             "status.places[].contested.words",
             "status.places[].contested.since",
+            "status.places[].merge_queue_unreached_since",
             "status.places[].last_read",
             "status.places[].last_read.at",
             "status.places[].last_read.age",
             "status.places[].last_read.words",
+            "status.places[].read_at",
             "status.places[].checkouts",
             "status.places[].checkouts[].last_read",
             "status.places[].checkouts[].last_read.at",
@@ -2769,6 +2864,26 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "launched.place.uncarried[].stage",
             "launched.place.uncarried[].start",
             "launched.place.uncarried[].words",
+            "launched.place.amendments",
+            "launched.place.amendments[].change",
+            "launched.place.amendments[].claims",
+            "launched.place.amendments[].claims[].claim",
+            "launched.place.amendments[].claims[].replaces",
+            "launched.place.amendments[].follows",
+            "launched.place.amendments[].id",
+            "launched.place.amendments[].made_by",
+            "launched.place.amendments[].words",
+            "launched.place.amendments_held",
+            "launched.place.amendments_held[].agents",
+            "launched.place.amendments_held[].agents[].at",
+            "launched.place.amendments_held[].agents[].by",
+            "launched.place.amendments_held[].agents[].run",
+            "launched.place.amendments_held[].agents[].stage",
+            "launched.place.amendments_held[].amendment_id",
+            "launched.place.amendments_held[].kept_at",
+            "launched.place.amendments_held[].queued",
+            "launched.place.amendments_held[].waits_for",
+            "launched.place.not_set_up",
             "launched.place.readiness",
             "launched.place.readiness.steps",
             "launched.place.readiness.steps[].passed",
@@ -2821,6 +2936,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "launched.place.submission.verdict.failed",
             "launched.place.submission.verdict.failed.words",
             "launched.place.submission.waiting",
+            "launched.place.submission.unanswered",
+            "launched.place.submission.unanswered.at",
+            "launched.place.submission.unanswered.times",
+            "launched.place.submission.unanswered.words",
+            "launched.place.submission.again_at",
             "launched.place.take",
             "launched.place.take.asked",
             "launched.place.take.commit",
@@ -3106,6 +3226,26 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "already_launched.status.uncarried[].stage",
             "already_launched.status.uncarried[].start",
             "already_launched.status.uncarried[].words",
+            "already_launched.status.amendments",
+            "already_launched.status.amendments[].change",
+            "already_launched.status.amendments[].claims",
+            "already_launched.status.amendments[].claims[].claim",
+            "already_launched.status.amendments[].claims[].replaces",
+            "already_launched.status.amendments[].follows",
+            "already_launched.status.amendments[].id",
+            "already_launched.status.amendments[].made_by",
+            "already_launched.status.amendments[].words",
+            "already_launched.status.amendments_held",
+            "already_launched.status.amendments_held[].agents",
+            "already_launched.status.amendments_held[].agents[].at",
+            "already_launched.status.amendments_held[].agents[].by",
+            "already_launched.status.amendments_held[].agents[].run",
+            "already_launched.status.amendments_held[].agents[].stage",
+            "already_launched.status.amendments_held[].amendment_id",
+            "already_launched.status.amendments_held[].kept_at",
+            "already_launched.status.amendments_held[].queued",
+            "already_launched.status.amendments_held[].waits_for",
+            "already_launched.status.not_set_up",
             "already_launched.status.readiness",
             "already_launched.status.readiness.steps",
             "already_launched.status.readiness.steps[].passed",
@@ -3158,6 +3298,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "already_launched.status.submission.verdict.failed",
             "already_launched.status.submission.verdict.failed.words",
             "already_launched.status.submission.waiting",
+            "already_launched.status.submission.unanswered",
+            "already_launched.status.submission.unanswered.at",
+            "already_launched.status.submission.unanswered.times",
+            "already_launched.status.submission.unanswered.words",
+            "already_launched.status.submission.again_at",
             "already_launched.status.take",
             "already_launched.status.take.asked",
             "already_launched.status.take.commit",
@@ -3436,6 +3581,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "acted.status.unsettled[].program",
             "acted.status.unsettled[].stage",
             "acted.status.unsettled[].start",
+            "acted.status.not_set_up",
             "acted.status.readiness",
             "acted.status.readiness.steps",
             "acted.status.readiness.steps[].passed",
@@ -3488,6 +3634,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "acted.status.submission.verdict.failed",
             "acted.status.submission.verdict.failed.words",
             "acted.status.submission.waiting",
+            "acted.status.submission.unanswered",
+            "acted.status.submission.unanswered.at",
+            "acted.status.submission.unanswered.times",
+            "acted.status.submission.unanswered.words",
+            "acted.status.submission.again_at",
             "acted.status.take",
             "acted.status.take.asked",
             "acted.status.take.commit",
@@ -4011,6 +4162,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "woken.place.unsettled[].program",
             "woken.place.unsettled[].stage",
             "woken.place.unsettled[].start",
+            "woken.place.not_set_up",
             "woken.place.readiness",
             "woken.place.readiness.steps",
             "woken.place.readiness.steps[].passed",
@@ -4063,6 +4215,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "woken.place.submission.verdict.failed",
             "woken.place.submission.verdict.failed.words",
             "woken.place.submission.waiting",
+            "woken.place.submission.unanswered",
+            "woken.place.submission.unanswered.at",
+            "woken.place.submission.unanswered.times",
+            "woken.place.submission.unanswered.words",
+            "woken.place.submission.again_at",
             "woken.place.take",
             "woken.place.take.asked",
             "woken.place.take.commit",
@@ -4186,6 +4343,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "locked.removed",
         ],
     ),
+    ("checked", &["checked", "checked.kinds"]),
     (
         "lines",
         &[

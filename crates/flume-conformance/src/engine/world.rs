@@ -256,6 +256,31 @@ impl World {
         );
     }
 
+    /// The origin of what the place `id` proposes, as the newest launch at
+    /// its path keeps it in flume's store, whether or not it stands.
+    pub fn origin(&self, id: &PlaceId) -> String {
+        let events = self.drive.events();
+        let launches = events
+            .iter()
+            .rev()
+            .filter(|event| event.name() == "v10.PlaceLaunched");
+        launches
+            .map(|event| event.args())
+            .find(|args| {
+                let (kind, name) = (args["kind"].as_str(), args["place_name"].as_str());
+                kind.zip(name)
+                    .is_some_and(|(kind, name)| World::id(kind, name) == *id)
+            })
+            .and_then(|args| args["claims_origin"].as_str().map(str::to_string))
+            .unwrap_or_default()
+    }
+
+    /// The fake claim store answers `round` from now on the origin of the
+    /// place `id`.
+    pub fn answers(&self, id: &PlaceId, round: RoundRead) {
+        self.claim_store.answer(&self.origin(id), round);
+    }
+
     /// A new engine over the same fakes, as the next command builds one.
     pub fn engine(&self) -> Engine {
         let engine = Engine::new(
@@ -347,6 +372,11 @@ impl World {
             .held(place)
             .ok_or("the place's held state was lost in a restart")?;
         unsaid(&before, &mut after);
+        // The engine reads of the kind which stage at work ends its region, and
+        // the store that this reads through reads no kind.
+        if let (Some(before), Some(after)) = (&before.chart, &mut after.chart) {
+            after.last.clone_from(&before.last);
+        }
         match differences(&after, &before) {
             differ if differ.is_empty() => Ok(()),
             differ => Err(format!(
@@ -778,10 +808,10 @@ pub fn kind(name: &str, lands: bool, mut stages: Vec<Stage>) -> Kind {
 /// kinds reads back through weir's crate, landing where `text` says
 /// `lands = true`, and `stages` each stage-template state's parameters by
 /// its path. Each stage of one that lands nothing is manual, as [`kind`]'s
-/// last is.
+/// last is, but one whose pass goes on to another state.
 pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Kind {
     let lands = text.contains("lands = true");
-    let policy = match lands {
+    let policy = |path: &str| match lands || passes_on(text, path) {
         true => Policy::Auto,
         false => Policy::Manual,
     };
@@ -802,10 +832,35 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
             text: text.into(),
             stages: stages
                 .into_iter()
-                .map(|(path, stage)| (path.to_string(), ChartStage { policy, ..stage }))
+                .map(|(path, stage)| {
+                    let policy = policy(path);
+                    (path.to_string(), ChartStage { policy, ..stage })
+                })
                 .collect(),
         }),
     }
+}
+
+/// Whether `text`, a statechart's table, takes the state at `path` to one that
+/// is not final once its stage passed.
+fn passes_on(text: &str, path: &str) -> bool {
+    let body = |path: &str| {
+        let parts: Vec<&str> = path.split('.').collect();
+        let pairs = parts.chunks(2).map(|pair| pair.join(".states."));
+        let header = format!(
+            ".regions.{}]\n",
+            pairs.collect::<Vec<_>>().join(".regions.")
+        );
+        let at = text.find(&header)? + header.len();
+        text[at..].split("\n[").next()
+    };
+    let to = body(path)
+        .and_then(|body| body.split_once("final = \"passed\" }, to = \""))
+        .and_then(|(_, to)| to.split('"').next());
+    let next = to
+        .zip(path.rsplit_once('.'))
+        .and_then(|(to, (region, _))| body(&format!("{region}.{to}")));
+    next.is_some_and(|next| !next.contains("final = true"))
 }
 
 /// `kind` with each stage that delivers something auto, so a place of one that
@@ -1062,6 +1117,7 @@ impl World {
             bound: 7 * 24 * 60 * 60,
             by: None,
             ended: None,
+            own: true,
         };
         let at = self
             .store
@@ -1135,16 +1191,24 @@ impl World {
     /// holds: the stage before it is manual
     /// (a-stages-end-takes-the-policy-auto-or-manual).
     pub fn has_wait(&self, named: &str, stages: &[&str]) {
+        self.with_own(named, |kind| {
+            for next in 1..kind.stages.len() {
+                if stages.contains(&kind.stages[next].name.as_str()) {
+                    kind.stages[next - 1].policy = Policy::Manual;
+                }
+            }
+        });
+    }
+
+    /// Has each version of flume's own kind `named` that the world holds
+    /// be as `change` makes it.
+    pub fn with_own(&self, named: &str, change: impl Fn(&mut Kind)) {
         let own = flumes_own()
             .into_iter()
             .filter(|kind| !newest(kind))
             .map(|mut kind| {
                 if kind.name == named {
-                    for next in 1..kind.stages.len() {
-                        if stages.contains(&kind.stages[next].name.as_str()) {
-                            kind.stages[next - 1].policy = Policy::Manual;
-                        }
-                    }
+                    change(&mut kind);
                 }
                 kind
             })
@@ -1228,7 +1292,8 @@ pub const OFFERED: &str = "acme/atlas";
 
 /// One offer of planning's, as `v1.LaunchOffered` gives it, or as
 /// `v7.LaunchOffered` does where it holds `parameters`, or as
-/// `v9.LaunchOffered` does where it holds `work`: by default
+/// `v9.LaunchOffered` does where it holds `work`, or as
+/// `v10.LaunchOffered` does where it holds `elaboration`: by default
 /// the kind `fix` named `store-drives` in `acme/atlas` on `main`, with a
 /// brief, in no stream named, at priority 0.
 #[derive(Clone, Debug)]
@@ -1254,6 +1319,11 @@ pub struct Offer {
     /// The commit of version 9's `saved`, saved under lease 1 of
     /// `launch-saved`.
     pub saved: Option<String>,
+    /// Version 10's `elaboration`, an id or null. None in the versions
+    /// before it.
+    pub elaboration: Option<Option<String>>,
+    /// Version 10's `host`, given where `elaboration` is.
+    pub host: Option<String>,
 }
 
 impl Offer {
@@ -1276,11 +1346,13 @@ impl Offer {
             parameters: None,
             work: None,
             saved: None,
+            elaboration: None,
+            host: None,
         }
     }
 
-    /// `v1.LaunchOffered` of the offer, `v7.LaunchOffered` or
-    /// `v9.LaunchOffered`.
+    /// `v1.LaunchOffered` of the offer, `v7.LaunchOffered`,
+    /// `v9.LaunchOffered` or `v10.LaunchOffered`.
     pub fn event(&self) -> Event {
         let mut args = serde_json::json!({
             "launch": self.launch,
@@ -1297,6 +1369,21 @@ impl Offer {
             "hold_submission": self.hold_submission,
         });
         let name = match &self.parameters {
+            parameters if self.elaboration.is_some() => {
+                args["parameters"] = parameters.clone().unwrap_or_default();
+                args["elaboration"] = serde_json::json!(self.elaboration.clone().flatten());
+                args["host"] = serde_json::json!(self.host);
+                for none in ["saved", "planned_work"] {
+                    args[none] = serde_json::Value::Null;
+                }
+                let fields = args.as_object_mut().expect("an object");
+                fields.remove("hold_submission");
+                for (of_nine, of_ten) in [("launch", "launch_id"), ("lease", "lease_number")] {
+                    let value = fields.remove(of_nine).expect("the offer's lease");
+                    fields.insert(of_ten.into(), value);
+                }
+                name_of::<v10::LaunchOffered>()
+            }
             parameters if self.work.is_some() || self.saved.is_some() => {
                 args["parameters"] = parameters.clone().unwrap_or_default();
                 let fields = args.as_object_mut().expect("an object");
@@ -1393,18 +1480,18 @@ impl World {
     }
 
     /// Each decline the offered drive's store's copy holds, settled or
-    /// not, by its launch, its lease's number, its host, its lack and its
+    /// not, by its launch, its lease's number, its host, its reason and its
     /// words.
     pub fn declines(&self) -> Vec<(String, i64, String, String, String)> {
         self.offers_drive()
             .events()
             .into_iter()
             .filter_map(|event| match &event {
-                Event::LaunchDeclined(decline) => Some((
-                    decline.launch.0.clone(),
-                    decline.lease,
+                Event::V10LaunchDeclined(decline) => Some((
+                    decline.launch_id.0.clone(),
+                    *decline.lease_number,
                     decline.host.clone(),
-                    event.args()["lack"]
+                    event.args()["reason"]
                         .as_str()
                         .unwrap_or_default()
                         .to_string(),

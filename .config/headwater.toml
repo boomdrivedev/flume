@@ -1,0 +1,18 @@
+# The branch that must hold each commit which flume's main takes of another
+# repository of the family. root:pins runs `headwater check`, which refuses a
+# commit that the branch never held, and asks nothing about a repository that no
+# entry names (dependency-channels-are-named-in-headwater-and-checked-in-the-merge-gate).
+[[git]]
+identities = [
+  "pkg:github/boomdrivedev/boomdrive",
+  "pkg:github/boomdrivedev/plugin-openspec",
+  "pkg:github/boomdrivedev/schemas",
+  "pkg:github/boomdrivedev/weir",
+]
+branch = "main"
+
+# LiveStore's Rust crates, at the commit that weir takes. That commit is on
+# this branch and not on the repository's main.
+[[git]]
+identities = ["pkg:github/afterthought/livestore-contrib"]
+branch = "rust-write-cost-for-pins"

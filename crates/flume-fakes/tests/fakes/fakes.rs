@@ -52,6 +52,36 @@ fn the_fake_host_reboots() {
 }
 
 #[test]
+fn the_fake_hosts_user_signs_in_again() {
+    // seam-fakes: the fake host's user signs out and in, giving no sign-in
+    // before.
+    let host = FakeHost::default();
+    assert_eq!(host.signed_in_at(), None);
+    let before = host.now();
+    host.sign_in_again();
+    assert_eq!(host.signed_in_at(), Some(before + 1));
+    assert_eq!(host.booted_at(), None, "a sign-in is no boot");
+}
+
+#[test]
+fn the_fake_host_records_when_it_stopped() {
+    // seam-fakes: the fake host records each shutdown and each sign-out at its
+    // time, and none where its power went.
+    let host = FakeHost::default();
+    let at = host.now();
+    host.lose_power();
+    assert!(!host.stopped_between(0, at + 10), "its power went");
+    let stopped = host.now();
+    host.reboot_after(840);
+    assert_eq!(host.booted_at(), Some(stopped + 840));
+    assert!(host.stopped_between(stopped, stopped), "its shutdown");
+    assert!(!host.stopped_between(stopped + 1, stopped + 840));
+    let signed_out = host.now();
+    host.sign_in_again();
+    assert!(host.stopped_between(signed_out, signed_out), "the sign-out");
+}
+
+#[test]
 fn what_another_process_does_runs_once_at_the_next_sleep() {
     // seam-fakes: another process acting while a command sleeps.
     let host = Arc::new(FakeHost::default());
@@ -2246,6 +2276,7 @@ fn the_clock_lets_the_hosts_watch_lapse() {
         bound: 30,
         by: Some(host.command()),
         ended: None,
+        own: false,
     };
     host.advance(90);
     assert!(
@@ -2272,6 +2303,7 @@ fn the_clock_lets_the_hosts_watch_lapse() {
         bound: 30,
         by: Some(host.command()),
         ended: Some(host.now()),
+        own: false,
     };
     assert!(next.kept(host.now(), alive));
 }
@@ -4177,6 +4209,42 @@ fn the_fake_drive_store_gives_the_moves_with_no_answer() {
     assert_eq!(store.unanswered(), Err("the disk is gone".to_string()));
 }
 
+/// The fake drive store gives a question's new words among the events that a
+/// place's state is built from, and counts them, as the real store does, and
+/// its new moves in neither.
+#[test]
+fn the_fake_drive_store_gives_a_questions_new_words_of_its_place() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let place = "0af7651916cd43dd8448eb211c80319c";
+    let question = "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91";
+    let at = "2026-11-30T09:30:00Z";
+    let words = flume_events::question_words_changed(place, None, question, "lost: why", at);
+    let event = |name: &str, json: serde_json::Value| {
+        flume_seams::Event::read(name, json).expect("an event of version 1")
+    };
+    let asked = event(
+        "v1.QuestionAsked",
+        serde_json::json!({
+            "id": question, "place": place, "lease": null,
+            "question": "wait/lost/code/1", "stage": "code", "words": "lost",
+            "addressee": null, "asked_at": at, "moves": ["retry", "drop"]
+        }),
+    );
+    let moves = event(
+        "v1.QuestionMovesChanged",
+        serde_json::json!({
+            "place": place, "lease": null, "question": question,
+            "moves": ["retry"], "at": at
+        }),
+    );
+    store.seed(&[launched(place), asked, moves, words.clone()]);
+    assert_eq!(store.events_of(place), Ok(vec![words]));
+    assert_eq!(store.event_count(place), Ok(1));
+    let other = "1bf7651916cd43dd8448eb211c80319d";
+    assert_eq!(store.events_of(other), Ok(vec![]));
+}
+
 /// The fake drive store gives its live controls from its log in commit
 /// order, each with each host's answer, and holds each commit's answers by
 /// the guard of a repeated commit: a repeat commits nothing, and an answer
@@ -4701,13 +4769,15 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
 #[test]
 fn the_fake_claim_store_scripts_rounds_in_turn() {
     let claims = FakeClaimStore::new();
-    let origin = "elaboration:acme/study--cache";
+    let origin = "elb-1";
     let accepted = FakeClaimStore::accepted("ada", 12, 100, &["a@1"]);
     claims.script(
         origin,
         vec![FakeClaimStore::waiting(&["a@1"]), accepted.clone()],
     );
-    let reads: Vec<RoundRead> = (0..3).map(|_| claims.round(origin, "local")).collect();
+    let reads: Vec<RoundRead> = (0..3)
+        .map(|_| claims.round(origin, None, "local"))
+        .collect();
     assert_eq!(
         reads,
         vec![
@@ -4725,7 +4795,7 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
 
     claims.cannot_read(Some("the store cannot be opened"));
     assert_eq!(
-        claims.round(origin, "local"),
+        claims.round(origin, None, "local"),
         RoundRead::CouldNotRead {
             reason: "the store cannot be opened".into()
         },
@@ -4733,41 +4803,53 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
     );
     claims.cannot_read(None);
     assert_eq!(
-        claims.round(origin, "local"),
+        claims.round(origin, None, "local"),
         accepted,
         "the scripted round once it reads again"
     );
 
-    // An origin it holds no round of waits on no version; an origin it is
-    // given for a place, and a refusal, are named as given.
+    // An origin it holds no round of waits on no version. It serves each
+    // repository but one it is told to refuse, with the words given.
     assert_eq!(
-        claims.round("elaboration:acme/other", "local"),
+        claims.round("elb-2", None, "local"),
         FakeClaimStore::waiting(&[])
     );
+    claims.refuse("/elsewhere", "no repository for this folder");
+    assert_eq!(claims.serves("/r", "local"), Ok(()));
     assert_eq!(
-        claims.origin("/r", "local", "study--cache"),
-        OriginNamed::Named(origin.into())
-    );
-    claims.name_origin("study--cache", "elaboration:acme/kept");
-    assert_eq!(
-        claims.origin("/r", "dev", "study--cache"),
-        OriginNamed::Named("elaboration:acme/kept".into())
-    );
-    claims.refuse_origin("study--cache", "no repository for this folder");
-    assert_eq!(
-        claims.origin("/r", "dev", "study--cache"),
-        OriginNamed::Refused {
-            reason: "no repository for this folder".into()
-        }
+        claims.serves("/elsewhere", "dev"),
+        Err("no repository for this folder".into())
     );
     assert_eq!(
-        claims.log.of("origin"),
-        vec![
-            "origin /r local study--cache",
-            "origin /r dev study--cache",
-            "origin /r dev study--cache"
-        ]
+        claims.log.of("serves"),
+        vec!["serves /r local", "serves /elsewhere dev"]
     );
+    assert_eq!(
+        claims.variables(origin),
+        BTreeMap::from([(CLAIMS_VARIABLE.to_string(), origin.to_string())])
+    );
+
+    // A round scripted under the id answers, else the origin's. An older
+    // store gives no variable, and reads by the origin alone.
+    let named = FakeClaimStore::origin_of(origin);
+    assert_eq!(
+        claims.origin("/r", "local", origin),
+        Ok(Some(named.clone()))
+    );
+    assert_eq!(claims.origin("/elsewhere", "dev", origin), Ok(None));
+    assert_eq!(claims.round(&named, Some(origin), "local"), accepted);
+    claims.answer(&named, FakeClaimStore::waiting(&["b@1"]));
+    assert_eq!(
+        claims.round(&named, Some("elb-3"), "local"),
+        FakeClaimStore::waiting(&["b@1"])
+    );
+    claims.take_no_correlation();
+    assert_eq!(claims.variables(origin), BTreeMap::new());
+    assert_eq!(
+        claims.round(&named, Some(origin), "local"),
+        FakeClaimStore::waiting(&["b@1"])
+    );
+
     claims.keep_kinds(&["decision", "narrative"]);
     assert_eq!(claims.kinds(), vec!["decision", "narrative"]);
 }
@@ -4843,7 +4925,7 @@ fn the_fake_claim_store_scripts_the_sends_of_each_drive() {
         "say why",
         "ada",
         None,
-        Some("elaboration:acme/study--cache"),
+        Some("elb-1"),
     );
     let first = FakeClaimStore::sent("ada", 3712, 100, vec![note.clone()]);
     let second = FakeClaimStore::sent("ada", 3800, 200, vec![note]);
@@ -5501,6 +5583,23 @@ fn the_fake_merge_queue_scripts_how_an_entry_ends() {
         made.id != third && made.state.open(),
         "the lost answer's entry"
     );
+
+    // One that got no answer, made or not.
+    queue.plan_submits(vec![
+        Plan::NoAnswer("no answer".into()),
+        Plan::MadeWithNoAnswer(Box::new(Plan::Land), "no answer".into()),
+    ]);
+    for made in [0, 1] {
+        let before = queue.submissions("/r", "fix/one").len();
+        assert_eq!(
+            queue.submit(&place_ref(), &a_submission(), &head, 0),
+            Submitted::Unanswered {
+                reason: "no answer".into()
+            }
+        );
+        let after = queue.submissions("/r", "fix/one").len();
+        assert_eq!(after - before, made, "the entries it made");
+    }
     assert_eq!(state(&third), Some(SubmissionState::Withdrawn));
 }
 

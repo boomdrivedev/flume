@@ -144,12 +144,13 @@ impl Host {
     /// `ask`, a `submit`, asked on the connection: each line read until
     /// `submitted` or `error`, the `stdout` and `stderr` lines sluice host
     /// sends while a command runs passed over, and `submitted.output`
-    /// given as a command's output was given.
-    pub fn submitted(mut self, ask: &Value) -> Result<Output, String> {
-        self.send(ask)?;
+    /// given as a command's output was given. An `error` refuses the ask,
+    /// and anything else that ends the wait leaves it unanswered.
+    pub fn submitted(mut self, ask: &Value) -> Result<Output, Failed> {
+        self.send(ask).map_err(Failed::Unanswered)?;
         loop {
-            let answer = self.next()?;
-            refused(&answer)?;
+            let answer = self.next().map_err(Failed::Unanswered)?;
+            refused(&answer).map_err(Failed::Refused)?;
             if answer.get("stdout").is_some() || answer.get("stderr").is_some() {
                 continue;
             }
@@ -157,7 +158,9 @@ impl Host {
                 .get("submitted")
                 .and_then(|submitted| submitted.get("output"))
                 .map(output_of)
-                .ok_or_else(|| format!("sluice host gave no submitted output: {answer}"));
+                .ok_or_else(|| {
+                    Failed::Unanswered(format!("sluice host gave no submitted output: {answer}"))
+                });
         }
     }
 
@@ -202,9 +205,9 @@ impl Host {
     }
 }
 
-/// Why a read gave nothing, in its words: sluice host gave no answer, by
-/// its bound, on its socket or before it closed the connection, or it
-/// answered with a refusal. Only a read not answered is given as last read
+/// Why a read or a submit gave nothing, in its words: sluice host gave no
+/// answer, by its bound, on its socket or before it closed the connection,
+/// or it answered with a refusal. Only a read not answered is given as last read
 /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failed {

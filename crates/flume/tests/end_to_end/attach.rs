@@ -8,7 +8,7 @@
 use crate::common::{KeyRead, Scratch};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use flume::host::attach::{attach, TheCloud};
+use flume::host::attach::{attach, Names, TheCloud};
 use flume_core::Answer;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -135,7 +135,10 @@ fn an_attach_writes_each_drives_stores_through_weirs_call() {
         "bda1.acct-1.code-7f3a.c2VjcmV0",
         false,
         &accounts,
-        "studio",
+        Names {
+            given: None,
+            system: "studio",
+        },
         &TheCloud,
         Ok(&store),
     ));

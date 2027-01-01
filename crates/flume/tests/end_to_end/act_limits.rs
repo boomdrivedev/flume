@@ -49,14 +49,14 @@ pub(super) fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
         named.map(Event::args).collect::<Vec<_>>()
     };
     let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_string();
-    let ends = named("v10.ActEnded");
-    named("v10.ActStarted")
+    let ends = named("v10.ExternalCallFinished");
+    named("v10.ExternalCallStarted")
         .iter()
-        .filter(|act| act["kind"] == kind)
+        .filter(|act| act["call_type"] == kind)
         .map(|act| {
-            let end = ends.iter().find(|end| end["act_id"] == act["act_id"]);
+            let end = ends.iter().find(|end| end["call_id"] == act["call_id"]);
             (
-                text(&act["act_id"]),
+                text(&act["call_id"]),
                 act["limit_seconds"].as_u64().unwrap_or_default(),
                 end.map(|end| {
                     (
@@ -243,9 +243,10 @@ fn an_act_past_its_limit_ends_timed_out_and_the_next_try_is_an_act_of_its_own() 
         let again = queued.core(|of, engine| {
             let id = World::id("fix", "one");
             of.queue.hold_none();
+            // flume asks again a minute after a submit that got no answer.
             for _ in 0..3 {
                 engine().settle(Some(&id));
-                of.host.advance(1);
+                of.host.advance(60);
             }
         });
         again.await;
@@ -671,13 +672,13 @@ fn a_make_that_a_stop_cut_off_is_no_made_place() {
             assert_eq!(asked.await, NEVER_ANSWERS);
             queued.world.host.restart();
             queued.starts_again().await;
-            let mut looked = queued.acts("create_place").await;
+            let mut looked = queued.acts("create_worktree").await;
             for _ in 0..100 {
                 if looked[0].2.is_some() {
                     break;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                looked = queued.acts("create_place").await;
+                looked = queued.acts("create_worktree").await;
             }
             let (outcome, words) = looked[0].2.clone().expect("the make's end");
             assert_eq!(outcome, "failed", "{words}");
@@ -688,7 +689,9 @@ fn a_make_that_a_stop_cut_off_is_no_made_place() {
                     of.host.advance(1);
                 }
                 let counts = [of.place.log.count("ready"), of.terminal.log.count("open")];
-                let removes = of.place.log.count("remove");
+                // Nothing made such a place ready, so no teardown runs.
+                assert_eq!(of.place.log.count("remove"), 0, "teardowns");
+                let removes = of.place.log.count("let_go");
                 let held = engine().held(&id).is_some();
                 let said = match held {
                     true => format!("{:?}", engine().status(Some(&id))),

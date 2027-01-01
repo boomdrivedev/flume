@@ -779,12 +779,18 @@ fn the_modules_files_read_whole() {
                 run: vec!["claims".into(), "print".into()]
             },
             plugin: Some("review".into()),
+            set_in: None,
         },
         "the host's source of context"
     );
     assert_eq!(
         config.plugins["review"], "/opt/agent-plugins/review",
         "where a plugin stands"
+    );
+    assert_eq!(
+        config.kinds_taken.words().as_deref(),
+        Some("this computer's settings take only flume/fix and timber/apply"),
+        "the kinds that the host takes"
     );
     assert_eq!(config.agents, Some(8));
     assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
@@ -1123,6 +1129,7 @@ fn this_repository_names_booms_plugin() {
             run: vec!["boom".into(), "rules".into()],
         },
         plugin: Some("boom".into()),
+        set_in: Some(".config/flume.toml".into()),
     };
     assert_eq!(
         Weir.read_context(&repository.name()),

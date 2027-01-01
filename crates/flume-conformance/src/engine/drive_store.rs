@@ -97,7 +97,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_short_asked_and_answered,
         },
         Scenario {
-            name: "drive store: a stop-short needing an answer is asked once, in the commit of its run's end, taking answer, retry and drop, and a later settle asks it no more",
+            name: "drive store: a stop-short needing an answer is asked once, in the commit of its run's end, taking answer, retry, drop and ask, and a later settle asks it no more",
             cites: &["42", "56", "130"],
             run: a_question_asked,
         },
@@ -282,12 +282,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_priority_the_store_refuses,
         },
         Scenario {
-            name: "drive store: a stage that comes to wait for room commits RoomWaitBegan at the since status gives it in the write of its wait, and the store holds the wait open",
+            name: "drive store: a stage that comes to wait for room commits StageStartDelayed at the since status gives it in the write of its wait, and the store holds the wait open",
             cites: &["46", "70", "102"],
             run: a_stage_that_comes_to_wait,
         },
         Scenario {
-            name: "drive store: a wait for room that ends in its stage's start commits RoomWaitEnded and StageStarted in the write of the start, and the store holds the wait ended",
+            name: "drive store: a wait for room that ends in its stage's start commits StageStartDelayEnded and StageStarted in the write of the start, and the store holds the wait ended",
             cites: &["31", "46", "70", "102"],
             run: a_wait_that_ends_in_a_start,
         },
@@ -459,6 +459,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         stream: None,
         priority: None,
         launch_id: status.launch_id.clone(),
+        elaboration: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.stream = Some(status.stream.name.clone());
@@ -568,7 +569,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         }
         if !asked && on.why != Waits::Decision {
             questions.extend(drive::wait_question(id, on).map(|mut question| {
-                question.facts.moves = drive::moves_now(true, false, Some(on));
+                question.facts.moves = drive::moves_now(true, false, false, Some(on));
                 question
             }));
         }
@@ -1200,6 +1201,8 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
             by: Some("design".into()),
             made: None,
             answers: None,
+            asks_back: false,
+            question: None,
         },
     );
     match answered.refusal() {
@@ -2414,7 +2417,7 @@ pub fn waits_on_caller(events: &[Event], place: &str, stage: &str) -> Vec<String
     events
         .iter()
         .filter_map(|event| match event {
-            Event::WaitBegan(began)
+            Event::WaitStarted(began)
                 if began.place_id.as_str() == place
                     && matches!(began.waiting_on, v10::WaitOn::Person)
                     && began.stage.0.as_deref() == Some(stage) =>
@@ -2459,7 +2462,7 @@ fn a_question_asked(_: &()) -> Outcome {
             .collect::<Vec<_>>(),
         vec![(
             asking_key().to_string(),
-            words(&["answer", "retry", "drop"])
+            words(&["answer", "retry", "drop", "ask"])
         )],
         "the question and the moves it takes"
     );
@@ -3032,7 +3035,7 @@ fn a_second_fix_waits(world: &World, name: &'static str) -> Result<(PlaceId, See
 }
 
 /// drive-stores' "A stage that comes to wait": the write that leaves the
-/// second fix's code stage waiting for room commits `RoomWaitBegan`
+/// second fix's code stage waiting for room commits `StageStartDelayed`
 /// at the `since` status gives the stage, and the store holds the wait
 /// open (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
 fn a_stage_that_comes_to_wait(_: &()) -> Outcome {
@@ -3056,7 +3059,7 @@ fn a_stage_that_comes_to_wait(_: &()) -> Outcome {
 }
 
 /// drive-stores' "A wait that ends in a start": once the first fix lands,
-/// the write of the second's start commits `RoomWaitEnded` and
+/// the write of the second's start commits `StageStartDelayEnded` and
 /// `StageStarted` of its code stage, and the store holds the stage's
 /// one wait ended at the start
 /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
@@ -3207,8 +3210,8 @@ fn a_retry_replaces_a_wait(_: &()) -> Outcome {
 /// The stage of a store's event that names one, by the event's name.
 fn stage_event(event: &Event) -> Option<(&'static str, String)> {
     match event {
-        Event::V10RoomWaitBegan(began) => Some((event.name(), began.stage.to_string())),
-        Event::V10RoomWaitEnded(ended) => Some((event.name(), ended.stage.to_string())),
+        Event::StageStartDelayed(began) => Some((event.name(), began.stage.to_string())),
+        Event::StageStartDelayEnded(ended) => Some((event.name(), ended.stage.to_string())),
         Event::V10StageStarted(started) => Some((event.name(), started.stage.to_string())),
         _ => None,
     }
@@ -3297,7 +3300,7 @@ fn a_wait_that_ends_with_its_place(_: &()) -> Outcome {
 }
 
 /// drive-stores' "A begin the store refuses": where the store refuses each
-/// commit holding `v10.RoomWaitBegan`, the second fix's code stage is
+/// commit holding `v10.StageStartDelayed`, the second fix's code stage is
 /// written waiting by no write and the store holds no wait of it; the
 /// settle once the store takes the commits again records the wait, and
 /// status gives the stage waiting for room

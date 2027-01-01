@@ -20,6 +20,7 @@ use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::joined::SharedState;
 use crate::machine::asks::requests::{KeptForEnds, StillPending};
+use crate::machine::asks::runs::RUN_FAILED;
 use crate::message::{is_message_key, sent, shown};
 use crate::prompt::group_name;
 use crate::{Engine, Tidied};
@@ -31,7 +32,8 @@ pub const NOTICE_BRIEF: usize = 60;
 /// The end's delivery's message, one line every recipient shares: the
 /// place, its brief's first line cut at [`NOTICE_BRIEF`] characters, what
 /// ended, until when a stop-short's agent is kept open for its answer,
-/// the end's key, for a stage flume ended short for its quiet agent the
+/// the end's key, for a question of its agent's the two ways on
+/// ([`ways_on`]), for a stage flume ended short for its quiet agent the
 /// one command that clears it ([`clear_command`]), for an agent that
 /// outlives its start the one that ends it by force, where flume would take
 /// it ([`unanswered_start`]), and the command that
@@ -69,16 +71,57 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         EndOf::Stage { stage, end, .. } if end.is_flumes_own() => {
             format!("; clear: {}", clear_command(held, stage))
         }
+        EndOf::Stage {
+            stage,
+            state: StageState::EndedShort,
+            end,
+            ..
+        } if end.needs == Some(StopKind::NeedsAnswer) => {
+            format!("; {}", ways_on(held, stage))
+        }
         _ => String::new(),
     };
     let words = match of {
         EndOf::Outlives { stage, start, .. } => outlives_words(held, stage, *start),
+        EndOf::Submission {
+            submit,
+            verdict: Verdict::Landed { .. },
+            earlier,
+        } => format!(
+            "{}{}",
+            end_words(of),
+            landing_words(held, *submit, *earlier)
+        ),
         _ => end_words(of),
     };
     format!(
         "flume: {short}{brief} {words} [{}]{clear}; read: {read}",
         of.end_key()
     )
+}
+
+/// What a landing's notice says past the commit that landed: the commit that
+/// was sent, where it is known, since a merge queue may write it anew; and,
+/// where the landing did not end the place's work, what comes yet.
+fn landing_words(held: &HeldState, submit: u32, earlier: bool) -> String {
+    let sent = match earlier {
+        true => held.asks.iter().find_map(|ask| match ask {
+            CallerAsk::EarlierSent { submit: of, sent } if *of == submit => Some(sent),
+            _ => None,
+        }),
+        false => held.submission.sent.as_ref(),
+    };
+    let sent = sent.map_or(String::new(), |sent| format!(", sent at {sent}"));
+    let next = match held.phase == Phase::Live && !earlier {
+        false => "",
+        true if crate::base::base_place(&held.place.kind) => {
+            "; the work goes on: what its branch holds past that is sent once its caller submits it again"
+        }
+        true => {
+            "; the work goes on: what its branch holds past that is sent once its stages are over"
+        }
+    };
+    format!("{sent}{next}")
 }
 
 /// The start of the place for which flume refuses every act that ends its
@@ -168,6 +211,33 @@ pub fn clear_command(held: &HeldState, stage: &str) -> String {
     }
 }
 
+/// The ways on from the question that the agent of `stage` stopped short
+/// with: a retry with words, which answers it, and, where a finish may end
+/// the stage, the finish that takes what stands as it is
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+fn ways_on(held: &HeldState, stage: &str) -> String {
+    let answer = format!(
+        "to answer: {} --words \"<answer>\"",
+        clear_command(held, stage)
+    );
+    match finishes(held, stage) {
+        true => format!(
+            "{answer}; where what stands is right as it is: flume finish {}",
+            held.place.short()
+        ),
+        false => answer,
+    }
+}
+
+/// Whether a finish may end `stage` once it waits on its question: a stage
+/// that delivers claims ends by the person's round, and an open
+/// elaboration's place by its close.
+pub(crate) fn finishes(held: &HeldState, stage: &str) -> bool {
+    let index = held.stages.iter().position(|held| held.name == stage);
+    index.is_some_and(|index| !held.declared(index).proposes())
+        && crate::elaborations::finish_closes_nothing(held).is_none()
+}
+
 /// The words a stage flume ended short for its quiet agent ends with, the
 /// question its place then waits on: that flume ended it, the agent
 /// `identity` quiet `limit` with nothing delivered and nothing said, and
@@ -210,6 +280,14 @@ pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> St
         recorded_at,
         ..
     } = delivery;
+    let confirm = confirm_command(recipient, &[key]);
+    // An amendment stands once in a prompt, whole at its end.
+    if let Some(of) = crate::amendments::of_message(key) {
+        let id = of.amendment;
+        return format!(
+            "The message {key} gives the amendment {id}, which stands at the end of these words; confirm: {confirm}"
+        );
+    }
     let message = message
         .strip_suffix(&format!("; confirm: flume confirm {key}"))
         .unwrap_or(message);
@@ -218,7 +296,7 @@ pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> St
         "{message}\nRecorded {}, {}; confirm: {}",
         crate::deliveries::time(*recorded_at),
         ago_words(now.saturating_sub(*recorded_at)),
-        confirm_command(recipient, &[key])
+        confirm
     )
 }
 
@@ -379,6 +457,12 @@ pub fn what_ended(of: &EndOf) -> String {
                 StageState::EndedShort if crate::round::cut_off(end) => {
                     format!("{stage} cut off, ended short by flume")
                 }
+                StageState::EndedShort if crate::round::gave_no_answer(end) => {
+                    format!("{stage} stopped without an answer to the notes, ended short by flume")
+                }
+                StageState::EndedShort if crate::uncarried::session_gone(end) => {
+                    format!("{stage}'s session does not go on, ended short by flume")
+                }
                 StageState::EndedShort if end.no_round_on.is_some() => format!(
                     "{stage} found no round of its own on {}, ended short by flume",
                     end.no_round_on.as_deref().unwrap_or_default()
@@ -450,6 +534,13 @@ pub fn what_ended(of: &EndOf) -> String {
             "still waits in the merge queue: {branch} is held, because the check {check} read {file}, and the tested files do not hold it as the check read it. Nobody's work is blamed. This work goes on by itself once a change of {branch} ends the hold"
         ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
+        // A run that failed is never called done, so its last line names
+        // the failure.
+        EndOf::Over {
+            over: Over::Done,
+            words: Some(words),
+            ..
+        } if words.starts_with(RUN_FAILED) => words.clone(),
         EndOf::Over {
             over,
             words: Some(words),
@@ -648,12 +739,40 @@ mod tests {
         // neither a key nor a command.
         let kept = delivery(
             "fix--one/0a1b2c3d/stage/code/1/ended-short",
-            "flume: fix--one code needs an answer, its agent kept open for the answer until 90 [stage/code/1/ended-short]; read: flume inbox",
+            "flume: fix--one code needs an answer, its agent kept open for the answer until 90 [stage/code/1/ended-short]; to answer: flume retry fix--one --words \"<answer>\"; where what stands is right as it is: flume finish fix--one; read: flume inbox",
         );
         assert_eq!(
             notice_of("ops", &[&kept]),
             "flume: 1 waits for ops. fix--one code needs an answer, its agent kept open for the answer until 90. Read it: flume inbox --recipient ops"
         );
+    }
+
+    /// end-delivery's "A stage that no finish ends".
+    #[test]
+    fn a_question_names_both_ways_on() {
+        let mut held = crate::telemetry::tests::held();
+        let of = EndOf::Stage {
+            stage: "code".into(),
+            start: 1,
+            state: StageState::EndedShort,
+            quiet_from: None,
+            answered: 0,
+            end: Box::new(StageEnd {
+                needs: Some(StopKind::NeedsAnswer),
+                ..StageEnd::default()
+            }),
+        };
+        let answer = "to answer: flume retry fix--one --words \"<answer>\"";
+        let finish = "where what stands is right as it is: flume finish fix--one";
+        let told = notice(&held, &of);
+        assert!(
+            told.contains(&format!("; {answer}; {finish}; read: ")),
+            "{told}"
+        );
+        held.place.kind.stages[0].deliverables = vec![Deliverable::Claims];
+        let told = notice(&held, &of);
+        assert!(told.contains(&format!("; {answer}; read: ")), "{told}");
+        assert!(!told.contains("flume finish"), "{told}");
     }
 
     #[test]
@@ -727,6 +846,7 @@ mod tests {
                 words: None,
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: false,
         }

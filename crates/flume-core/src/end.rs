@@ -36,7 +36,9 @@ use crate::machine::asks::runs::{
 };
 use crate::open_sessions::last_answer;
 use crate::reading::{repeats_on, AgentReading, Facts};
+use crate::round::answers_messages;
 use crate::start::Starts;
+use crate::talk_round::{open_claims, sleeps, talks};
 use crate::{Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
@@ -82,7 +84,7 @@ impl Engine {
             // person's, sent nothing and never ended by a settle; its
             // caller's stop, drop or done ends it
             // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            if declared.talk() {
+            if talks(&held, index) {
                 return false;
             }
             return self.end_foreign(id, &start, &reading);
@@ -103,13 +105,17 @@ impl Engine {
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.talk() {
             let mut facts = self.facts(&held, &bound, Some(index));
-            facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, gone);
+            let lost = self.lost_in_turn(&held, index, &start, gone);
+            facts.delivered = facts.delivered && !lost;
+            let answers =
+                || answers_messages(&held, index) || declared.proposes() && self.answer_owed(&held);
+            let answered = !lost && !foreign && answers();
             // What it delivered ends its stage, and the limit it stopped at
             // is still its account's.
             if facts.delivered && !foreign {
                 self.record_limit(id, &held, &start);
             }
-            if facts.delivered && declared.proposes() {
+            if (facts.delivered || answered) && declared.proposes() {
                 return self
                     .wait_on_round(id, index, &start, false)
                     .unwrap_or(false);
@@ -136,9 +142,11 @@ impl Engine {
             let stands = self.stands(id, &start) != AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
             // left there, sent nothing: a person may be at it.
-            let left = stands && declared.talk();
+            let left = stands && talks(&held, index);
+            let cut_off = self.cut_off(id, &start);
             let end = StageEnd {
                 left_in_pane: left,
+                words: cut_off.map(|of| of.words(StageWork::Agent, true).to_string()),
                 ..self.read_out(&held, &start, false)
             };
             self.end_start(id, &identity, StartEnds::Lost, Some(end));
@@ -148,17 +156,24 @@ impl Engine {
             return true;
         }
         if declared.talk() {
-            return declared.hibernates && self.idle(id, &start, &reading);
+            return sleeps(&held, index) && self.idle(id, &start, &reading);
         }
         let mut facts = self.facts(&held, &bound, Some(index));
-        facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, false);
+        let lost = self.lost_in_turn(&held, index, &start, false);
+        facts.delivered = facts.delivered && !lost;
+        // One that only answered a message stands idle
+        // (an-elaboration-stays-open-until-it-is-closed).
+        // One that was sent notes back is read the same way, and is asked there
+        // for its answer.
+        let answers = || answers_messages(&held, index) || self.answer_owed(&held);
+        let answered = !lost && answers();
         // A delivered stage that proposes waits on the person's round in
         // place of its end, its agent hibernated and its session kept; the
         // round's end ends it (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
         // which departs from
         // a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows
         // by that wait alone).
-        if facts.delivered && reading.quiet() && declared.proposes() {
+        if (facts.delivered || answered) && reading.quiet() && declared.proposes() {
             // The agent has yet to act on what waits at its address
             // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
             if self.waited_at(id) {
@@ -166,7 +181,17 @@ impl Engine {
             }
             return self.wait_on_round(id, index, &start, true).unwrap_or(false);
         }
+        // A stage of claims in an open elaboration is its talk, so it stands
+        // idle however long nothing comes of it
+        // (a-conversation-ends-only-on-its-callers-finish).
+        if open_claims(&held, index) {
+            return self.idle(id, &start, &reading);
+        }
         if facts.delivered && reading.quiet() {
+            let limit = declared.quiet_limit.unwrap_or(QUIET_LIMIT);
+            if self.awaits_confirm(&held, index, &start, limit) {
+                return false;
+            }
             if self.close_agent(id, &start).is_err() {
                 return false;
             }
@@ -370,7 +395,8 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// A running conversation whose kind hibernates it, read as `reading`
+    /// A running conversation whose kind hibernates it, or the talk of an open
+    /// elaboration whatever its kind says ([`sleeps`]), read as `reading`
     /// reads its agent: quiet, asking nothing, no own work running and no
     /// message being handed to it, its quiet kept in its start's
     /// `first_quiet` from flume's first reading of it so and cleared
@@ -409,6 +435,13 @@ impl Engine {
             }
             (true, Some(since)) => since,
         };
+        let hibernates = self.store.read(id).and_then(|read| {
+            let index = read.state.index_of(&start.identity)?;
+            Some(sleeps(&read.state, index))
+        });
+        if hibernates != Some(true) {
+            return false;
+        }
         let due = hibernate_after(start).is_some_and(|after| now.saturating_sub(since) >= after);
         due && self
             .hibernate_stage(id, HibernatedBy::Idle, false)
@@ -478,7 +511,7 @@ impl Engine {
         if self.stands(id, &start) == AgentState::Stopped {
             return false;
         }
-        if held.declared(index).talk() {
+        if talks(&held, index) {
             return self
                 .ask(
                     id,
@@ -549,7 +582,7 @@ impl Engine {
                 continue;
             }
             let identity = &start.identity;
-            let why = if held.declared(at).talk() {
+            let why = if talks(held, at) {
                 Some("in its conversation's pane".to_string())
             } else if !self.read_agent(id, start).quiet_as(stands) {
                 Some("not quiet".to_string())

@@ -2,10 +2,16 @@
 //! `.config/flume.toml` at a revision, a launch's file and flume's own
 //! built in, read through `weir-kinds`, with no reader of flume's own
 //! (flume-defines-no-field-of-the-kind-format). The format's fields are
-//! mapped onto the seam's types, every section the format does not name is
-//! ignored (flume-reads-only-the-places-and-stages-of-a-simple-kind), and a
-//! declaration weir refuses is answered as could not be read, naming every
-//! field that fails. A kind that lands and declares `stages = []` is mapped
+//! mapped onto the seam's types, and a declaration weir refuses is answered
+//! as could not be read, naming every field that fails. A key that the
+//! format does not name is refused too, with the closest that it does, but
+//! for `doc` and `note`, words for a person, and a table close to no name,
+//! which is another tool's and is passed over. An agents table is flume's
+//! alone, so every key of it that flume does not read is refused
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused,
+//! flume-reads-only-the-places-and-stages-of-a-simple-kind). A held kind is
+//! read back whatever keys it holds, so a place at work runs on
+//! (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them). A kind that lands and declares `stages = []` is mapped
 //! to a kind with no stages, which weir refuses on a kind that does not
 //! land
 //! (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
@@ -59,7 +65,7 @@
 //! `plugins`, what the stage's sessions hold, are read there as an agents
 //! table's are and added to those of each of its agents
 //! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name);
-//! every other key of `params` is the template's, and ignored. A held statechart kind's text and the text of
+//! every other key of `params` is the template's, and is not judged. A held statechart kind's text and the text of
 //! the templates flume binds are read back by weir-kinds into the engine's
 //! types at each settle, each statechart kind of the templates' text a
 //! template by its name.
@@ -127,9 +133,9 @@ use flume_seams::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use weir_kinds::toml::{Table, Value};
-use weir_kinds::{Policy, Refusal};
+use weir_kinds::{Policy, Refusal, UnknownKey};
 
 /// Where a repository declares its kinds and its binding, in its tree.
 pub const DECLARATION: &str = ".config/flume.toml";
@@ -784,7 +790,11 @@ impl Kinds for Weir {
         let beside = |path: &str| in_package(&dir, path);
         let kind = map_package_kind(&package.kind, &beside, &mut problems);
         if !problems.is_empty() {
-            return refused_at(problems.join("; "));
+            return unread(format!(
+                "the package {held} at {}: {}",
+                dir.join(KIND_TOML).display(),
+                problems.join("; ")
+            ));
         }
         PackageRead::Read {
             package: Box::new(Packaged {
@@ -851,6 +861,19 @@ impl Kinds for Weir {
         write_beside(Path::new(path), &weir_kinds::spell_lock(&lock))
             .map_err(|reason| format!("the lock {path} could not be written: {reason}"))
     }
+}
+
+/// The kind that `text` names by its source and its name, as `flume/fix`,
+/// or by its version too, as `flume/fix@3`, read by weir's reader of a
+/// kind's name; refused where it names no source.
+pub fn named_with_source(text: &str) -> Result<KindNamed, String> {
+    let named = Weir.read_named(text)?;
+    if named.source.is_none() {
+        return Err(format!(
+            "`{text}` names no source: a kind stands here by its source and its name, as `flume/fix`, or by its version too, as `flume/fix@3`"
+        ));
+    }
+    Ok(named)
 }
 
 /// Why `name` cannot be the name of a source the host declares: one weir's
@@ -1079,9 +1102,13 @@ fn sources_held(repository: &str) -> Result<BTreeMap<String, ContextSource>, Str
             .ok_or_else(|| format!("{in_tree} is not in the revision"))?;
         Ok((in_tree, text))
     };
-    root_of(&text)
+    let mut sources = root_of(&text)
         .and_then(|root| crate::context::sources_of(root.get("context"), &beside))
-        .map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
+        .map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))?;
+    for source in sources.values_mut() {
+        source.set_in = Some(DECLARATION.to_string());
+    }
+    Ok(sources)
 }
 
 /// The folder of the declaration in a repository's tree, which each path
@@ -1159,6 +1186,107 @@ fn read_in_tree(
     })
 }
 
+/// What the working copy at `top` declares, read from its files as they
+/// stand and with what a launch would refuse of them: the kinds of its
+/// declaration, where it has one, with the settings beside them, and each
+/// package at `packages`, a package's folder or a folder that holds
+/// packages. The identity of each kind, or every fault. It starts nothing,
+/// writes nothing and calls no other process.
+pub fn check(top: &Path, packages: &[PathBuf]) -> Result<Vec<String>, String> {
+    let mut kinds = vec![];
+    let mut faults = vec![];
+    let declaration = top.join(DECLARATION);
+    match in_folder(top, DECLARATION) {
+        Ok(None) if packages.is_empty() => faults.push(format!(
+            "{} does not exist, and no package is named",
+            declaration.display()
+        )),
+        Ok(None) => {}
+        Ok(Some(text)) => match read_in_tree(
+            &text,
+            &|path| in_folder(top, path),
+            &top.display().to_string(),
+        ) {
+            KindsRead::Read { kinds: read, .. } => kinds.extend(
+                read.iter()
+                    .map(|kind| format!("{}/{}@{}", weir_kinds::REPO, kind.name, kind.version)),
+            ),
+            KindsRead::CouldNotRead { reason } => {
+                faults.push(format!("{}: {reason}", declaration.display()));
+            }
+        },
+        Err(reason) => faults.push(reason),
+    }
+    for folder in packages {
+        match packages_at(folder) {
+            Err(reason) => faults.push(reason),
+            Ok(held) => {
+                for (dir, name, version) in held {
+                    match Weir.read_package(weir_kinds::REPO, &dir, &name, version) {
+                        PackageRead::Read { package } => kinds.push(package.identity.spelled),
+                        PackageRead::CouldNotRead { reason } => faults.push(reason),
+                    }
+                }
+            }
+        }
+    }
+    match faults.is_empty() {
+        true => Ok(kinds),
+        false => Err(faults.join("; ")),
+    }
+}
+
+/// The file at `path` under the folder `top`, none where there is none.
+fn in_folder(top: &Path, path: &str) -> Result<Option<String>, String> {
+    let file = top.join(path);
+    match std::fs::read_to_string(&file) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{} could not be read: {error}", file.display())),
+    }
+}
+
+/// The packages at `folder`, each by the folder that holds it, its name and
+/// its version: the one that `folder` is, where it holds a `kind.toml`, else
+/// each that it holds; refused where there is none.
+fn packages_at(folder: &Path) -> Result<Vec<(String, String, u32)>, String> {
+    let shown = |dir: &Path| dir.to_string_lossy().into_owned();
+    if folder.join(KIND_TOML).is_file() {
+        let real = folder
+            .canonicalize()
+            .map_err(|error| format!("{} could not be read: {error}", folder.display()))?;
+        let entry = real
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut problems = vec![];
+        let identity = held_at(weir_kinds::REPO, &entry)
+            .map(|held| map_identity(&held, &mut problems))
+            .map_err(|reason| {
+                format!(
+                    "{} is no folder of a package, which is named <name>@<version>: {reason}",
+                    folder.display()
+                )
+            })?;
+        if !problems.is_empty() {
+            return Err(problems.join("; "));
+        }
+        let dir = shown(real.parent().unwrap_or(Path::new("/")));
+        return Ok(vec![(dir, identity.name, identity.version)]);
+    }
+    let dir = shown(folder);
+    match Weir.read_source(weir_kinds::REPO, &dir) {
+        SourceRead::CouldNotRead { reason } => Err(reason),
+        SourceRead::Read { kinds } if kinds.is_empty() => Err(format!(
+            "{dir} is no package and holds none, a folder <name>@<version> with a {KIND_TOML}"
+        )),
+        SourceRead::Read { kinds } => Ok(kinds
+            .into_iter()
+            .map(|kind| (dir.clone(), kind.name, kind.version))
+            .collect()),
+    }
+}
+
 /// Every kind a declaration's text holds, its prompts and its agents
 /// tables' settings files read by `beside` from their paths, the settings
 /// it gives kinds it does not declare, and, for a repository's, its
@@ -1190,6 +1318,7 @@ fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
         .settings
         .values()
         .map(|given| {
+            refuse_unknown(&given.unknown_keys(), &mut problems);
             let at = format!("kinds.{}.agents", given.name);
             (
                 given.name.clone(),
@@ -1245,7 +1374,10 @@ fn every_kind(sections: &Table, beside: Reader, problems: &mut Vec<String>) -> S
             problems.push(format!("agents.{key}: {words}"));
         }
     }
-    map_settings(agents, "agents", beside, problems)
+    // The keys refused above are named once.
+    let mut agents = agents.clone();
+    agents.retain(|key, _| !["stages", "streams", "beside"].contains(&key));
+    map_settings(&agents, "agents", beside, problems)
 }
 
 fn refused(refusal: &Refusal) -> String {
@@ -1255,6 +1387,32 @@ fn refused(refusal: &Refusal) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// The keys that hold words for a person in any table of a kind.
+const FOR_A_PERSON: [&str; 2] = ["doc", "note"];
+
+/// Pushes onto `problems` each of `unknown`, the keys of a kind that weir's
+/// format does not name, with the table that holds it and what to write:
+/// never its value, which may be a secret
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+/// `doc` and `note` stand, and so does a table with no close name, which is
+/// another tool's. An `agents` is on the list only in a statechart kind,
+/// whose stages alone take one, so it is never another tool's.
+fn refuse_unknown(unknown: &[UnknownKey], problems: &mut Vec<String>) {
+    for key in unknown {
+        let what = match key.suggestion {
+            _ if FOR_A_PERSON.contains(&key.key.as_str()) => continue,
+            _ if key.key == "agents" => {
+                "a stage's agents stand in its state's params, as params = { agents = [{ … }] }"
+                    .to_string()
+            }
+            Some(closest) => format!("the closest is {closest}"),
+            None if key.is_table => continue,
+            None => "take it out, or keep its words in a note".to_string(),
+        };
+        problems.push(format!("{key}: is no key of {}; {what}", key.table));
+    }
 }
 
 /// The seam's kind of a package's one kind, of either format, as weir-kinds
@@ -1290,10 +1448,12 @@ fn map_package_kind(
 /// the kind's `landing_fix` as weir-kinds reads it, an identity with its
 /// version spelled by weir's `Display`, and its bound is the kind's
 /// `max_landing_fixes`, a count past what flume counts a problem naming
-/// the field; nothing else feeds either, so a kind's `fix` and
-/// `max_fixes`, which weir returns as sections, are ignored
+/// the field; nothing else feeds either
 /// (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats).
+/// Each key that the format does not name is a problem, `fix` and
+/// `max_fixes` among them (see [`refuse_unknown`]).
 fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>) -> Kind {
+    refuse_unknown(&kind.unknown_keys(), problems);
     let at = format!("kinds.{}", kind.name);
     let version = u32::try_from(kind.version).unwrap_or_else(|_| {
         problems.push(format!("{at}.version: is more than flume counts"));
@@ -1326,7 +1486,8 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
 }
 
 /// The seam's kind of a statechart kind weir-kinds read, every problem it
-/// finds pushed onto `problems`: its title, label, branch, whether it
+/// finds pushed onto `problems`: its title, label, branch, whether its first
+/// stage starts in a place that could not be made ready, whether it
 /// lands, its landing fix spelled as a simple kind's is and its bound; its
 /// table, taken from `tables`, the declaration as parsed, spelled again as
 /// a declaration of it alone, which the kinds seam reads back into the
@@ -1335,9 +1496,10 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
 /// deliverables as a simple stage's, and its `prompt`, a string in the
 /// state's own `params`, read beside the declaration as a simple stage's
 /// prompt is, `<at>.params.prompt` named where it cannot be read, and its
-/// `standing` the same way. Every
-/// other key of `params` is the template's, and ignored; its stages are
-/// none, and it starts ready with no settings of its own
+/// `standing` the same way. Each key that the format does not name, in any
+/// of its tables, is a problem (see [`refuse_unknown`]); every
+/// other key of `params` is the template's, and is not judged. Its stages
+/// are none, and it has no settings of its own
 /// (flume-defines-no-field-of-the-kind-format).
 fn map_statechart(
     kind: &weir_kinds::StatechartKind,
@@ -1346,6 +1508,7 @@ fn map_statechart(
     tree: bool,
     problems: &mut Vec<String>,
 ) -> Kind {
+    refuse_unknown(&kind.unknown_keys(), problems);
     let name = kind.name();
     let at = format!("kinds.{name}");
     let version = u32::try_from(kind.version()).unwrap_or_else(|_| {
@@ -1381,7 +1544,7 @@ fn map_statechart(
         name: name.to_string(),
         version,
         branch_prefix: kind.branch.clone(),
-        starts_unready: false,
+        starts_unready: kind.starts_unready,
         lands: kind.lands,
         lands_as: kind.lands_as.clone(),
         agents: KindSettings::default(),
@@ -1799,6 +1962,78 @@ fn map_settings(table: &Table, at: &str, beside: Reader, problems: &mut Vec<Stri
     map_agent(table, at, beside, problems)
 }
 
+/// The keys of an agents table that flume reads.
+const AGENTS_KEYS: [&str; 13] = [
+    "program",
+    "model",
+    "effort",
+    "mode",
+    "instructions",
+    "memories",
+    "skills",
+    "tools",
+    "subagents",
+    "plugins",
+    "programs",
+    "beside",
+    CONTEXT,
+];
+
+/// The keys that flume knows and that no declaration gives, each with why.
+const NOT_A_DECLARATIONS: [(&str, &str); 6] = [
+    (
+        "env",
+        "an agent's environment is its account's to give, and no declaration gives one",
+    ),
+    (
+        "keep_open",
+        "how long an agent is kept open for an answer is the host's or the launch's to give, and no declaration gives one",
+    ),
+    (
+        "hibernate_after",
+        "how long a conversation may idle before it hibernates is the host's or the launch's to give, and no declaration gives one",
+    ),
+    // The variables set to the place's drive name tools of the host
+    // (an-agents-settings-give-it-its-places-drive).
+    (
+        "drive_variables",
+        "the variables set to the place's drive are the host's to give, in its configuration's agents tables, and no declaration gives them",
+    ),
+    // A kind names nothing a host owns, a session among it
+    // (a-kind-names-nothing-a-host-owns).
+    (
+        "session",
+        "the session that an agent opens in is its stream's or the launch's to give, and no declaration gives one",
+    ),
+    (
+        "servers",
+        "whose servers an agent has is the host's to give, and no declaration gives them",
+    ),
+];
+
+/// Pushes onto `problems` each key of the agents table `agent` at `at` that
+/// a declaration cannot give: one that is another's to give, with whose it
+/// is, and one that flume does not know, as [`refuse_unknown`] names a
+/// kind's. The table is flume's alone, so a table in it is refused as any
+/// other key is
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+fn refuse_agents_keys(agent: &Table, at: &str, problems: &mut Vec<String>) {
+    let mut unknown = vec![];
+    for key in agent.keys() {
+        if let Some((_, why)) = NOT_A_DECLARATIONS.iter().find(|(name, _)| name == key) {
+            problems.push(format!("{at}.{key}: {why}"));
+        } else if !AGENTS_KEYS.contains(&key.as_str()) {
+            unknown.push(UnknownKey {
+                table: at.to_string(),
+                key: key.clone(),
+                is_table: false,
+                suggestion: weir_policy::closest(key, AGENTS_KEYS),
+            });
+        }
+    }
+    refuse_unknown(&unknown, problems);
+}
+
 /// The key by which a stage lists what its agent starts with.
 const CONTEXT: &str = "context";
 
@@ -1848,16 +2083,10 @@ fn map_agents(
 /// as a prompt is, so never outside the repository or the package, any
 /// part not as it reads them failing it naming the field, and `skills`,
 /// `tools`, `subagents` and `plugins`, what its session holds, read by
-/// [`crate::names::read`], and `memories` one of its two words; an `env` fails
-/// it, naming the field, since an agent's environment is its account's
-/// alone, and so does a `keep_open`, since how long an agent is kept open
-/// for an answer trades the host's room and its accounts' and is the
-/// host's or the launch's to give, a `drive_variables`, since the
-/// variables set to the place's drive name the host's tools and are the
-/// host's to give (an-agents-settings-give-it-its-places-drive), and a
-/// program named by a location, a `/` in it, since a location is the
-/// host's (a-kind-names-nothing-a-host-owns); every other key is the
-/// runner's, and ignored.
+/// [`crate::names::read`], and `memories` one of its two words. A program
+/// named by a location, a `/` in it, fails it, since a location is the
+/// host's (a-kind-names-nothing-a-host-owns), and so does every other key
+/// but `doc` and `note` ([`refuse_agents_keys`]).
 fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>) -> Settings {
     let mut text = |name: &str| match agent.get(name) {
         None => None,
@@ -1897,28 +2126,7 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
         .map_err(|reason| problems.push(format!("{at}.memories: {reason}")))
         .ok()
         .flatten();
-    if agent.contains_key("env") {
-        problems.push(format!(
-            "{at}.env: an agent's environment is its account's to give, and no declaration gives one"
-        ));
-    }
-    if agent.contains_key("keep_open") {
-        problems.push(format!(
-            "{at}.keep_open: how long an agent is kept open for an answer is the host's or the launch's to give, and no declaration gives one"
-        ));
-    }
-    if agent.contains_key("hibernate_after") {
-        problems.push(format!(
-            "{at}.hibernate_after: how long a conversation may idle before it hibernates is the host's or the launch's to give, and no declaration gives one"
-        ));
-    }
-    // The variables set to the place's drive name tools of the host
-    // (an-agents-settings-give-it-its-places-drive).
-    if agent.contains_key("drive_variables") {
-        problems.push(format!(
-            "{at}.drive_variables: the variables set to the place's drive are the host's to give, in its configuration's agents tables, and no declaration gives them"
-        ));
-    }
+    refuse_agents_keys(agent, at, problems);
     if let Some(program) = program.as_deref().filter(|program| program.contains('/')) {
         problems.push(format!(
             "{at}.program: `{program}` names a program by a location, which is the host's, and a declaration names its program by name"
@@ -2603,85 +2811,37 @@ agents = [{ programs = { claude = { file = "claude-bump.json" } } }]
     }
 
     #[test]
-    fn a_session_in_an_agents_table_gives_no_setting() {
+    fn a_session_in_an_agents_table_refuses_the_declaration() {
         // A kind names nothing a host owns, a session among it: `session`
         // in an agents table, for every stage and for one, in a
-        // repository's table for a kind it does not declare, in a kind's
-        // own and in a stage's agents, reads as no setting, and the
-        // settings beside it are read.
+        // repository's table for a kind it does not declare and in a
+        // stage's agents, fails the read naming each.
         let repository = Tree::new("declared-session");
         repository.write(
             DECLARATION,
             r#"[kinds.change.agents]
 session = "x"
-model = "opus"
 
 [kinds.change.agents.stages.verify]
 session = "y"
-instructions = "Read every task."
-
-[kinds.bump.agents]
-session = "x"
-model = "sonnet"
-
-[kinds.bump.agents.stages.code]
-session = "y"
-model = "haiku"
 
 [[kinds.bump.stages]]
 name = "code"
 prompt = "prompts/bump-code.md"
 deliverables = ["commits"]
-agents = [{ session = "z", instructions = "keep it short" }]
+agents = [{ session = "z" }]
 "#,
         );
         repository.write(".config/prompts/bump-code.md", "{{brief}}");
         repository.commit("a session for every stage and for one");
-        let KindsRead::Read {
-            kinds, settings, ..
-        } = repository.read()
-        else {
-            panic!("the declaration did not read");
-        };
-        let change = &settings["change"];
-        assert_eq!(change.every_stage.session, None, "change's every stage");
-        assert_eq!(change.for_stage("verify").session, None, "change's verify");
-        assert_eq!(
-            change
-                .every_stage
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("opus")
-        );
-        assert_eq!(
-            change.for_stage("verify").instructions.as_deref(),
-            Some("Read every task.")
-        );
-        let bump = &kinds[0];
-        assert_eq!(bump.agents.every_stage.session, None, "bump's every stage");
-        assert_eq!(bump.agents.for_stage("code").session, None, "bump's code");
-        assert_eq!(bump.stages[0].agents[0].session, None, "code's own agent");
-        assert_eq!(
-            bump.agents
-                .every_stage
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("sonnet")
-        );
-        assert_eq!(
-            bump.agents
-                .for_stage("code")
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("haiku")
-        );
-        assert_eq!(
-            bump.stages[0].agents[0].instructions.as_deref(),
-            Some("keep it short")
-        );
+        let reason = repository.could_not_read();
+        for field in [
+            "kinds.change.agents.session: ",
+            "kinds.change.agents.stages.verify.session: ",
+            "kinds.bump.stages[0].agents[0].session: ",
+        ] {
+            assert!(reason.contains(field), "{field} not in: {reason}");
+        }
     }
 
     #[test]
@@ -2758,6 +2918,27 @@ agents = [{ instructions = "keep it short" }]
             Some("keep it short"),
             "the stage's own beside the kind's"
         );
+    }
+
+    /// kinds-profile's "A statechart kind that starts unready".
+    #[test]
+    fn a_statechart_kind_starts_unready_where_it_says_so() {
+        let read = |key: &str| {
+            let text = format!(
+                "[kinds.tend]\ntitle = \"Tend\"\n{key}\n[kinds.tend.regions.main]\ninitial = \"done\"\n\n\
+                 [kinds.tend.regions.main.states.done]\nfinal = true\n"
+            );
+            let read = weir_kinds::read_kinds(&text).expect("the declaration reads");
+            let tables: Table = text.parse().expect("the declaration parses");
+            let mut problems = vec![];
+            let kind = &read.statecharts["tend"];
+            let kind = map_statechart(kind, &tables, &|at| Err(at.into()), false, &mut problems);
+            assert_eq!(problems, Vec::<String>::new());
+            kind.starts_unready
+        };
+        assert!(read("starts_unready = true\n"));
+        assert!(!read("starts_unready = false\n"));
+        assert!(!read(""));
     }
 
     #[test]
@@ -2978,17 +3159,213 @@ agents = [{ instructions = "keep it short" }]
         );
     }
 
+    /// The one-stage kind `bump`, `kind` further keys of its own table and
+    /// `stage` of its stage's.
+    fn bumped(kind: &str, stage: &str) -> String {
+        format!(
+            "[kinds.bump]\nbranch = \"bump\"\n{kind}\n\n[[kinds.bump.stages]]\n\
+             name = \"code\"\nprompt = \"prompts/code.md\"\n\
+             deliverables = [\"commits\"]\nagents = [{{}}]\n{stage}\n"
+        )
+    }
+
+    /// The statechart kind `ship`, `kind` further keys of its own table,
+    /// `region` of its region's, `state` of its first state's and
+    /// `transition` of that state's transition's.
+    fn shipped(kind: &str, region: &str, state: &str, transition: &str) -> String {
+        format!(
+            "[kinds.ship]\ntitle = \"Ship\"\n{kind}\n\n[kinds.ship.regions.main]\n\
+             initial = \"build\"\n{region}\n\n[kinds.ship.regions.main.states.build]\n\
+             machine = \"stage\"\n\
+             params = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"prompts/code.md\" }}\n\
+             transitions = [{{ when = {{ final = \"passed\" }}, to = \"done\"{transition} }}]\n{state}\n\n\
+             [kinds.ship.regions.main.states.done]\nfinal = true\n"
+        )
+    }
+
+    /// kinds-profile's "A key that a kind's form lacks refuses the kind",
+    /// "A refusal of a key says what to write" and "A statechart's agents
+    /// table is never another tool's": each refusal whole, with no value of
+    /// the file.
     #[test]
-    fn fix_and_max_fixes_are_sections_naming_no_landing_fix() {
-        // weir returns the fields' old spellings, `fix` and `max_fixes`, as
-        // sections, and flume reads no fix and no bound from them.
+    fn a_key_a_kind_lacks_says_what_to_write() {
+        const NOTE: &str = "take it out, or keep its words in a note";
+        const AGENTS: &str =
+            "a stage's agents stand in its state's params, as params = { agents = [{ … }] }";
+        let build = "kinds.ship.regions.main.states.build";
+        let refused = |table: &str, key: &str, what: &str| {
+            format!("{table}.{key}: is no key of {table}; {what}")
+        };
+        for (named, declaration, reasons) in [
+            (
+                "a close key of a stage",
+                bumped("", "polcy = \"manual\""),
+                vec![refused(
+                    "kinds.bump.stages[0]",
+                    "polcy",
+                    "the closest is policy",
+                )],
+            ),
+            (
+                "a key close to none, and a close one",
+                bumped("owner = \"docs\"", "quite = \"45m\""),
+                vec![
+                    refused("kinds.bump", "owner", NOTE),
+                    refused("kinds.bump.stages[0]", "quite", "the closest is quiet"),
+                ],
+            ),
+            (
+                "the landing fix's old spellings",
+                trained("fix = \"repo/mend@1\"\nmax_fixes = 2"),
+                vec![
+                    refused("kinds.train", "fix", "the closest is landing_fix"),
+                    refused(
+                        "kinds.train",
+                        "max_fixes",
+                        "the closest is max_landing_fixes",
+                    ),
+                ],
+            ),
+            (
+                "a misspelled table",
+                bumped("elaboraton = { rounds = 2 }", ""),
+                vec![refused(
+                    "kinds.bump",
+                    "elaboraton",
+                    "the closest is elaboration",
+                )],
+            ),
+            (
+                "an array of tables",
+                bumped("", "[[kinds.bump.widgets]]\nname = \"x\""),
+                vec![refused("kinds.bump", "widgets", NOTE)],
+            ),
+            (
+                "settings beside misspelled stages",
+                "[kinds.tidy.agents]\nmodel = \"opus\"\n\n[[kinds.tidy.stagse]]\nname = \"x\"\n"
+                    .to_string(),
+                vec![refused("kinds.tidy", "stagse", "the closest is stages")],
+            ),
+            (
+                "agents of a statechart kind",
+                shipped("agents = { model = \"opus\" }", "", "", ""),
+                vec![refused("kinds.ship", "agents", AGENTS)],
+            ),
+            (
+                "agents of a state",
+                shipped(
+                    "",
+                    "",
+                    "agents = { rule = \"every-file\", pattern = \"*.md\" }",
+                    "",
+                ),
+                vec![refused(build, "agents", AGENTS)],
+            ),
+            (
+                "a key in each table of a statechart",
+                shipped(
+                    "lables = \"x\"",
+                    "intial = \"build\"",
+                    "machin = \"stage\"\n\
+                     entry = [{ do = \"x\", arg = 1 }]\n\
+                     decision = { kind = \"stalled\", answers = [\"retry\"], answer = \"x\" }",
+                    ", efects = []",
+                ),
+                vec![
+                    refused("kinds.ship", "lables", "the closest is label"),
+                    refused(
+                        "kinds.ship.regions.main",
+                        "intial",
+                        "the closest is initial",
+                    ),
+                    refused(build, "machin", "the closest is machine"),
+                    refused(
+                        &format!("{build}.decision"),
+                        "answer",
+                        "the closest is answers",
+                    ),
+                    refused(&format!("{build}.entry[0]"), "arg", "the closest is args"),
+                    refused(
+                        &format!("{build}.transitions[0]"),
+                        "efects",
+                        "the closest is effects",
+                    ),
+                ],
+            ),
+        ] {
+            assert_eq!(
+                declaring_trained(&declaration).could_not_read(),
+                reasons.join("; "),
+                "{named}"
+            );
+        }
+        // Beside a fault that the profile finds itself.
+        let reason = declaring_trained(
+            &bumped("brnch = \"b\"", "polcy = \"manual\"").replace("code.md", "gone.md"),
+        )
+        .could_not_read();
+        for field in [
+            "kinds.bump.brnch: ",
+            "kinds.bump.stages[0].polcy: ",
+            "kinds.bump.stages[0].prompt: ",
+        ] {
+            assert!(reason.contains(field), "{field} is not named in {reason}");
+        }
+    }
+
+    /// kinds-profile's "Words for a person stand in a kind" and "Another
+    /// tool's table in a kind is passed over".
+    #[test]
+    fn words_for_a_person_and_another_tools_table_stand_in_a_kind() {
+        let kinds = |declaration: String| match declaring_trained(&declaration).read() {
+            KindsRead::Read { kinds, .. } => kinds,
+            other => panic!("{declaration} read as {other:?}"),
+        };
+        let words = "doc = \"What it is for.\"\nnote = [\"a\", \"b\"]";
+        assert_eq!(kinds(bumped(words, words)), kinds(bumped("", "")));
         assert_eq!(
-            landing_fixes(&declaring_trained(&trained(
-                "fix = \"repo/mend@1\"\nmax_fixes = 2"
-            )))
-            .get("train"),
-            Some(&(None, None)),
-            "train's landing fix and its bound"
+            kinds(bumped(
+                "elaboration = { rounds = 2 }\ndashboard = { colour = \"red\" }",
+                "dashboard = { colour = \"red\" }"
+            )),
+            kinds(bumped("", "")),
+            "another tool's tables"
+        );
+        let mut told = kinds(shipped(words, words, words, ", note = \"n\""));
+        let mut bare = kinds(shipped("", "", "", ""));
+        for kind in told.iter_mut().chain(&mut bare) {
+            kind.statechart.as_mut().expect("a statechart").text.clear();
+        }
+        assert_eq!(told, bare, "but for the statechart's text");
+    }
+
+    /// kinds-profile's "A held kind is read back whatever keys it holds": a
+    /// place launched before such a key was refused runs on.
+    #[test]
+    fn a_held_kind_with_a_key_its_form_lacks_reads_back() {
+        let held = |text: String| {
+            let kind = KindStatechart {
+                title: "Ship".into(),
+                text,
+                stages: BTreeMap::new(),
+            };
+            let template = "[kinds.stage]\ntitle = \"A stage\"\n\n[kinds.stage.regions.run]\n\
+                            initial = \"over\"\n\n[kinds.stage.regions.run.states.over]\nfinal = true\n";
+            Weir.read_statechart(&kind, template)
+                .expect("a held kind reads back")
+        };
+        let given = held(shipped("lables = \"x\"", "", "colour = \"red\"", ""));
+        let bare = held(shipped("", "", "", ""));
+        assert_eq!(
+            given.chart.regions["main"]
+                .states
+                .keys()
+                .collect::<Vec<_>>(),
+            bare.chart.regions["main"].states.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            given.chart.regions["main"].states["build"].transitions,
+            bare.chart.regions["main"].states["build"].transitions
         );
     }
 

@@ -24,7 +24,14 @@ use std::sync::Arc;
 /// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
 pub fn not_passed_on(own: &str, name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy();
-    name.starts_with(own) || flume_core::OF_ONE_START.contains(&&*name)
+    name.starts_with(own) || of_one_start().any(|of| of == name)
+}
+
+/// Each variable that is one start's alone: flume's own, and the one by
+/// which a claim store gets the origin of an agent's claims.
+pub fn of_one_start() -> impl Iterator<Item = &'static str> + Clone {
+    let own = flume_core::OF_ONE_START.into_iter();
+    own.chain([crate::profiles::claims::boom::CORRELATION_VARIABLE])
 }
 
 /// What a screen asks before a start's agent has said it started.

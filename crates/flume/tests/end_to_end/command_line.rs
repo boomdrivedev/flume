@@ -363,6 +363,33 @@ fn a_bound_and_a_key_in_a_wrong_form() {
 }
 
 #[test]
+fn a_retry_names_a_lost_stages_question_once() {
+    // The question of a lost code stage, named by its key: the first retry
+    // starts code again, and the second is refused as answered.
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x")))).expect("a fix");
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    world.host.reboot();
+    world.restart();
+    world.terminal.forget_all();
+    world.settle(&id);
+    let on = world.status(&id).expect("its status").waiting_on;
+    let on = on.expect("it waits on its caller");
+    assert_eq!(
+        serde_json::to_value(&on).expect("it writes")["cut_off_by"],
+        "computer_stopped"
+    );
+    let key = flume_core::drive::wait_key(&on).expect("its question's key");
+    let retry = ["retry", id.0.as_str(), "--answers", &key, "--json"];
+    answered(&world, &retry);
+    let opened = world.terminal.log.count("open");
+    let why = refused(&world, &retry);
+    assert!(why.contains("was answered"), "{why}");
+    assert_eq!(world.terminal.log.count("open"), opened);
+}
+
+#[test]
 fn settle_on_quiet_starts_a_conversations_quiet_again() {
     // A research place's talk, read quiet at t, takes a turn no settle reads
     // and is quiet again at t plus 50 minutes, when its own quiet runs `flume

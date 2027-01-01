@@ -1410,6 +1410,8 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
         by: Some("ops".into()),
         made: None,
         answers: None,
+        asks_back: false,
+        question: None,
     };
     taken(
         &world
@@ -1494,6 +1496,8 @@ fn an_answer_that_resumes_counts_from_the_answer(_: &()) -> Outcome {
         by: Some("ops".into()),
         made: None,
         answers: None,
+        asks_back: false,
+        question: None,
     };
     taken(
         &world

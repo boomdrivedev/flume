@@ -194,13 +194,27 @@ fn control(controls: &mut DriveControls, act: StreamAct, id: &str, at: Seconds) 
     );
 }
 
+/// flume's own watch, kept by the process `by` where it is given.
 fn watched(by: Option<&str>, began: Seconds, ended: Option<Seconds>) -> HostDocument {
     HostDocument::Watch(Watched {
         began,
         bound: 300,
         by: by.map(str::to_string),
         ended,
+        own: true,
     })
+}
+
+/// The watch of a caller whose settle the process `by` runs, where it is
+/// given.
+fn callers(by: Option<&str>, began: Seconds, ended: Option<Seconds>) -> HostDocument {
+    match watched(by, began, ended) {
+        HostDocument::Watch(watched) => HostDocument::Watch(Watched {
+            own: false,
+            ..watched
+        }),
+        other => other,
+    }
 }
 
 fn kept_key() -> HostKey {
@@ -486,6 +500,57 @@ fn a_watch_reads_back_and_its_settles_write_nothing() {
     let written = world.write_by(&started, &HostKey::Watch, at, Some(&next));
     assert!(matches!(written, Ok(Written::Written { .. })));
     assert_eq!(world.records.records().len(), 4);
+}
+
+#[test]
+fn a_watch_that_its_process_ends_reads_back_ended() {
+    let world = World::new();
+    let write = |next: &HostDocument| world.write(&HostKey::Watch, Some(next));
+    let by = Some("4711@1796641000.000001");
+    assert_eq!(write(&watched(by, NOW, None)), ["v1.WatchStarted"]);
+    assert!(write(&watched(by, NOW, Some(NOW + 2))).is_empty());
+    assert!(write(&watched(by, NOW + 60, None)).is_empty());
+    // The process stops in the middle of a look.
+    let over = watched(None, NOW + 60, Some(NOW + 61));
+    assert_eq!(write(&over), ["v1.WatchFinished"]);
+    let after = world.after_a_restart(&HostKey::Watch);
+    assert_eq!(after, Some(watched(None, NOW, Some(NOW + 61))));
+
+    // The next one begins its own, which has no end yet.
+    let next = watched(Some("4712@1"), NOW + 90, None);
+    assert_eq!(write(&next), ["v1.WatchStarted"]);
+    let after = world.after_a_restart(&HostKey::Watch);
+    assert_eq!(after, Some(watched(None, NOW + 90, None)));
+}
+
+/// The published words of the two events: "The process that watches, or null
+/// for flume's own.", and "A watch of flume's own ended. A caller's watch has
+/// no end here."
+#[test]
+fn a_callers_watch_names_its_process_and_has_no_end() {
+    let world = World::new();
+    let write = |next: &HostDocument| world.write(&HostKey::Watch, Some(next));
+    let by = Some("4711@1796641000.000001");
+    let named = || {
+        let records = world.records.records();
+        let last = records.last().expect("a record").args();
+        last["by"].clone()
+    };
+    assert_eq!(write(&callers(by, NOW, None)), ["v1.WatchStarted"]);
+    assert_eq!(named()["pid"], 4711, "the process of a caller's");
+    assert!(write(&callers(by, NOW, Some(NOW + 2))).is_empty(), "no end");
+    let after = world.after_a_restart(&HostKey::Watch);
+    assert_eq!(after, Some(callers(None, NOW, None)));
+
+    // A look of the same process with the same bound is flume's own.
+    let look = watched(by, NOW + 60, None);
+    assert_eq!(write(&look), ["v1.WatchStarted"]);
+    assert!(named().is_null(), "flume's own names {}", named());
+    // A caller's settle stands as flume host stops: its own ends for itself.
+    assert_eq!(write(&callers(by, NOW + 70, None)), ["v1.WatchStarted"]);
+    let over = watched(None, NOW + 71, Some(NOW + 71));
+    assert_eq!(write(&over), ["v1.WatchStarted", "v1.WatchFinished"]);
+    assert_eq!(world.after_a_restart(&HostKey::Watch), Some(over));
 }
 
 #[test]

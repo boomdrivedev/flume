@@ -32,7 +32,7 @@
 //! (every-step-of-a-start-reads-whether-its-agent-lives-first,
 //! places-are-independent).
 
-use crate::machine::asks::runs::ObservationsRecorded;
+use crate::machine::asks::runs::{CutOffFound, ObservationsRecorded, STOP_TAKES};
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -79,6 +79,53 @@ pub struct Watches {
     /// Each exit that a settle read from a kept watch whose wake had told
     /// nobody of it by then.
     untold: Mutex<Vec<Untold>>,
+    /// Whether flume host was asked to end, so it keeps its watch over the
+    /// host no more and opens nothing more.
+    over: AtomicBool,
+    /// The stop that this run of flume host followed, none where it followed
+    /// none that explains an end of the run before it.
+    stopped: Mutex<Option<Stopped>>,
+    /// The retries under way, by their place.
+    retries: Mutex<BTreeMap<PlaceId, Retries>>,
+}
+
+/// The retries of one place that are under way.
+#[derive(Clone, Copy, Default)]
+struct Retries {
+    count: usize,
+    /// Whether one of them names the question that it answers.
+    named: bool,
+}
+
+/// A retry of a place under way, until it is dropped.
+pub(crate) struct Retrying<'a> {
+    watches: &'a Watches,
+    place: PlaceId,
+}
+
+impl Drop for Retrying<'_> {
+    fn drop(&mut self) {
+        let mut retries = lock(&self.watches.retries);
+        if let Some(of) = retries.get_mut(&self.place) {
+            // One that names its question runs alone.
+            of.named = false;
+            of.count -= 1;
+            if of.count == 0 {
+                retries.remove(&self.place);
+            }
+        }
+    }
+}
+
+/// A stop of the computer, or a sign-out of its user, that ended flume host's
+/// last run.
+#[derive(Clone, Copy)]
+struct Stopped {
+    /// When that run ended.
+    ended: Seconds,
+    /// When the computer had started again, or its user signed in.
+    until: Seconds,
+    by: CutOff,
 }
 
 /// An exit that a settle read before anybody was told of it.
@@ -94,11 +141,44 @@ struct Untold {
 struct Kept {
     watch: Box<dyn Watch>,
     lost_at: Option<u64>,
+    /// Whether it heard its agent live, in this process.
+    lived: bool,
     /// Whether its wake handed the end on.
     told: Arc<AtomicBool>,
 }
 
 impl Watches {
+    /// flume host was asked to end: no look of it begins a watch over the
+    /// host now, and no stage starts until its next run
+    /// (a-lost-stage-waits-for-its-caller).
+    pub fn over(&self) {
+        self.over.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn are_over(&self) -> bool {
+        self.over.load(Ordering::SeqCst)
+    }
+
+    /// Begins a retry of `place`, `named` where it names the question that it
+    /// answers; none where it cannot run beside one under way. A retry that
+    /// names its question runs alone: it reads that the question is open, and
+    /// ends each agent of the place after, which would be the fresh one of
+    /// another retry that answered the question in between
+    /// (each-wait-of-a-place-on-its-caller-is-one-question).
+    pub(crate) fn retries(&self, place: &PlaceId, named: bool) -> Option<Retrying<'_>> {
+        let mut retries = lock(&self.retries);
+        let of = retries.get(place).copied().unwrap_or_default();
+        if of.named || (named && of.count > 0) {
+            return None;
+        }
+        let count = of.count + 1;
+        retries.insert(place.clone(), Retries { count, named });
+        Some(Retrying {
+            watches: self,
+            place: place.clone(),
+        })
+    }
+
     /// The wake that the watch on the start `start` of the place `place` is
     /// given: it hands that start's end to whatever the engine's `on_exit`
     /// set when it is called, and to nothing before. `told` says so once it
@@ -452,6 +532,40 @@ impl Engine {
         }
     }
 
+    /// What cut off the agent of `start`, a start of the place `id` that is
+    /// closed now as lost or never begun: the computer's stop, where the start
+    /// began before its last boot; or its user's sign-out, where it began
+    /// before their present sign-in and its agent does not live. None for any
+    /// other end: for an exit that was recorded before the boot or the
+    /// sign-in, for an agent that this process heard live, since that one
+    /// outlived the sign-out, for one that its caller asked to stop, though
+    /// it had not ended by then, and where flume host alone started again
+    /// (a-lost-stage-waits-for-its-caller).
+    pub(crate) fn cut_off(&self, id: &PlaceId, start: &StartHeld) -> Option<CutOff> {
+        if start.stop_asked {
+            return None;
+        }
+        let exited_at = start
+            .observed
+            .as_ref()
+            .filter(|_| start.exited())
+            .map(|observed| observed.at);
+        let over = |stop: Seconds| {
+            start.started_at < stop && exited_at.is_none_or(|exited_at| exited_at >= stop)
+        };
+        if self.host.booted_at().is_some_and(over) {
+            return Some(CutOff::ComputerStopped);
+        }
+        if !self.host.signed_in_at().is_some_and(over) || !self.life(id, start).exited() {
+            return None;
+        }
+        let key = (start.identity.clone(), start.secret.0.clone());
+        let lived = lock(&self.watches.held)
+            .get(&key)
+            .is_some_and(|kept| kept.lived);
+        (!lived).then_some(CutOff::UserSignedOut)
+    }
+
     /// Whether a command of flume's opens `start`'s agent now: the one that
     /// its opening names lives, or, where a read of the place's events names
     /// their act in its place, this process began that act and it has no end.
@@ -479,10 +593,13 @@ impl Engine {
     fn heard(&self, id: &PlaceId, start: &StartHeld) -> Heard {
         let settle = self.watches.settles.load(Ordering::SeqCst);
         let key = (start.identity.clone(), start.secret.0.clone());
+        let mut lived = false;
         {
             let mut held = lock(&self.watches.held);
             if let Some(kept) = held.get_mut(&key) {
                 let heard = kept.watch.heard();
+                kept.lived |= matches!(heard, Heard::Nothing);
+                lived = kept.lived;
                 match (&heard, kept.lost_at) {
                     (Heard::Lost { .. }, Some(at)) if at < settle => {
                         held.remove(&key);
@@ -519,6 +636,7 @@ impl Engine {
                 Kept {
                     watch,
                     lost_at,
+                    lived: lived || matches!(heard, Heard::Nothing),
                     told: told.clone(),
                 },
             );
@@ -657,7 +775,10 @@ impl Engine {
     /// [`Engine::close_exited`], which takes no step of its place that
     /// reads the merge queue; writes each place where a start was observed
     /// unknown, said once; and starts the stages waiting for room once, on
-    /// the room the closes freed
+    /// the room the closes freed. Before all that, it judges once more what
+    /// its last run recorded in its last moments, by the stop that ended that
+    /// run, which it keeps in memory for as long as it runs
+    /// ([`Engine::judge_the_last_moments`])
     /// (every-step-of-a-start-reads-whether-its-agent-lives-first,
     /// a-start-holds-room-only-while-its-agent-lives, places-are-independent).
     pub fn on_host_start(&self) -> HostStarted {
@@ -666,6 +787,8 @@ impl Engine {
         let mut unknown: Vec<PlaceId> = vec![];
         // From here on memory holds every place.
         self.know_every();
+        *lock(&self.watches.stopped) = self.stop_before();
+        self.judge_the_last_moments();
         for held in self.known() {
             // A tidied place's tidy ended every agent of it.
             if matches!(held.phase, Phase::Tidied { .. }) {
@@ -700,6 +823,75 @@ impl Engine {
         }
         self.start_waiting();
         started
+    }
+
+    /// The stop that ended flume host's last run: the computer started again,
+    /// or its user signed in, after that run wrote its end, and the system
+    /// recorded a shutdown or a sign-out as it did. A run that wrote no end,
+    /// as one that was killed, gives none, and neither does one that somebody
+    /// ended by hand, however much later the computer did stop.
+    fn stop_before(&self) -> Option<Stopped> {
+        let ended = self.watched().filter(|watched| watched.own)?.ended?;
+        let followed = |at: Option<Seconds>| at.filter(|at| *at > ended);
+        let (until, by) = followed(self.host.booted_at())
+            .map(|at| (at, CutOff::ComputerStopped))
+            .or_else(|| followed(self.host.signed_in_at()).map(|at| (at, CutOff::UserSignedOut)))?;
+        let from = ended.saturating_sub(STOP_TAKES);
+        let to = ended.saturating_add(STOP_TAKES);
+        let recorded = self.host.stopped_between(from, to);
+        recorded.then_some(Stopped { ended, until, by })
+    }
+
+    /// Judges each place that flume host knows, as [`Engine::judge_place`]
+    /// does. A stop asks every process to end at about one time, so an
+    /// agent often ends before flume host, which then records its exit with
+    /// nothing yet to explain it, and a terminal that ends fails what flume
+    /// host asked it to open. Where nothing else does, the stage's
+    /// question says now that the stop cut its agent off
+    /// ([`CutOffFound::explains`]). flume host's start judges, and so does
+    /// each of its looks, since a store that opened late gives its places only
+    /// then
+    /// (a-lost-stage-waits-for-its-caller,
+    /// each-wait-of-a-place-on-its-caller-is-one-question).
+    pub(crate) fn judge_the_last_moments(&self) {
+        if lock(&self.watches.stopped).is_none() {
+            return;
+        }
+        for held in self.known() {
+            self.judge(&held);
+        }
+    }
+
+    /// Judges once more the end of the stage that the place `id` waits on its
+    /// caller for, where flume host's last run recorded it in its last moments
+    /// and a stop ended that run. A place waits on one stage at a time, so of
+    /// two that the stop cut off, each is judged once its place waits on it.
+    pub(crate) fn judge_place(&self, id: &PlaceId) {
+        if lock(&self.watches.stopped).is_none() {
+            return;
+        }
+        if let Some(read) = self.store.read(id) {
+            self.judge(&read.state);
+        }
+    }
+
+    fn judge(&self, held: &HeldState) {
+        use crate::start::Starts;
+        let Some(Stopped { ended, until, by }) = *lock(&self.watches.stopped) else {
+            return;
+        };
+        for start in held.stages.iter().filter_map(|stage| stage.start.as_ref()) {
+            let found = CutOffFound {
+                identity: start.identity.clone(),
+                ended,
+                until,
+                by,
+            };
+            let index = held.index_of(&found.identity);
+            if index.is_some_and(|index| found.explains(held, index)) {
+                self.ask(&held.place.id, found);
+            }
+        }
     }
 
     /// Writes the observation of each start of the place `id` whose record
@@ -801,6 +993,54 @@ mod tests {
             .iter()
             .filter(|line| **line == format!("watch {}", start.identity))
             .count()
+    }
+
+    #[test]
+    fn a_retry_that_names_its_question_runs_alone() {
+        let watches = Watches::default();
+        let (one, two) = (PlaceId::new("one"), PlaceId::new("two"));
+        let named = watches.retries(&one, true).expect("the first");
+        assert!(watches.retries(&one, true).is_none(), "another named");
+        assert!(watches.retries(&one, false).is_none(), "one with no name");
+        assert!(watches.retries(&two, true).is_some(), "another place's");
+        drop(named);
+        let first = watches.retries(&one, false).expect("one with no name");
+        let second = watches.retries(&one, false).expect("another");
+        drop(first);
+        assert!(watches.retries(&one, true).is_none(), "one is under way");
+        drop(second);
+        assert!(watches.retries(&one, true).is_some(), "none is under way");
+    }
+
+    /// caller-acts' "A question answered since a retry read it": the write of a
+    /// retry whose question another one answered takes nothing.
+    #[test]
+    fn a_retry_whose_question_was_answered_writes_nothing() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        world.terminal.kill(&start.identity);
+        engine.settle(Some(&id));
+        let lost = world.store.held(&id).expect("the place");
+        let waiting = lost.waiting.expect("it waits");
+        let question = crate::drive::wait_key(&waiting.on).expect("a question");
+        let taken = || crate::machine::asks::requests::RetryTaken {
+            made: None,
+            question: Some(question.clone()),
+            stage: Some(0),
+            words: None,
+            by: None,
+            forced: false,
+            answer: None,
+            wait: None,
+        };
+        let first = engine.ask_or_why(&id, taken()).expect("the store takes it");
+        assert!(matches!(first, Some(Ok(_))), "{first:?}");
+        let after = world.store.held(&id).expect("the place");
+        let second = engine.ask_or_why(&id, taken()).expect("the store reads");
+        let why = second.expect("the place").expect_err("a second retry");
+        assert!(why.contains("it was answered"), "{why}");
+        assert_eq!(world.store.held(&id), Some(after), "the place's state");
     }
 
     #[test]

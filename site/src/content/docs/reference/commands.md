@@ -14,12 +14,13 @@ sidebar:
 | `flume prompt <place> <stage>` | The standing prompt and the exact prompt a stage would be sent at its next start, starting nothing. |
 | `flume intent [<place>]` | The words of the intent a place serves, and the claims accepted under it. |
 | `flume message <target> <words>` | Leave words at the address of a place's agent, or at a role's, `<stream>/<role>`: a notice tells the agent, and it reads them by `flume inbox`; to an agent kept open for its answer, the answer, `--answers <key>` naming the stop-short it answers. `flume tell` runs it too. |
-| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
+| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer, or the question the retry answers, and `--ask-back` asks back in place of an answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
-| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
+| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, submit the place. Where a statechart's `manual` stage with another after it delivered, start the next stage. |
 | `flume drop <place>` | Give up the place's work, and tidy it. |
 | `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it, where its last stage is `manual` or before its end. |
+| `flume amend <place> …` | Give a place's work an amendment: a claim that rests under its unit got a newer version, and the unit's words changed with it; whole from a file with `--amendment <file>`, or a person's own by its arguments. |
 | `flume priority <place> <n>` | Set the place's priority in the host's queue. |
 | `flume tidy [<place>]` | Remove what is over, for one place or every place. |
 | `flume settle [<place>]` | Move a place, or every place, on; with `--every <time>`, the places where something is pending, as a watch over the host. |
@@ -29,10 +30,11 @@ sidebar:
 | `flume merge <launch> --number <n>` | Ask for the merge of a base place's branch at `--head <commit>`, or take the ask back with `--cancel`, by the place's launch and a number of the caller's own; the same number asked again is the same request; `--drive <drive>` names the drive. |
 | `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, moving its position there, so that delivery and each earlier one owed to it are delivered and pending for it no more. |
 | `flume wake <address>` | Wake a role's address, `<stream>/<role>`: launch its run where none stands, and nothing where an agent already holds it. |
+| `flume kinds check [<folder>…]` | Read the kinds of a working copy, and of each package named, and say each fault for which a launch would refuse to read them. It starts nothing. |
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
 | `flume open [<session>]` | Show a session of a stream's, by the session's name, in its stream's view: a window its terminal app opens, its multiplexer's own app, or the line to run. |
 | `flume relay <place>` | Relay the place's live agent's terminal to a program that carries a person's screen and keys: the screen out and the person's input in, as JSON lines. |
-| `flume host attach --cloud <address> <code>` | Attach this host to an account of a cloud by the attach code its page shows, and write that account's `host.toml` beside flume's configuration. |
+| `flume host attach --cloud <address> <code>` | Attach this host to an account of a cloud by the attach code its page shows, and write that account's `host.toml` beside flume's configuration; `--name` gives the computer its name. |
 | `flume mcp` | Serve flume's status, and its `message`, `launch`, `wake`, `hibernate` and `resume`, over MCP on standard input and output. |
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for, and `--set` asks a set of questions whose answers can be picked. |
 | `flume answered <question> --prompt <key>` | From an agent flume started, whose question is open: record what a person typed in its terminal as the answer. |
@@ -121,6 +123,7 @@ flume launch --kind <kind> --name <name> [--title <title>] [--brief <text> | --b
 | `--intent <name>` | The intent the place serves, by name, which status gives. It chooses no stream and no account: each start takes its conversation's account, else the pool's strategy's pick. Where none is named, the repository and base name the intent. |
 | `--intent-brief <text>` | The words of the intent that `--intent` names, for each stage whose `context` lists `intent`. Where none are given they are those of the claims store the repository binds, where it holds the intent. Words with no `--intent` refuse the launch. |
 | `--intent-brief-file <file>` | The intent's words, read from a file once at the launch. |
+| `--elaboration <id>` | The elaboration that the place runs, by its id, 32 lowercase hexadecimal digits, for a tool that starts elaborations. The place keeps it to its end, and status gives it. Each claim that the place proposes then carries that id ([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). A launch that names none makes a place of no elaboration. |
 | `--drive <id>` | The drive whose store holds the place, by its id. The place takes it where an attachment of the host names it, and the host's own drive, `local`, otherwise, as where none is named. Fixed at the launch: status gives it as the place's `drive`. |
 | `--take-up <head>` | The head of the branch that the launch's kind and name give, which the launch takes up, whoever made it: a commit's full id, the branch's head now, as the refusal of a launch over a branch that stands names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
 | `--id <id>` | An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id ([a launch asked again](#a-launch-asked-again)). |
@@ -302,6 +305,20 @@ why there is none newer. It is left out where the merge queue answered.
 Where flume host has read nothing since it started, the part could not
 be read, and says why.
 
+A place whose work is over, landed, dropped or done, is not read again
+while nobody asks for it by name. Its status says when it was read, in the
+computer's own time zone:
+
+```text
+as read at 2:10 PM
+```
+
+`flume status <place>` reads that place anew. With `--json` the place
+carries `read_at`, in seconds since 1970. Before flume removes a worktree or
+a branch, it reads git again, whatever the status says. A commit made on the
+branch of a landed place after its landing keeps the place until the base
+holds its change.
+
 The host part gives the agents running, the bound, the room and the
 queue, with the starts behind each count, `holding` with `--json`: each
 start's place, stage, identity, its stage's state, its stream, label and
@@ -312,7 +329,20 @@ Each stream's part gives its session, its multiplexer, view, terminal
 app and title, each with where it came from, and its labels, each with
 its starts under it, then each label a start ran under that the stream
 gives no share, with its starts, then the starts of no label, each by
-its place and stage, its account and its observation:
+its place and stage, its account and its observation. The host part says
+the name that the computer goes by, `computer` with `--json`, given by
+its [attach](#flume-host-attach) or by the operating system, and once
+which kinds its settings take
+([`[host]`](/reference/configuration/#host)), `kinds_taken` with
+`--json`, left out where they take every kind. flume host says both
+lines as it starts:
+
+```text
+  this computer's name is studio-deploys
+  this computer's settings take only timber/publish and timber/apply
+```
+
+Each stream's labels read:
 
 ```text
     label operation: owed 2, reserved 0, 2 agents running, 0 waiting
@@ -373,8 +403,9 @@ fix--the-parser-reads-tabs · fix@1 · code · run 2 · waiting on an answer
 **`--binding`** gives, beside the places, the repository the command
 runs in, or the one `--repository` names, as it holds its default
 branch: the `[profiles]` table of its `.config/flume.toml`, the merge
-queue it binds and whether that queue lands the default branch, and each
-kind flume can run there, whether it lands and why a launch of it there
+queue it binds and whether that queue lands the default branch, each
+source of [context](/reference/configuration/#context) with the file
+that sets it and the program that its name finds, and each kind flume can run there, whether it lands and why a launch of it there
 would be refused. It reads the branch as the host's copy of `origin`
 last fetched it, else the repository's own, gives that copy's age, and
 fetches, writes and launches nothing. Where `origin` moved since, run
@@ -392,6 +423,7 @@ repository /src/app
     change: openspec
     merge_queue: none
   merge queue: not ready: .config/flume.toml at main (4f1c2a9) names no merge_queue in its [profiles]
+  context handbook: handbook print, running /opt/bin/handbook; set in .config/flume.toml
   kinds:
     flume/fix@1 lands; refused: the kind flume/fix@1 lands, and no merge queue lands it: …
 ```
@@ -677,15 +709,18 @@ waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)).
 ```sh
 flume retry <place> [--stage <stage>] [--words <words>] [--answers <key>] [--force]
 flume retry <place> --submission
+flume retry <place> [<stage>] --ask-back --words <words> [--picked <json>]
 ```
 
 | Flag | |
 |---|---|
-| `--stage <stage>` | The stage to start again; the current one where none is named. The stages after it run again in order. |
+| `--stage <stage>`, or `<stage>` after the place | The stage to start again; the current one where none is named. The stages after it run again in order. |
 | `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
-| `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). |
+| `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). Or the key or the id of the question of another wait, a lost stage's among them, with no words needed: taken only while that question takes a retry, so a second retry naming it starts nothing. |
 | `--force` | End an agent of the place that is not quiet. |
-| `--submission` | Submit the place's head again, starting no agent. |
+| `--submission` | Submit the place's head again, starting no agent. Refused while a stage of the kind is still to come, naming it. |
+| `--ask-back` | Ask back on the question that the stage's agent stopped short with, in place of an answer: `--words` says what you ask. |
+| `--picked <json>` | What you had picked in the set before you asked back, in the form of its answers (`flume answered --help`). It is kept beside your words, and is no answer. |
 
 A place runs the agents of one stage entry at a time. A retry ends each
 agent that runs in the place first, as `flume stop` ends one, each
@@ -713,7 +748,18 @@ agent's prompt.
 A retry with `--words` naming a stage whose agent hibernated waiting on
 its answer is that answer: it resumes the agent's session with the
 question and the words, its starts unchanged. A retry of any other
-hibernating stage starts it afresh, carrying no conversation.
+hibernating stage starts it afresh, carrying no conversation. Where that
+stage is a talk, or its resume waited for room, the answer names the session
+that was left, which `flume resume` would have gone on with, and the
+transcript of that session is kept.
+
+A retry with `--ask-back` ends the question with no answer and gives your
+words to the agent, in its session as an answer goes. The agent is told
+that nothing is answered, and how it asks the same set again with a reply.
+What the stage made before you asked back still counts. It is refused
+where no agent asked anything, as where flume ended the stage itself, and
+where `--picked` names an option or a question that the set does not have
+([asking back](/guides/callers-and-waits/#asking-back)).
 
 On a place of a statechart kind, `--stage` names one session by its
 name, as `stages.test#1/2`, and starts that session again alone: the
@@ -739,6 +785,7 @@ A retry with `--submission` answers by what became of the submit:
 | The submit | The answer | Exit |
 |---|---|---|
 | the merge queue took the place's head, gave its open entry back, or holds it landed | done, with the place's status | `0` |
+| a stage of the kind is still to come | refused: `not submitted: <stage> is still to come`; nothing is sent or kept, and flume submits the place by itself once each stage has delivered | `1` |
 | the merge queue refused it, or flume could not make it | refused, with the words | `1` |
 | flume host gave no answer | refused: it is not known yet whether the submit was made, and `flume status <place>` says once a settle has read it | `1` |
 
@@ -775,6 +822,7 @@ answer is refused.
 ```sh
 flume stop <place> [--force]
 flume finish <place> [--owes-nothing] [--force]
+flume finish <place> --later-stages <run|skip> --boom-entry <number> [--by <name>] [--force]
 flume drop <place> [--force]
 flume done <place> [--force]
 ```
@@ -782,12 +830,18 @@ flume done <place> [--force]
 | Command | Ends the agent, then |
 |---|---|
 | `stop` | nothing more: the stage waits for a retry or a drop |
-| `finish` | the conversation, or the stage that waits on its question, counts as delivered |
+| `finish` | the conversation, or the stage that waits on its question, counts as delivered; the `manual` last stage of a kind that lands, which delivered, is finished, and the place is submitted; a statechart's `manual` stage with another after it, which delivered, passes, and the next stage starts |
 | `drop` | starts nothing more and tidies the place |
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
 
-`drop` also withdraws each claim that the place proposed and nobody
-answered yet, in the name that proposed it. Where Boom cannot be read,
+`drop` also withdraws each claim that the place proposed under its own id
+and that a person did nothing on yet, in the name that proposed it. It says
+so first: "Its 2 rules that wait are taken back." A claim that a person
+answered, or wrote a note on, sent or not, stays. An open elaboration goes
+on after a drop of its place, so what waits for you there stays, and only its
+drafts are withdrawn: what its agent proposed and the place never waited with.
+Where Boom
+cannot be read,
 the drop still stands: flume keeps the place, `flume status` says that
 the withdrawal is still owed and why, and each settle asks it again. A
 place that a newer try of its launch replaces keeps its drafts for the
@@ -828,6 +882,22 @@ next stage starts, or the place is submitted. Where its branch holds
 nothing that its base lacks, the place is over as `done` and nothing is
 submitted. A stage whose deliverable exists counts as delivered all the
 same.
+
+A place of an elaboration is refused a `finish` that gives no facts of a
+close, with `--force` too, since the end of a place ends no elaboration.
+Close the elaboration on its page or with Rollway's command. On a drive
+with no cloud, Rollway's command runs `finish` with both facts:
+
+| Option | What it gives |
+|---|---|
+| `--later-stages <run\|skip>` | whether the stages after the talk run; `skip` ends the place at once, as dropped |
+| `--boom-entry <number>` | the newest entry of Boom's log as the elaboration closed, or `0`; a note sent in a later entry opens the elaboration again |
+| `--by <name>` | who closed it |
+
+One of the first two alone is refused, and so are both on a place of no
+elaboration. The first close of a place counts, and a second one changes
+nothing. [What a close does](/guides/callers-and-waits/#closing-an-elaboration)
+is the same from the page and by `finish`.
 
 `drop` first withdraws what the merge queue holds of the place
 ([A dropped place leaves the queue](/guides/merge-queue/#a-dropped-place-leaves-the-queue)).
@@ -888,6 +958,90 @@ A take is refused, naming why, for a place that is no base place, while
 the base place's submission is open or its fix is live, and once its
 work is over. Asked while a take is open, it answers that take and
 submits nothing.
+
+## `flume amend`
+
+```sh
+flume amend <place> --amendment <file> [--json]
+flume amend <place> --claim <name>@<version> --replaces <name>@<version> --change <words> [--id <id>] <words>
+```
+
+Gives a place's work an amendment. A claim that rests under the place's
+unit got a newer version, and the unit's words changed with it. flume
+keeps the amendment with the place, whole and in the order that they
+come, and gives it to the place's agents ([an amendment of the
+unit](/guides/callers-and-waits/#an-amendment-of-the-unit)).
+
+`--amendment` takes a whole one from a file, or from standard input for
+`-`, and keeps it as it is. It holds exactly these fields:
+
+```json
+{
+  "id": "5f0c91b7d245ae0c91b7d245ae0c91b7",
+  "follows": null,
+  "made_by": null,
+  "claims": [{ "claim": "a-lock-is-one-files@5ae0c91b7d24", "replaces": "a-lock-is-one-files@4f0d6b7c8a91" }],
+  "words": "The unit's new words, whole.",
+  "change": "What to change in the work."
+}
+```
+
+- `id`: 32 lowercase hexadecimal digits, made at random.
+- `follows`: the id of the amendment before it, or `null` for the first.
+- `made_by`: the planning run that made it, by its place's id in flume's
+  store, or `null` for a person's own.
+- `claims`: at least one claim, each with its newer version and the
+  version that this replaces, as the claim's name, `@` and 12
+  hexadecimal digits.
+- `words` and `change`: 1 to 8000 characters each. Both may name a path of
+  the computer. flume keeps it as written, and the agent reads it so. The
+  drive's store holds it too, so it reaches the drive's cloud.
+
+The other form is a person's own. Its last argument is the unit's new
+words, whole. `--claim` and `--replaces` repeat, in pairs. flume draws
+the id, unless `--id` gives it, and has the amendment follow the newest
+one that the place keeps. Its answer gives the id and says which agent
+gets the amendment next. Where the merge queue has the work, it says
+that the work can land without the amendment:
+
+```console
+$ flume amend fix--parser --claim a-lock-is-one-files@5ae0c91b7d24 --replaces a-lock-is-one-files@4f0d6b7c8a91 --change "Take the lock on the file." "Lock the file, and not its folder."
+kept the amendment 5f0c91b7d245ae0c91b7d245ae0c91b7: no agent has it: it waits for the running agent's confirm
+```
+
+The command refuses an amendment past this form before it asks flume
+host. It names the field or the argument with its limit, and never
+repeats the value. The same id again writes nothing and gets the same
+answer, so the command is safe to run again.
+
+With `--json`, both forms print the published answer alone, and nothing
+of the amendment's words:
+
+| Answer | Exit | What it says |
+|---|---|---|
+| `{"answer":"kept","queued":false}` | 0 | flume keeps it with the place. With `queued` `true` the work was in the merge queue as it was kept, so it can land without the amendment |
+| `{"answer":"refused","reason":"landed"}` | 1 | the place's work landed; `ended` where its work ended in another way |
+| `{"answer":"not_kept","reason":"secret_in_words"}` | 1 | the amendment itself keeps flume from holding it, and the same id never gets another answer until its fault is gone |
+
+The reasons of `not_kept` are:
+
+- `secret_in_words` and `secret_in_change`: the words hold a secret, or a
+  value shaped as one;
+- `path_in_words` and `path_in_change`: the published form has them, and
+  flume never gives them, since both may name a path;
+- `no_agent`: the place runs no agent of a unit, as a base place, a
+  role's place or a kind of commands alone;
+- `follows`: it follows an amendment that the place does not keep;
+- `other`: any other fault of the amendment, such as a path of the computer
+  among its claims.
+
+Without `--json` the command explains the reason, and flume's log does
+too. Neither repeats the value.
+
+What is no fault of the amendment, a place that flume does not hold or a
+store that takes no event, is flume's own refusal,
+`{"refused":{"refusal":{"reason":…}}}`, with exit 1. The two differ in
+their top key.
 
 ## `flume priority`
 
@@ -1010,14 +1164,21 @@ flume host [--every <bound>]
 flume's resident, which the host's service manager runs and keeps
 running, one on a host. What happens to one place settles that place at
 once and no other: a change in the merge queue the places on the branch
-that changed, and an agent's end the agent's place. A place that waits
+that changed, and an agent's end the agent's place. While flume host can't reach
+the merge queue, it tries again once a minute, and no place is settled for it.
+Once the queue is back, each place that waits on it is settled once. A place that waits
 for a time, as one whose agent works waits a minute, is settled as that
 time comes. A place whose settle still runs is passed over then. A stage
-that waits for room starts as room comes free.
+that waits for room starts as room comes free. A place whose work is over
+and that is kept for files nobody committed is settled once a minute.
+That settle first reads the place's folder. While something there keeps
+the place, it ends at that read. Once nothing does, it goes on and
+removes the place. Your `flume tidy` settles it at once.
 
 Every `<bound>`, a minute by default, flume host looks over all places in
 its memory. A look finds what moved and nobody announced, and flume's log
-then names the place and what was missed.
+then names the place and what was missed. A look also settles each base
+place whose branch or base was moved by hand, which no event tells of.
 
 Each settle of a place runs in the place's own task, so a place whose
 settle waits on the merge queue or another tool holds no other place and
@@ -1416,9 +1577,31 @@ agent's terminal goes, when the 8 hours pass, when the member's key no
 longer stands, or when flume host stops. Where the cloud names version 10,
 flume host says once on each connection that this computer relays
 terminals, as `{"id": …, "name": "v10.Terminals", "args": {"relays": true}}`.
+It says too that it takes [amendments](#flume-amend), as
+`{"id": …, "name": "v10.Amendments", "args": {"takes": true}}`.
 It reads the computer's key from its credential store again for each ask.
 While the store is locked it refuses the ask and says why in one line, and
 once the store is open the next ask is answered.
+
+The cloud sends an amendment of a place's unit as
+`{"id": …, "name": "v10.Amendment", "args": {"drive": …, "place": …, "amendment": {…}}}`,
+the place by its id in the drive's store. flume host keeps it as
+[`flume amend`](#flume-amend) does, those of one connection in the order
+that they came, and answers each on that connection by its id, as
+`{"id": …, "name": "v10.AmendmentAnswered", "args": {"drive": …, "place": …, "amendment_id": …, "answer": {"answer": "kept", "queued": false}, "at": …}}`.
+It answers `kept` only once the drive's store holds the amendment, and
+one sent again in the same way. For a place that the computer holds no
+more, it answers from what the drive's store holds of it: `kept`,
+`refused` with `landed`, or `refused` with `ended`, the last two only
+where the store shows that end. One that is not kept stops none after
+it. A fault of the computer, as a store that takes no event, an
+amendment of a drive that the account's `host.toml` does not name, one
+of a place whose work goes on and that this computer does not hold, and
+one of a place that the computer's copy of the drive's store does not
+know, since that copy can be behind, get no answer: one line names the
+place and the amendment's id and why, and the cloud sends the amendment
+again on a later connection.
+No line holds an amendment's words.
 
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
@@ -1455,10 +1638,11 @@ settings differ.
 flume host leaves unread each frame of the cloud's that it does not
 take: one that is not text holding one JSON object with exactly `id`,
 `name` and `args`, one that names a message other than `v2.Drives`,
-`v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`,
-as `v6.DriveFollows`, which the cloud sends no more, and
-`v8.DrivePhases`, or one whose `args` its schema refuses. It says one line for each, naming the account and
-the check it failed, and the socket stays open.
+`v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`,
+`v10.RelayAsked`, `v10.RelayKeys`, `v10.RelayLeft` or `v10.Amendment`, as `v6.DriveFollows`, which the cloud sends no more,
+or one whose `args` its schema refuses. It says one line for each, naming the account and
+the check it failed, and the socket stays open. It passes over a
+`v8.DrivePhases`, which it has no use for, with no line.
 
 flume host sends a WebSocket ping on each socket every 30 seconds, and
 no message of its own to keep it. A socket that gives no frame within
@@ -1477,7 +1661,8 @@ and why:
 - no statement can be signed for the account, as for a key the
   credential store does not keep;
 - the cloud closes the socket with `1008`, for a frame it does not
-  take;
+  take, as an older cloud does at `v10.Amendments` ([an older
+  cloud](/guides/callers-and-waits/#an-older-cloud));
 - the cloud closes the socket with `1000`, as it does once a newer
   connection of the host replaced this one.
 
@@ -1552,7 +1737,7 @@ flume host: workspace removed at /home/me/Code/work.code-workspace: its drive wo
 ### `flume host attach`
 
 ```sh
-flume host attach --cloud <address> <code> [--new-key]
+flume host attach --cloud <address> <code> [--name <name>] [--new-key]
 ```
 
 Attaches this host to an account of a cloud by the attach code the
@@ -1578,7 +1763,33 @@ order, so a refusal spends no code:
 4. the `accounts` folder is there, or is made;
 5. the host has a credential store, and the store reads the key it
    keeps for the code's account;
-6. the machine has a name.
+6. the computer has a name, and `--name` gives it no second one.
+
+A computer goes by one name, on the cloud's page and in what flume
+records. `--name` gives it at the first attach; without it, the name is
+the operating system's. Each account's `host.toml` keeps it as
+`host_name`, and a new name of the operating system changes nothing. A
+name is 1 to 255 characters of one line.
+
+Two users of one computer are two computers of a drive: each user runs
+its own flume host, with its own configuration. Both have the operating
+system's name, so give each a name of its own:
+
+```sh
+flume host attach --cloud <address> <code> --name studio-agents
+```
+
+flume cannot see the name that another user or another computer attached
+under, so check the names on the account's page. [`flume
+status`](#flume-status) says the name that this computer goes by, and
+which kinds of work it takes, before you attach it and after.
+
+The cloud keeps the name that a computer first attached under. So a
+`--name` other than that one is refused, in a line that says what to do.
+With `--new-key` the computer attaches as a new one, under the name
+given; remove the earlier one on the account's page. A computer has one
+name for every account. Where a new key leaves the account two computers
+of one name, the answer names the earlier one, to remove.
 
 The host's key for an account is a key pair made on the host. Its
 private half lies in the host's credential store alone, under the name
@@ -1597,8 +1808,8 @@ replaced and a refused attach leaves every key as it was.
 
 The attach makes one try. Once the cloud attaches the host, the command
 keeps the key and writes that account's `host.toml` whole: the host's
-id, its account, the cloud's origin, each drive, and each key of a
-tool's own that the account's earlier file held. It writes no other
+id, its account, the cloud's origin, each drive, the computer's name,
+and each key of a tool's own that the account's earlier file held. It writes no other
 file, and copies nothing from one account's file to another's. Where
 the cloud's answer names another account than the code's, it keeps no
 key and writes no file, and says so. Where the cloud attached the host
@@ -1606,8 +1817,10 @@ and its key could not be kept, or its file could not be written, the
 refusal says so, and a new code attaches it again.
 
 With `--json` the answer is
-`{"attached":{"host":"hst-…","account":"…","cloud":"https://…","drives":[{"id":"…","name":"…"}],"file":"…/flume/accounts/<account>/host.toml"}}`,
-a drive's `name` left out where the cloud gave none. A refusal is
+`{"attached":{"host":"hst-…","account":"…","cloud":"https://…","drives":[{"id":"…","name":"…"}],"file":"…/flume/accounts/<account>/host.toml","name":"studio-agents"}}`,
+a drive's `name` left out where the cloud gave none, and `same_name`
+beside them, the id of the host that this computer was, where the
+account holds the name for that one too. A refusal is
 `{"refused":{"refusal":{"reason":"…"}}}`, with the cloud's words or
 the check that failed. No answer holds the code. It exits `0` once the
 host is attached, `1` when refused, and `2` for a usage error: no
@@ -1634,7 +1847,7 @@ members' moves, the live controls and the requests to merge. With or without `--
 the document:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "merge_requests": [{"launch": "spring-7", "request_number": 1, "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "at": "…", "canceled": false, "open": false, "statuses": [{"status": "queued", "place": "4bf9…", "active_places": [], "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "reason": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
+{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […], "amendments": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "merge_requests": [{"launch": "spring-7", "request_number": 1, "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "at": "…", "canceled": false, "open": false, "statuses": [{"status": "queued", "place": "4bf9…", "active_places": [], "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "reason": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 A host that is not attached serves `local` alone, so the document printed holds
@@ -1677,7 +1890,10 @@ Each place's `id` is its id in the store, the `store_id` that
 and base, and when it was launched. Its `ended` gives why its work
 ended, `landed`, `dropped`, `done` or `refused`, the commit that landed,
 and when flume read or took it, and is `null` while its work goes on.
-The store keeps a place once it is tidied. The command
+Its `amendments` gives each [amendment](#flume-amend) of its unit whole,
+in the order kept, as `flume status` gives them. The store keeps a place
+once it is tidied, so it gives the amendments of a place that was removed
+too. The command
 builds no core and opens no store. Where no flume host answers on its socket, it is
 refused, naming the socket and the host's service manager.
 
@@ -2022,6 +2238,33 @@ With `--json` the answer is `{"woken":{…}}` for a run and
 `{"held":{…}}` for an agent that holds the address, as the [state
 reference](/reference/state/#the-answer-of-flume-wake-json)
 gives them.
+
+## `flume kinds check`
+
+```sh
+flume kinds check [<folder>…]
+```
+
+Reads the kinds of the working copy that the command runs in, or of
+`--repository`'s, from its files as they stand, committed or not. It
+reads `.config/flume.toml` with its `[agents]`, and each folder named: a
+package, `<name>@<version>`, or a folder that holds packages. It needs no
+flume host, starts nothing and writes nothing, so a repository's own
+checks can run it.
+
+It exits `0` and names each kind where all of them read. Otherwise it
+exits `1` and names every fault at once: the file, the table, the key or
+the tool, and the closest one that flume knows.
+
+```console
+$ flume kinds check kinds
+repo/review@2 reads
+$ flume kinds check kinds
+refused: the package repo/review@2 at /w/kinds/review@2/kind.toml: kinds.review.stages[0].agents[0].modle: is no key of kinds.review.stages[0].agents[0]; the closest is model
+```
+
+It reads what a declaration says. What a launch resolves on its host, such
+as the agent's program or the base, only the launch checks.
 
 ## `flume kinds lock`
 

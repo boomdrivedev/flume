@@ -33,7 +33,7 @@ A settle SHALL hibernate the running conversation of a stage whose kind hibernat
 
 #### Scenario: A stage whose kind does not hibernate it
 
-- **WHEN** a conversation of a kind that does not declare it hibernates is quiet for a day
+- **WHEN** a conversation of a kind that does not declare it hibernates, of no open elaboration, is quiet for a day
 - **THEN** it is never hibernated, and runs as a conversation does (109, 212)
 
 #### Scenario: Two settles at once
@@ -187,6 +187,24 @@ that does not begin is read (49, 146, 161, 179, 213).
 - **WHEN** a resumed agent stops before it says it started
 - **THEN** it is recorded so, and the stage starts afresh with flume's words and the resume's words, carrying nothing (146, 213)
 
+### Requirement: A message's resume starts behind the message
+
+Where a watch keeps the host, a message that resumes a hibernating stage SHALL be answered once the stage waits for room, and `flume host` SHALL start the resume as it starts each stage that waits. Where no watch keeps the host, the act SHALL start it itself (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: A message to a talk while the claim store stays silent
+
+- **WHEN** the unit test `a_silent_claim_store_holds_no_message_to_a_talk_and_no_other_start` messages a hibernating talk whose claim store holds every ask, has the waiting stages started, and then lets the store answer
+- **THEN** the message is answered while the store is silent, and the talk resumes once with a prompt that holds the words once
+
+### Requirement: A refused resume keeps its session
+
+Where the start of a resume, or of a retry that carries a lost conversation, is refused, the place SHALL keep the session that it was to go on with and the words that it was to be given, also once flume host starts again. The next retry SHALL go on with that session, its prompt those words and then the retry's (`a-resume-goes-on-with-the-hibernating-stages-own-session`).
+
+#### Scenario: A send back whose resume was refused
+
+- **WHEN** ada sends `a@1` back while the terminal refuses the program, flume host starts again, and draft is retried with words once the terminal starts it
+- **THEN** draft's own session resumes, and its prompt gives ada's notes and then the retry's words
+
 ### Requirement: A resumed stage is a running stage
 
 A resumed stage's stop check, its quiet limit and working past it SHALL
@@ -223,7 +241,7 @@ session, as any tidy does (52, 64, 114, 207, 212; core.18).
 
 ### Requirement: A delivery resumes a role whose place hibernates
 
-What is unread at the address of a place whose current stage hibernates, a role's or its agent's own, SHALL resume it by `delivery`: its start SHALL claim it under the resume's identity, its prompt those deliveries, then the way to stop short, or flume's bare resume's words where none is unread then; recorded handed by `session-start` once received and let go where never begun (146, 213, 214). A stage that waits on its answer SHALL be resumed by that answer alone.
+What is unread, but an amendment, at the address of a place whose current stage hibernates, a role's or its agent's own, SHALL resume it by `delivery`: its start SHALL claim it under the resume's identity, its prompt those deliveries, then the way to stop short, or flume's bare resume's words where none is unread then; recorded handed by `session-start` once received and let go where never begun (146, 213, 214).
 
 #### Scenario: Two messages and an end while asleep
 
@@ -239,6 +257,15 @@ What is unread at the address of a place whose current stage hibernates, a role'
 
 - **WHEN** a delivery the resume was put waiting for is collected by the address's `flume inbox` before the resume's start fills its prompt, and nothing else is pending
 - **THEN** the resume's prompt is flume's words for a bare resume, then the way to stop short
+
+#### Scenario: An amendment's message left unread
+
+- **WHEN** the engine scenario `amendments: an unread message of one resumes nothing` has a caller hibernate a stage by force whose agent has an amendment's message unread, and settles
+- **THEN** nothing is resumed, and the prompt of the next resume ends with the amendment
+
+### Requirement: An answer alone resumes a stage that waits on it
+
+A stage whose agent hibernated on its question SHALL be resumed by the answer alone, and SHALL get what is unread at its address after that answer. The talk of an open elaboration SHALL also wake at a message, its question still open, as proposing-stages says (42, 214).
 
 #### Scenario: A hibernated agent waiting on its answer
 

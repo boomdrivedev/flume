@@ -12,6 +12,8 @@
 //! submission and recording each step for a caller's watch. Every answer
 //! read back is read through flume's own binary where the scenario allows.
 
+#[path = "amendments.rs"]
+mod amendments;
 #[path = "../profiles/long_names.rs"]
 mod long_names;
 #[path = "../profiles/session_addresses.rs"]
@@ -21,6 +23,8 @@ mod silent_queue;
 
 #[path = "cut_off.rs"]
 mod cut_off;
+#[path = "../profiles/two_computers.rs"]
+mod two_computers;
 
 use crate::common::{self, git, Repository, Scratch};
 use flume::commands;
@@ -244,9 +248,17 @@ impl MergeQueue for StandInQueue {
     fn copies(&self, _repository: &str) -> CopiesRead {
         CopiesRead::Read { copies: vec![] }
     }
-    fn open(&self, _repository: &str, _branch: &str, _base: &str) -> BranchOpened {
-        BranchOpened::Refused {
-            reason: "the stand-in queue opens nothing".into(),
+    /// The branch made in the repository at its base. It runs in flume
+    /// host's process, whose home stays, so it takes no helper of the tests'.
+    fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
+        let _ = Command::new("git")
+            .args(["-C", repository, "branch", branch, base])
+            .status();
+        match self.base_held(repository, branch) {
+            BaseRevision::At { revision } => BranchOpened::Made { revision },
+            other => BranchOpened::Refused {
+                reason: format!("{other:?}"),
+            },
         }
     }
     fn close(&self, _repository: &str, _branch: &str, _into: &str) -> BranchClosed {
@@ -426,6 +438,10 @@ impl Place for Inside {
     }
     fn remove(&self, place: &PlaceRef) -> Removed {
         self.0.remove(place)
+    }
+
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.0.let_go(place)
     }
     fn remove_branch(
         &self,
@@ -1565,6 +1581,66 @@ fn flume_host_stops_while_its_merge_queue_is_silent() {
         .expect("the client's ask ends with flume host");
 }
 
+/// settling's "A real flume host that is stopped": the stop of the program
+/// itself writes the end, so the next run reads it in the store.
+#[test]
+fn a_stopped_flume_host_leaves_the_end_of_its_watch() {
+    let user = common::resident::user_scratch();
+    let host = Host::with_no_flume_host("watch-end", &user);
+    let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+    let now = || {
+        let since = std::time::SystemTime::UNIX_EPOCH.elapsed();
+        since.expect("the host's clock").as_secs()
+    };
+    // What the watches of flume host say, in order, once it holds `count`.
+    let watches = |count: usize| {
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let read = host.drives().host_records().own_records(0);
+            let read = read.expect("the records of the host's store");
+            let of_watches: Vec<(String, Value)> = read
+                .iter()
+                .map(|(_, event)| (event.name().to_string(), event.args()))
+                .filter(|(name, _)| name.contains("Watch"))
+                .collect();
+            if of_watches.len() >= count {
+                return of_watches;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "{count} records of a watch did not come: {of_watches:?}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let names = |of: &[(String, Value)]| -> Vec<String> {
+        of.iter().map(|(name, _)| name.clone()).collect()
+    };
+
+    let first = flume_host_served(&host, &user, flume);
+    let begun = watches(1);
+    assert_eq!(names(&begun), ["v1.WatchStarted"]);
+    assert!(begun[0].1["by"].is_null(), "flume's own: {begun:?}");
+    let before = now();
+    first.stop();
+    let after = now();
+
+    // The next run's first look begins a watch after that end. A run that is
+    // killed writes none, so the run after it begins one with no end before.
+    let second = flume_host_served(&host, &user, flume);
+    let read = watches(3);
+    let ended = ["v1.WatchStarted", "v1.WatchFinished", "v1.WatchStarted"];
+    assert_eq!(names(&read), ended);
+    let at = read[1].1["at"].as_str().and_then(rfc3339_read);
+    let at = at.unwrap_or_else(|| panic!("the time of the end: {read:?}"));
+    assert!((before..=after).contains(&at), "{before} {at} {after}");
+    second.kill();
+    let third = flume_host_served(&host, &user, flume);
+    let read = watches(4);
+    assert_eq!(names(&read[3..]), ["v1.WatchStarted"]);
+    third.stop();
+}
+
 #[test]
 fn flume_host_writes_why_it_ends() {
     // flume host ends its run through weir-resident's: its log's last line
@@ -2101,6 +2177,41 @@ fn acme_host(label: &str) -> (Host, PathBuf) {
     write_package(&acme, "lint", 1, false, "Lint");
     declare_source(&host, "acme", &acme);
     (host, acme)
+}
+
+/// command-line's "No flume host" of `flume kinds check`: it reads the
+/// working copy with no flume host, exits 1 naming the key and the closest
+/// one, and 0 with each kind once the key is right, and leaves nothing.
+#[test]
+fn kinds_check_reads_a_working_copy_with_no_flume_host() {
+    let (host, _) = acme_host("kinds-check");
+    let repository = repository("kinds-check", None);
+    let folder = repository.dir.join("kinds/tidy@1");
+    std::fs::create_dir_all(folder.join("prompts")).expect("the package's folder");
+    std::fs::write(folder.join("prompts/code.md"), "{{brief}}").expect("its prompt");
+    let written = |key: &str| {
+        std::fs::write(
+            folder.join("kind.toml"),
+            format!(
+                "[kinds.tidy]\nversion = 1\nbranch = \"tidy\"\n\n[[kinds.tidy.stages]]\nname = \"code\"\nprompt = \"prompts/code.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {key} = \"opus\" }}]\n"
+            ),
+        )
+        .expect("its declaration");
+    };
+    let check = || host.flume(&repository.dir, &["kinds", "check", "kinds", "--json"], &[]);
+    written("modle");
+    let refused = check();
+    assert_eq!(refused.code, 1, "{}", refused.text);
+    assert!(
+        refused.text.contains("agents[0].modle") && refused.text.contains("the closest is model"),
+        "{}",
+        refused.text
+    );
+    written("model");
+    let read = answered(&check(), 0);
+    let kinds = read["checked"]["kinds"].as_array().expect("the kinds");
+    assert!(kinds.contains(&"repo/tidy@1".into()), "{read}");
+    assert!(!host_lock(&host).exists(), "it wrote a lock");
 }
 
 #[test]
@@ -3683,7 +3794,7 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         (
             &json!("main, as the brief names it."),
             &json!("member-7f3a"),
-            &json!(["answer", "retry", "drop"])
+            &json!(["answer", "retry", "drop", "ask"])
         ),
         "{question}"
     );
@@ -3772,7 +3883,7 @@ fn a_members_hold_is_answered_not_done() {
     let repository = repository("member-holds", None);
     let dir = &repository.dir;
     let (place, stored, question) = a_fix_asking(&host, &repository);
-    assert_eq!(question["moves"], json!(["answer", "retry", "drop"]));
+    assert_eq!(question["moves"], json!(["answer", "retry", "drop", "ask"]));
     let made = Event::read(
         "v1.MoveMade",
         json!({
@@ -4520,6 +4631,45 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
         !word_text.contains(&own_id) && !word_text.contains(&matched_id),
         "{word_text}"
     );
+}
+
+/// command-stages' "A program that is missing", under the launcher itself.
+#[test]
+fn a_command_whose_program_is_missing_ends_with_its_name_and_where_it_was_looked_for() {
+    let host = Host::of_flume("missing-program");
+    let repository = repository("missing-program", None);
+    let kinds = moving_kinds(&host, "#!/bin/sh\n");
+    let declared = std::fs::read_to_string(&kinds).expect("the declaration");
+    let named = declared.replace("\"bin/move\", \"{{params}}\"", "\"no-such-mover\"");
+    assert_ne!(named, declared, "the command was not replaced");
+    std::fs::write(&kinds, named).expect("the declaration");
+    let launched = host.flume(
+        &repository.dir,
+        &[
+            "launch", "--kind", "moving", "--name", "a", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "moving--a");
+    let line = printed_line(&host, &place, "main.move#1/1");
+    run_as_a_person(&host, &repository.dir, &line);
+    let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
+    let read = |file: &str| std::fs::read_to_string(ran_in.join(file)).expect("a file of the run");
+    let word: Value = serde_json::from_str(&read("launched.json")).expect("the word's JSON");
+    assert_eq!(word["missing"]["program"], json!("no-such-mover"), "{word}");
+    let looked_in = word["missing"]["looked_in"].as_str().expect("the folders");
+    assert!(looked_in.split(':').any(|dir| dir == "/usr/bin"), "{word}");
+    assert_eq!(read("code"), "127\n");
+    let said = format!("its program no-such-mover is in no folder of its PATH, {looked_in}");
+    assert!(read("output.log").contains(&said), "{}", read("output.log"));
+    let settled = host.flume(&repository.dir, &["settle", &place], &[]);
+    assert_eq!(settled.code, 0, "{}", settled.text);
+    let status = host.flume(&repository.dir, &["status", &place], &[]);
+    assert!(status.text.contains(&said), "{}", status.text);
+    // The folders of the PATH can hold any word, so they are left out.
+    let rest = status.text.replace(looked_in, "");
+    assert!(!rest.contains("equip"), "{rest}");
 }
 
 /// A scratch `amp` in `bin` that writes its arguments, its environment

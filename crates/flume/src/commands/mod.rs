@@ -9,6 +9,7 @@
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields),
 //! and none names a tool (code-outside-a-profile-names-no-tool).
 
+mod amend;
 pub mod asked;
 pub mod launch;
 pub mod mcp;
@@ -19,6 +20,7 @@ pub mod relay;
 use crate::git::ChildCall;
 use asked::{Caller, CommandAsk};
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use flume_core::amendments::AmendmentAnswer;
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, MergeAsk, Retry, WaitFor};
 use flume_seams::limits::Address;
 use flume_seams::{
@@ -111,6 +113,12 @@ enum HostCommand {
         /// key is kept in place of the earlier one.
         #[arg(long)]
         new_key: bool,
+        /// The name this computer goes by, for the cloud and in what flume
+        /// writes, in place of the operating system's. Two users of one
+        /// computer are two computers, and each needs a name of its own. The
+        /// first attach gives the name, and the computer keeps it.
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
     },
 }
 
@@ -207,7 +215,10 @@ enum Command {
     Stop(Forced),
     /// End a conversation, or a stage that stopped short on a question and
     /// owes nothing more; either then counts as delivered. A stage whose
-    /// deliverable does not exist is refused without `--owes-nothing`.
+    /// deliverable does not exist is refused without `--owes-nothing`. Where
+    /// the manual last stage of a kind that lands delivered, submit the
+    /// place. Where a statechart's manual stage with another after it
+    /// delivered, start the next stage.
     Finish {
         #[command(flatten)]
         forced: Forced,
@@ -218,6 +229,23 @@ enum Command {
         /// refuses the finish.
         #[arg(long)]
         owes_nothing: bool,
+        /// Close the elaboration that the place runs, and say whether the
+        /// stages after its talk run: `run`, or `skip` to end the place at
+        /// once. Together with `--boom-entry`.
+        #[arg(
+            long,
+            value_enum,
+            value_name = "run|skip",
+            conflicts_with = "owes_nothing"
+        )]
+        later_stages: Option<LaterStages>,
+        /// The newest entry of Boom's log as the elaboration closed, or 0.
+        /// Together with `--later-stages`.
+        #[arg(long, value_name = "NUMBER", conflicts_with = "owes_nothing")]
+        boom_entry: Option<u32>,
+        /// Who closed the elaboration.
+        #[arg(long, value_name = "NAME")]
+        by: Option<String>,
     },
     /// Give up the place's work.
     Drop(Forced),
@@ -245,6 +273,9 @@ enum Command {
     /// works.
     Retry {
         place: String,
+        /// The stage to start again, as `--stage` names it.
+        #[arg(value_name = "STAGE", conflicts_with_all = ["stage", "submission"])]
+        named: Option<String>,
         /// The stage to start again; the current one where none is named.
         #[arg(long, conflicts_with = "submission")]
         stage: Option<String>,
@@ -262,9 +293,30 @@ enum Command {
         /// status give it: taken only while the place waits on that
         /// stop-short and only once, with words and naming its stage, and
         /// otherwise refused, before any agent is ended, naming the answer
-        /// it took or the move the place waits on now.
+        /// it took or the move the place waits on now. Or the question that
+        /// the retry answers, by its key or its id in flume's store, a lost
+        /// stage's among them, which needs no words: taken only while that
+        /// question takes a retry, so a second retry that names it starts
+        /// nothing.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
+        /// Ask back on the question that the stage's agent stopped short
+        /// with, in place of an answer: `--words` says what. The question
+        /// ends with no answer, and the agent goes on in its session, told
+        /// that nothing is answered and how it asks the same questions again
+        /// with a reply. What it made before still counts. Refused where no
+        /// agent asked anything, as where flume ended the stage itself.
+        #[arg(
+            long,
+            requires = "words",
+            conflicts_with_all = ["submission", "force", "answers"]
+        )]
+        ask_back: bool,
+        /// What you had picked in the set before you asked back, as the JSON
+        /// of its answers (`flume answered --help` gives the form). It is
+        /// kept beside what you asked, and is no answer.
+        #[arg(long, value_name = "JSON", requires = "ask_back")]
+        picked: Option<String>,
     },
     /// Remove what is over.
     Tidy { place: Option<String> },
@@ -350,6 +402,13 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         answers: Option<PathBuf>,
     },
+    /// Give a place's work an amendment: a claim that rests under its unit
+    /// got a newer version, and the unit's words changed with it. The agent
+    /// that works gets it as a message, and each agent that starts later in
+    /// its prompt; the place is submitted only once an agent has it. With
+    /// `--json` it prints the published answer alone. Exits 0 where the
+    /// amendment is kept, and 1 otherwise.
+    Amend(Box<amend::AmendArgs>),
     /// Set the place's priority.
     Priority {
         place: String,
@@ -590,16 +649,38 @@ enum Command {
         /// A location, or `<kind>--<name>` in the repository.
         place: String,
     },
-    /// The kinds a lock records, by which a kind from outside flume and
-    /// the repository runs.
+    /// A repository's kinds checked, and the kinds a lock records, by which
+    /// a kind from outside flume and the repository runs.
     Kinds {
         #[command(subcommand)]
         kinds: KindsCommand,
     },
 }
 
+/// Whether the stages after the talk of a closed elaboration run.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum LaterStages {
+    Run,
+    Skip,
+}
+
 #[derive(Debug, Subcommand)]
 enum KindsCommand {
+    /// Read the kinds of the working copy the command runs in, or of
+    /// `--repository`'s, from its files as they stand, and say each fault
+    /// for which a launch would refuse to read them: a key or a tool that
+    /// flume does not know, with the closest one, among them.
+    ///
+    /// It reads `.config/flume.toml` with its `[agents]`, and each package
+    /// named. It needs no flume host, starts nothing and writes nothing, so
+    /// the repository's own checks can run it. What a launch resolves on its
+    /// host, such as a program or a base, it does not check. It exits 1
+    /// where anything is refused.
+    Check {
+        /// A package's folder, `<name>@<version>`, or a folder of packages.
+        #[arg(value_name = "FOLDER")]
+        packages: Vec<PathBuf>,
+    },
     /// Record each kind, named whole as `<source>/<name>@<version>`, at
     /// its content's hash: in `.config/flume.lock` of the working copy the
     /// command runs in, which its caller commits, or in the host's lock
@@ -815,6 +896,10 @@ struct LaunchArgs {
     /// where none is named.
     #[arg(long)]
     intent: Option<String>,
+    /// The elaboration the place runs, by its id in Rollway's store, for a
+    /// tool that starts elaborations; none where none is named.
+    #[arg(long, value_name = "ID")]
+    elaboration: Option<String>,
     /// The words of that intent, and its signals where you have them, which
     /// each agent starts with whose stage lists `intent` in its `context`; what the claims store that the
     /// repository binds holds for the intent's name where none are given.
@@ -1118,8 +1203,7 @@ fn run_asked(
     if !cli.command.asks() {
         return Err("flume host runs no such command for another process".into());
     }
-    let answer = act(&cli, caller, build, calls).unwrap_or_else(Answer::refused);
-    Ok(answered(&answer, cli.json))
+    Ok(outcome(&cli, caller, build, calls))
 }
 
 /// The file that an ask of a hook gives its input under.
@@ -1167,6 +1251,12 @@ Each question has a `text`, and what of these it needs:
 
 `writes` lists what the design book then holds: a `claim`, its `paragraph` and the `words`, and the `context` of a new claim.
 Beside `questions`, `view` names an artifact of the work that shows them, such as mockups.
+
+Where a person asked back in place of an answer, ask the same questions again, with two fields beside them:
+  replies      what you say to each thing that they asked: a list, each with `asked`, their words, and `words`, yours
+  follows      the id of the question that they asked back on, which came with their words
+Both stand or neither, and `follows` names a question of this place that was asked back on.
+
 A person can always answer in their own words."#;
 
 /// The form of the answers to a set of questions, for the agent that
@@ -1237,7 +1327,8 @@ impl Command {
     /// (each-command-of-flume-asks-flume-host). `flume status` asks flume
     /// host for the document it keeps, by an ask of its own; a hook's command
     /// leaves its message by itself; `flume host` is flume host; `flume
-    /// store` asks flume host for each store's sync by itself; and `flume mcp`,
+    /// store` asks flume host for each store's sync by itself; `flume kinds
+    /// check` reads a working copy's files alone; and `flume mcp`,
     /// `flume relay` and `flume open` serve the process they run in, its
     /// streams or the person's windows, each act of an MCP tool being a
     /// command that asks.
@@ -1259,11 +1350,14 @@ impl Command {
             | Command::Needs { .. }
             | Command::Answered { .. }
             | Command::Priority { .. }
+            | Command::Amend(_)
             | Command::Wait { .. }
             | Command::Inbox { .. }
             | Command::Confirm { .. }
             | Command::Wake { .. }
-            | Command::Kinds { .. }
+            | Command::Kinds {
+                kinds: KindsCommand::Lock { .. },
+            }
             | Command::List { .. }
             | Command::Clone { .. }
             | Command::Prompt { .. }
@@ -1272,6 +1366,9 @@ impl Command {
             | Command::Merge { .. } => true,
             Command::Status { .. }
             | Command::Store
+            | Command::Kinds {
+                kinds: KindsCommand::Check { .. },
+            }
             | Command::Open { .. }
             | Command::Relay { .. }
             | Command::Mcp
@@ -1301,6 +1398,7 @@ impl Command {
             | Command::Tidy { .. }
             | Command::Settle { .. }
             | Command::Priority { .. }
+            | Command::Amend(_)
             | Command::Wake { .. }
             | Command::Open { .. } => true,
             Command::Needs { .. }
@@ -1383,7 +1481,24 @@ fn run_in(
         Err(error) => return unparsed(&error),
     };
     if let Some(asks) = asks.filter(|_| cli.command.asks()) {
-        return CommandAsk::of(&args, caller, &cli.command.texts())
+        let ask = || {
+            // An amendment is held to its form before flume host is asked,
+            // so its file is read here, and once.
+            let amended = match &cli.command {
+                Command::Amend(amend) => {
+                    let text = amend.text(caller)?;
+                    amend.amendment(text.as_deref())?;
+                    amend.file().zip(text)
+                }
+                _ => None,
+            };
+            let mut ask = CommandAsk::of(&args, caller, &cli.command.texts())?;
+            if let Some((file, text)) = amended {
+                ask.files.insert(file.to_string_lossy().into_owned(), text);
+            }
+            Ok(ask)
+        };
+        return ask()
             .and_then(|ask| asks(&ask))
             .unwrap_or_else(|words| answered(&Answer::refused(words), cli.json));
     }
@@ -1393,12 +1508,13 @@ fn run_in(
                 cloud,
                 code,
                 new_key,
+                name,
             }),
         ..
     } = &cli.command
     {
-        // "host attach takes the cloud's address and a code": `--new-key`
-        // and `--json` are its only options, so the global `--repository`,
+        // "host attach takes the cloud's address and a code": `--new-key`,
+        // `--name` and `--json` are its only options, so the global `--repository`,
         // which an attach reads nothing by, is a usage error that sends
         // nothing (flume-host-attach-takes-json-and-exits-0-1-or-2).
         if cli.repository.is_some() {
@@ -1412,7 +1528,10 @@ fn run_in(
                 code: u8::try_from(error.exit_code()).unwrap_or(2),
             };
         }
-        return answered(&attach_host(cloud, code, *new_key), cli.json);
+        return answered(
+            &attach_host(cloud, code, *new_key, name.as_deref()),
+            cli.json,
+        );
     }
     if let Command::Host { every, .. } = &cli.command {
         crate::telemetry::forget_callers_exporter();
@@ -1524,6 +1643,13 @@ fn run_in(
                 code,
             };
         }
+        Command::Kinds {
+            kinds: KindsCommand::Check { packages },
+        } => {
+            let checked = check_kinds(packages, cli.repository.as_deref(), caller);
+            let answer = checked.unwrap_or_else(Answer::refused);
+            return answered(&answer, cli.json);
+        }
         Command::Store => {
             let answered = crate::served::store().and_then(|document| {
                 if cli.json {
@@ -1586,8 +1712,59 @@ fn run_in(
         }
         _ => {}
     }
-    let answer = act(&cli, caller, build, calls).unwrap_or_else(Answer::refused);
+    outcome(&cli, caller, build, calls)
+}
+
+/// The kinds that the working copy at `given`, or the one the command runs
+/// in, declares, with those of `packages`, each found from the caller's
+/// folder. It builds no core, so it asks no flume host
+/// (each-command-of-flume-asks-flume-host).
+fn check_kinds(
+    packages: &[PathBuf],
+    given: Option<&Path>,
+    caller: &Caller<'_>,
+) -> Result<Answer, String> {
+    let top = place::top_of(given, &caller.folder)?;
+    let packages = packages
+        .iter()
+        .map(|folder| caller.absolute(folder))
+        .collect::<Result<Vec<_>, _>>()?;
+    let kinds = crate::profiles::kinds_checked(Path::new(&top), &packages)?;
+    Ok(Answer::Checked { kinds })
+}
+
+/// What the command prints and its exit, the core built by `build`.
+fn outcome(
+    cli: &Cli,
+    caller: &Caller<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    calls: &Calls<'_>,
+) -> Outcome {
+    if let Command::Amend(amend) = &cli.command {
+        // Its answer is the published form, and none of flume's own.
+        return amended(cli, amend, caller, build)
+            .unwrap_or_else(|words| amend::refused(words, cli.json));
+    }
+    let answer = act(cli, caller, build, calls).unwrap_or_else(Answer::refused);
     answered(&answer, cli.json)
+}
+
+/// Keeps the amendment that `amend` gives with its place.
+fn amended(
+    cli: &Cli,
+    amend: &amend::AmendArgs,
+    caller: &Caller<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<Outcome, String> {
+    let given = cli.repository.as_deref();
+    let place = place::place(&amend.place, given, &caller.folder, &held_by(build))?;
+    let text = amend.text(caller)?;
+    let core = build()?;
+    let (told, outcome) = amend.keep(&core, &place, text.as_deref(), cli.json)?;
+    if matches!(told.answer, AmendmentAnswer::Kept { .. }) {
+        host_settles_place(&core, caller.env, &place);
+    }
+    Ok(outcome)
 }
 
 /// How many characters wide the terminal is that standard output goes to;
@@ -1622,9 +1799,10 @@ fn answered(answer: &Answer, json: bool) -> Outcome {
 
 /// `flume host attach`: the host attached to an account of the cloud at
 /// `cloud` by `code`, each key in the host's credential store and each
-/// account's attachment under flume's configuration folder, for the
-/// machine's own name; no core is built and no place read.
-fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
+/// account's attachment under flume's configuration folder, under the name
+/// `given`, else the one the computer goes by; no core is built and no place
+/// read.
+fn attach_host(cloud: &str, code: &str, new_key: bool, given: Option<&str>) -> Answer {
     use crate::host::attach;
     let accounts = match attach::accounts() {
         Ok(accounts) => accounts,
@@ -1656,14 +1834,18 @@ fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
                 let halt = Halt::default();
                 let store = weir_attach::credential_store(std::sync::Arc::new(children), &halt);
                 let store = store.await;
-                let machine = crate::host::machine_name();
+                let system = crate::host::system_name();
+                let names = attach::Names {
+                    given,
+                    system: &system,
+                };
                 let store = store.as_deref().map_err(Clone::clone);
                 attach::attach(
                     cloud,
                     code,
                     new_key,
                     &accounts,
-                    &machine,
+                    names,
                     &attach::TheCloud,
                     store,
                 )
@@ -1811,7 +1993,20 @@ fn act(
         }
         Command::Finish {
             forced,
+            later_stages,
+            boom_entry,
+            by,
+            ..
+        } if later_stages.is_some() || boom_entry.is_some() => {
+            let place = named(&forced.place)?;
+            let later = later_stages.map(|later| matches!(later, LaterStages::Run));
+            let entry = boom_entry.map(i64::from);
+            build()?.finish_closing(&place, forced.force, later, entry, by.clone())
+        }
+        Command::Finish {
+            forced,
             owes_nothing,
+            ..
         } => {
             let act = match owes_nothing {
                 true => Engine::finish_owing_nothing,
@@ -1832,21 +2027,40 @@ fn act(
         }
         Command::Retry {
             place,
+            named: by_place,
             stage,
             submission,
             words,
             force,
             answers,
+            ask_back,
+            picked,
         } => {
             let place = named(place)?;
+            let stage = stage.as_ref().or(by_place.as_ref());
+            if *ask_back {
+                let picked = picked.as_deref().map(picked_of).transpose()?;
+                let words = words.as_deref().unwrap_or_default();
+                let core = build()?;
+                let by = answering(&core, env, None);
+                let stage = stage.map(String::as_str);
+                return Ok(core.ask_back(&place, stage, words, picked.as_ref(), &by));
+            }
             let target = match (stage, submission) {
                 (Some(stage), _) => Retry::Stage(stage.clone()),
                 (None, true) => Retry::Submission,
                 (None, false) => Retry::Current,
             };
-            let key = key_of(answers)?;
+            let question = answers.as_deref().filter(|named| names_a_question(named));
+            let key = match question {
+                Some(_) => None,
+                None => key_of(answers)?,
+            };
             let core = build()?;
-            let answering = answering(&core, env, key);
+            let answering = Answering {
+                question: question.map(str::to_string),
+                ..answering(&core, env, key)
+            };
             core.retry_answering(&place, target, words.clone(), *force, &answering)
         }
         Command::Tidy { place } => {
@@ -1985,6 +2199,10 @@ fn act(
         }
         Command::Open { session } => build()?.open_session(session.as_deref()),
         Command::Hook { .. }
+        | Command::Kinds {
+            kinds: KindsCommand::Check { .. },
+        }
+        | Command::Amend(_)
         | Command::Ack { .. }
         | Command::Mcp
         | Command::Store
@@ -2081,13 +2299,29 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
         by: core.giver(here(env).as_ref()),
         made: None,
         answers: None,
+        asks_back: false,
+        question: None,
     }
+}
+
+/// What `--picked` gives, refused where it is not the JSON of a set's
+/// answers before the core is asked anything.
+fn picked_of(json: &str) -> Result<flume_seams::Answers, String> {
+    serde_json::from_str(json).map_err(|why| {
+        format!("--picked takes the JSON of a set's answers, as `flume answered --help` shows it: {why}")
+    })
 }
 
 /// The key `--answers` gives, read from its token alone, refused naming
 /// the forms a key takes before the core is asked anything.
 fn key_of(answers: &Option<String>) -> Result<Option<EndKey>, String> {
     answers.as_deref().map(str::parse::<EndKey>).transpose()
+}
+
+/// Whether `named`, which a retry's `--answers` gives, is a question's own
+/// name and no end's key: the key of a wait's question, or a question's id.
+fn names_a_question(named: &str) -> bool {
+    named.starts_with("wait/") || uuid::Uuid::parse_str(named).is_ok()
 }
 
 /// A forced act on the place `forced` names.
@@ -2223,8 +2457,12 @@ fn launch_command(command: &[String]) -> Outcome {
             .env_remove(flume_core::RECORD_VARIABLE);
     }
     let error = run.exec();
+    let why = match &word.missing {
+        Some(missing) => format!("{missing}, so nothing was run"),
+        None => format!("{program} could not be run: {error}"),
+    };
     Outcome {
-        text: format!("refused: {program} could not be run: {error}"),
+        text: format!("refused: {why}"),
         usage: false,
         code: 127,
     }
@@ -2350,6 +2588,11 @@ fn host_settles(core: &Engine, env: &Env<'_>, answer: &Answer) {
     let Answer::Acted { place, .. } = answer else {
         return;
     };
+    host_settles_place(core, env, place);
+}
+
+/// flume host asked to settle `place`, as [`host_settles`] asks it.
+fn host_settles_place(core: &Engine, env: &Env<'_>, place: &PlaceId) {
     if core.attended() {
         return;
     }
@@ -2472,6 +2715,7 @@ fn launch_at(
         intent_brief,
         rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
+        elaboration: args.elaboration.clone(),
         id: args.id.clone(),
     })
 }
@@ -2578,6 +2822,7 @@ mod tests {
             let Command::Finish {
                 forced,
                 owes_nothing,
+                ..
             } = cli.command
             else {
                 panic!("not a finish: {words:?}");

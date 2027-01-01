@@ -38,6 +38,7 @@ use crate::acts::{asked, Answering, Taking};
 use crate::machine::asks::requests::{LeftInPane, SessionAnswered, SessionEnded, SessionLetGo};
 use crate::reading::AgentReading;
 use crate::start::Starts;
+use crate::talk_round::{sleeps, talks};
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 
@@ -97,11 +98,21 @@ impl Engine {
             state: StageState::EndedShort,
             answered: kept.start.answered,
         };
+        // The answer ends with each amendment that the agent lacks, since
+        // none was sent to it while its question stood
+        // (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+        let held = match self.store.read(id) {
+            Some(read) => read.state,
+            None => return Answer::refused(self.no_place(id)),
+        };
+        let lacked = crate::amendments::lacked_by(&held, &kept.start);
+        let amendments: Vec<String> = lacked.iter().map(|of| of.amendment.id.clone()).collect();
         let taking = Taking {
             words,
             act,
             handed: true,
             asks: true,
+            amendments: amendments.clone(),
         };
         let claimed = match self.claim_answer(id, &key, answering, ANSWER_BOUND, &taking) {
             Ok(claimed) => claimed,
@@ -114,7 +125,12 @@ impl Engine {
                 None => return Answer::refused(self.no_place(id)),
             },
         };
-        let handed = match self.hand(id, &kept.start, &asked(&question, words)) {
+        let told = crate::acts::given_words(&held, &key, act, words);
+        let given = handed_words(&held, &question, &told, &amendments);
+        let of = crate::talk_round::answer_words(&key);
+        let handed = match self.telling(&held, &of, &given, |words| {
+            self.hand(id, &kept.start, words)
+        }) {
             Ok(handed) => handed,
             Err(reason) => return Answer::refused(reason),
         };
@@ -135,6 +151,7 @@ impl Engine {
                 answer,
                 ask,
                 made: answering.made.clone(),
+                amendments,
             },
         );
         let recorded = match recorded {
@@ -151,6 +168,12 @@ impl Engine {
                 "the stage {} of {id} moved on before its answer was recorded",
                 kept.stage
             ));
+        }
+        if act == Act::Message && !self.attended() {
+            // The settle goes on behind the message, since it can stand on a
+            // tool that does not answer.
+            self.word_taken(id);
+            return self.message_status(id);
         }
         self.settle_place(id);
         self.acted(act, id)
@@ -180,11 +203,11 @@ impl Engine {
     fn let_go(&self, id: &PlaceId, held: &HeldState, kept: &Kept) -> bool {
         let start = &kept.start;
         let reading = self.read_agent(id, start);
-        let hibernates = held.declared(kept.index).hibernates;
+        let hibernates = sleeps(held, kept.index);
         let Some(by) = self.let_go_by(id, kept, &reading, hibernates) else {
             return false;
         };
-        let conversation = held.declared(kept.index).talk();
+        let conversation = talks(held, kept.index);
         let left = conversation && self.bare(id, start, &reading).is_some();
         self.ask(
             id,
@@ -203,7 +226,7 @@ impl Engine {
     /// account spent, by its own
     /// record or the host's documents, an account past its pool's
     /// threshold not among them; or its time passed, which hibernates it
-    /// where its stage's kind `hibernates` it. None while it is still
+    /// where flume `hibernates` its stage. None while it is still
     /// kept open.
     fn let_go_by(
         &self,
@@ -275,7 +298,7 @@ impl Engine {
         }
         let reading = self.read_agent(id, start);
         if let Some(stands) = self.bare(id, start, &reading) {
-            if held.declared(kept.index).talk() {
+            if talks(&held, kept.index) {
                 // An agent the terminal brought back in a conversation's
                 // pane is left there, sent nothing and never ended by a
                 // settle: a person may be at it
@@ -455,6 +478,18 @@ fn unanswered(held: &HeldState, index: usize) -> Option<&EndHeld> {
     })
 }
 
+/// The newest question that an agent of the stage at `index` asked, whichever
+/// start it was of, where nobody answered it or asked back on it.
+pub(crate) fn last_question(held: &HeldState, index: usize) -> Option<&EndHeld> {
+    let name = &held.stages.get(index)?.name;
+    let asked = held.ends.iter().rev().find(|end| {
+        matches!(&end.of, EndOf::Stage { stage, state: StageState::EndedShort, end: of, .. }
+            if stage == name && of.needs == Some(StopKind::NeedsAnswer))
+            && !flumes_own(end)
+    });
+    asked.filter(|end| end.answer.is_none())
+}
+
 /// Ends the stage at `index` short again with the question that its start
 /// still has open, its agent, woken with none of a person's words, having
 /// begun: the same question under the same key, its agent kept open for its
@@ -510,10 +545,9 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
                 .answer
                 .as_ref()
                 .filter(|answer| answer.session.is_some())?;
-            Some(asked(
-                ended.words.as_deref().unwrap_or_default(),
-                &answer.words,
-            ))
+            let key = end.of.end_key();
+            let words = crate::acts::given_words(held, &key, answer.act, &answer.words);
+            Some(asked(ended.words.as_deref().unwrap_or_default(), &words))
         }
         _ => None,
     });
@@ -529,6 +563,23 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
         .chain(resumed)
         .collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// What an answer types to the agent kept open for it: the question, the
+/// answer, and then each of the amendments `ids` of `held`.
+pub(crate) fn handed_words(
+    held: &HeldState,
+    question: &str,
+    words: &str,
+    ids: &[String],
+) -> String {
+    let given = held.amendments.iter();
+    let given: Vec<_> = given.filter(|of| ids.contains(&of.amendment.id)).collect();
+    let answer = asked(question, words);
+    match crate::prompt::amendments_text(&given) {
+        Some(amended) => format!("{answer}\n\n{amended}"),
+        None => answer,
+    }
 }
 
 /// A place's current stage ended short needing an answer whose end gives
@@ -583,10 +634,18 @@ impl Kept {
             .filter(|end| same && end.open_until.is_some())
     }
 
+    /// The agent took an answer whose words ended with the amendments `ids`,
+    /// so it has them as from a prompt.
+    pub(crate) fn took(&self, held: &mut HeldState, ids: &[String], now: Seconds) {
+        let run = (self.stage.as_str(), self.start.n);
+        crate::amendments::received(held, run, ids, AmendmentBy::Prompt, now);
+    }
+
     /// Records `answer`, which the agent took while it was kept open, on
     /// the stop-short it stopped with, and carries the stage on under the
     /// same start, begun again, its quiet and its limit read afresh, its
-    /// last ask moved to `ask`, each hold on the stage ended: false,
+    /// last ask moved to `ask` but where it asks back, which answers nothing
+    /// to count from, each hold on the stage ended: false,
     /// nothing changed, where the place moved on or the stop-short holds an
     /// answer (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub(crate) fn carry_on(&self, held: &mut HeldState, answer: AnswerHeld, ask: Ask) -> bool {
@@ -627,7 +686,9 @@ impl Kept {
         let stage = &mut held.stages[self.index];
         if let Some(start) = stage.start.as_mut() {
             start.answered += 1;
-            start.asked = Some(ask);
+            if !answer.asks_back() {
+                start.asked = Some(ask);
+            }
             start.first_quiet = None;
             start.past_limit = false;
             start.unread_since = None;

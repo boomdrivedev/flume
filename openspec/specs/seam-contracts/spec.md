@@ -830,6 +830,15 @@ The seams SHALL pass a kind's stage saying whether it hibernates; a stage state 
 - **WHEN** a held state whose talk start hibernated idle, was resumed once by a message and carried its conversation, is written to JSON and read back
 - **THEN** it equals the value written, and its JSON gives the stage's state `hibernating`, the hibernation's `why` `idle` and the resume's `by` `message` (61)
 
+### Requirement: The place seam lets go of a place
+
+The place seam SHALL remove a place by let-go as by remove, but with no command of its repository run: its merge queue only lets go of what it holds for the place. It SHALL keep a place that holds work, and one whose hold the merge queue does not let go, naming the step (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: Let go of over each place profile
+
+- **WHEN** a place whose repository's teardown fails is let go of
+- **THEN** the place is gone, with no teardown run
+
 ### Requirement: The place seam makes, moves and removes a standing role's checkouts
 
 The place seam SHALL make a standing role's checkouts under a location,
@@ -1337,7 +1346,7 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 
 #### Scenario: A store as the cloud speaks it
 
-- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it which versions it speaks, and commits to it a `v4.Delivery`, a `v5.LaunchDeclined`, a `v3.PlaceLaunched` and a `v8.StageStarted` of that place
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it which versions it speaks, and commits to it a `v4.Delivery`, a `v10.LaunchDeclined`, a `v3.PlaceLaunched` and a `v8.StageStarted` of that place
 - **THEN** it speaks each version flume-events gives and not the next, takes all four, gives the delivery among its delivery events after 0, and gives the one place, with its stream, its priority and its run
 
 ### Requirement: The types of an unread report
@@ -1388,12 +1397,12 @@ The drive store seam SHALL give the events of version 4 that the host's copy of 
 
 ### Requirement: The claim store names an origin and reads a round
 
-The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL name a place's origin from its repository's folder, its drive and the place's name, or refuse with its words. It SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
+The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL say whether it serves a repository's folder on a drive, or refuse with its words, and SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
 
 #### Scenario: An origin named and refused
 
-- **WHEN** the claim store scenarios `an origin is named` and `an origin is refused` run
-- **THEN** the first names the place's origin, and the second gives the store's words and names no origin
+- **WHEN** the claim store scenarios `a repository is served` and `a repository is refused` run
+- **THEN** the first is served, and the second gives the store's words
 
 #### Scenario: A round read once
 
@@ -1404,6 +1413,15 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
+
+### Requirement: The claim store says whether a person noted a version
+
+The claims seam SHALL say whether a person wrote a note on a version, sent or not, on a drive, or give the words of a read that could not run. A store that says nothing of notes SHALL count as one that holds a note on the version.
+
+#### Scenario: A version noted, and one that is not
+
+- **WHEN** the claim store scenario `whether a person noted a version` reads a version that waits with no note, one that ada noted, and then one where the store cannot be read
+- **THEN** the first has none, the second has one, and the third gives the words
 
 ### Requirement: The claim store reads the round on one version
 
@@ -1553,7 +1571,7 @@ The drive store seam SHALL give each live control that its store holds, in the s
 
 ### Requirement: The drive store gives each launch's offers, takes and declines
 
-The drive store seam SHALL give, for each launch that its settled events offer: its newest offer's facts, its newest lease's number and the newest expiry offered at it, each settled take of each lease in the store's order with its place, host and time, and each settled decline with its host, lack and words; or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL refuse it, since flume host alone reads offers.
+The drive store seam SHALL give, for each launch that its settled events offer: its newest offer's facts, its newest lease's number and the newest expiry offered at it, each settled take of each lease in the store's order with its place, host and time, and each settled decline with its host, reason and words; or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL refuse it, since flume host alone reads offers.
 
 #### Scenario: Offers, takes and declines over the fake and the profile
 
@@ -1894,6 +1912,39 @@ The host seam SHALL give the time of the host's last boot by the host's clock, n
 - **WHEN** the unit test `an_observation_round_trips` writes and reads an observation exited with the why `rebooted`
 - **THEN** it reads the same, written as `"rebooted"`
 
+### Requirement: The host gives when its user signed in
+
+The host seam SHALL give the time its user last signed in, by the host's clock, none by default. The real host SHALL read it anew at each ask: on macOS from the console's entry of that user in the system's record of sign-ins, on Linux as the start of the user's manager under systemd. Where the system gives no such time it SHALL give none.
+
+#### Scenario: The real host's sign-in
+
+- **WHEN** the unit test `the_real_host_signs_in_after_its_boot` asks the real host when its user signed in
+- **THEN** it answers a time from its boot on and not past now, and none only while that user is not signed in
+
+### Requirement: The host gives whether the system recorded a stop
+
+The host seam SHALL say whether the system recorded its shutdown, or a sign-out of the process's user, between two times, false by default. The real host SHALL read both on macOS from the system's history of sign-ins, where a sign-out is the end of the session of that user's sign-in at the console, and shutdowns alone on Linux from `/var/log/wtmp`. Where the system keeps no such record it SHALL say no.
+
+#### Scenario: Sign-outs and shutdowns of a history
+
+- **WHEN** the unit test `the_stops_of_a_history` reads a history with this user's sign-out, another user's, a terminal's end and a shutdown
+- **THEN** it gives the first and the last alone
+
+#### Scenario: The real history of a Mac
+
+- **WHEN** the unit test `the_real_history_holds_the_boot_and_the_sign_in` reads the history of the computer that it runs on
+- **THEN** it holds a boot, and the sign-in at the console that the host gives
+
+#### Scenario: Shutdowns of a Linux record
+
+- **WHEN** the unit test `the_shutdowns_of_a_wtmp` reads records of either layout, a boot and another change of run level among them
+- **THEN** it gives the time of the shutdown alone
+
+#### Scenario: What cut a stage off round trips
+
+- **WHEN** the unit test `what_cut_a_stage_off_is_read_from_its_words` writes each cause and reads it back from the words that a stage's end closes with
+- **THEN** each is written in snake case and reads the same, and other words read as no cause
+
 ### Requirement: The terminal seam says whether it holds its agents
 
 The terminal seam SHALL say whether it holds what it opened, true by default, asking the terminal nothing: the printed command SHALL say it does not, its agents running where a person ran them. The core SHALL read nothing standing under an exited start's identity in a terminal that holds no agent, whatever state it answers, and SHALL read any state but stopped as something standing in one that does (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
@@ -1966,6 +2017,20 @@ The held state SHALL hold an end `of` `outlives`, with its stage, its start's nu
 
 - **WHEN** the unit test `an_outlives_end_reads_back` writes and reads such an end of `code`'s start 2 and one of the stage `talk/ease`, and the unit test `a_key_in_another_form_is_refused` reads `outlives/construct`, `outlives//1` and `outlives/construct/01`
 - **THEN** each end reads back unchanged, the first keys as `outlives/code/2`, the second key names the stage `talk/ease`, and each of the three other keys is refused naming the forms a key takes
+
+### Requirement: Git's history gives the refs of many branches in one read
+
+Git's history SHALL give, for each branch asked, the repository's own ref and each remote's as the host's copy holds them, with their commits, from one read of the repository. A branch with no ref SHALL have none, and a ref that cannot be read SHALL say why beside those that can. The read SHALL call no remote and start no git process (`flumes-reads-start-no-git-process`).
+
+#### Scenario: The refs of three branches
+
+- **WHEN** a repository holds a branch that its fetched `origin` holds two commits on, and another cut from it, and both and a branch that it lacks are asked
+- **THEN** the first has its own ref and origin's, each at its commit, the second its own alone, and the third none
+
+#### Scenario: A torn ref
+
+- **WHEN** the unit test `the_refs_of_each_branch_from_one_read` asks a clone for a branch whose own ref names no commit and whose ref of origin's reads, beside a branch that reads
+- **THEN** the torn ref says why it does not read, and each other ref is given with its commit
 
 ### Requirement: Git's history compares two revisions' files
 
@@ -2360,3 +2425,12 @@ The agent seam's command SHALL take the start's standing prompt apart from its s
 
 - **WHEN** the agent seam's scenario `the command carries the standing prompt whole` gives a profile that builds the part a standing prompt of many lines, beside settings with other instructions, and then none
 - **THEN** the first command carries the standing prompt as given and not the settings' instructions, and the second carries neither
+
+### Requirement: The claim store says what names the versions of an id
+
+The claim store SHALL give the variables of an agent whose claims carry an id, and none where it takes no such id. It SHALL make the origin that names a version of that id in a store that takes none: none where it does not serve the repository, or words where it could not be asked. A round SHALL be read by both (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: The variable and the origin of an id
+
+- **WHEN** the claim store scenarios `a repository is served` and `a repository is refused` ask for both, of `elb-1`
+- **THEN** each variable holds `elb-1`, the origin that the served repository gives ends with it, and the refused one gives no origin

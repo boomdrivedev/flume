@@ -1526,6 +1526,7 @@ fn elsewhere(world: &World, place: &str, stream: &str, ended: bool) -> Outcome {
             stream: Some(stream.to_string()),
             priority: Some(0),
             launch_id: None,
+            elaboration: None,
         },
     );
     let mut events: Vec<Event> = facts.launched_event().into_iter().collect();

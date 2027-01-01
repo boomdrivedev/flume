@@ -45,6 +45,15 @@ pub const AUTH_SCHEME: &str = "BoomdriveHost";
 /// The file that holds one account's attachment, in that account's folder.
 const FILE: &str = "host.toml";
 
+/// flume's top-level key in each `host.toml` that holds the computer's
+/// name, the one that its first attach gave the cloud. weir reads no such
+/// key: it gives back each key that is not its own as it stands, and writes
+/// it again (a-host-is-named-once-at-its-first-attach).
+pub const HOST_NAME: &str = "host_name";
+
+/// The most characters of a computer's name, weir's own bound.
+const MOST_NAME: usize = 255;
+
 /// The first part of an attach code of the cloud's form,
 /// `bda1.<account id>.<code id>.<secret>`.
 const CODE_PREFIX: &str = "bda1";
@@ -138,10 +147,24 @@ impl Cloud for TheCloud {
     }
 }
 
+/// The names that an attach has to choose the computer's from.
+#[derive(Clone, Copy, Debug)]
+pub struct Names<'a> {
+    /// The name that the person gave with `--name`, if any.
+    pub given: Option<&'a str>,
+    /// The operating system's name for the computer.
+    pub system: &'a str,
+}
+
 /// Attaches the host to the account of the attach code `code` at the cloud
-/// at `address`, for the machine named `machine`, through `cloud`: each
+/// at `address`, under the name that `names` gives it, through `cloud`: each
 /// account's attachment under `accounts`, its key in `store`, or the
 /// store's refusal.
+///
+/// The computer has one name, which its first attach gives and each
+/// account's `host.toml` holds under [`HOST_NAME`]
+/// (a-host-is-named-once-at-its-first-attach). An attach that would give it
+/// a second one is refused before anything is sent ([`Attach::name`]).
 ///
 /// It checks the host and the code's form first, so a refusal before the
 /// call spends no code
@@ -165,7 +188,7 @@ pub async fn attach(
     code: &str,
     new_key: bool,
     accounts: &Path,
-    machine: &str,
+    names: Names<'_>,
     cloud: &impl Cloud,
     store: Result<&dyn KeyStore, KeyError>,
 ) -> Answer {
@@ -174,7 +197,7 @@ pub async fn attach(
         code,
         new_key,
         accounts,
-        machine,
+        names,
     };
     attach
         .run(cloud, store)
@@ -188,7 +211,7 @@ struct Attach<'a> {
     code: &'a str,
     new_key: bool,
     accounts: &'a Path,
-    machine: &'a str,
+    names: Names<'a>,
 }
 
 /// One account's attachment that the host holds: its file, and what the
@@ -236,21 +259,80 @@ impl Attach<'_> {
         } else {
             kept_key(&held, &path, store).await?
         };
-        // 6. The machine's name, which the cloud records the host by.
-        if self.machine.is_empty() {
-            return Err("the machine has no name to give the cloud, and nothing was sent".into());
-        }
+        // 6. The computer's name, which the cloud records the host by.
+        let machine = self.name(&held, &path, kept.is_some())?;
         let labels = labels()?;
         let key = match kept {
             Some(key) => key,
             None => HostKey::make().map_err(|error| said(&error))?,
         };
         let attachment = cloud
-            .attach(&labels, self.address, self.code, &key, self.machine)
+            .attach(&labels, self.address, self.code, &key, &machine)
             .await
             .map_err(|error| call_words(&error))?;
-        self.keep(account, &path, attachment, &key, &held, store)
+        self.keep(account, &path, attachment, &key, &machine, &held, store)
             .await
+    }
+
+    /// The computer's name for this attach: the one given, else the one that
+    /// a `host.toml` keeps, the code's account's first, else the operating
+    /// system's.
+    ///
+    /// A name given is refused where the computer goes by another already.
+    /// It goes by the name that another account's file keeps, or by the
+    /// system's where that file keeps none. It goes by the name of the file
+    /// at `path` too, where `kept` says that the key of that file is sent:
+    /// the cloud keeps the name of that key's first attach, so the file would
+    /// hold a name that the cloud does not
+    /// (a-host-is-named-once-at-its-first-attach).
+    fn name(&self, held: &[Held], path: &Path, kept: bool) -> Result<String, String> {
+        let system = self.names.system;
+        let of = |held: &Held| name_in(&held.attachment).unwrap_or_else(|| system.to_string());
+        let own = held.iter().find(|held| held.path == path);
+        let Some(given) = self.names.given else {
+            let name = own
+                .into_iter()
+                .chain(held)
+                .find_map(|held| name_in(&held.attachment))
+                .unwrap_or_else(|| system.to_string());
+            if name.is_empty() {
+                return Err(
+                    "the machine has no name to give the cloud, and nothing was sent: give it one with --name"
+                        .into(),
+                );
+            }
+            return Ok(name);
+        };
+        let characters = given.chars().count();
+        if given.trim() != given
+            || given.chars().any(char::is_control)
+            || !(1..=MOST_NAME).contains(&characters)
+        {
+            return Err(format!(
+                "--name {given:?} is no name for a computer, and nothing was sent: a name is 1 to {MOST_NAME} characters of one line, with no space at either end"
+            ));
+        }
+        let others = held.iter().filter(|held| held.path != path);
+        if let Some((other, name)) = others
+            .map(|held| (held, of(held)))
+            .find(|(_, name)| name != given)
+        {
+            return Err(format!(
+                "this computer is attached to the account {} as {name}, and it has one name for every account, so nothing was sent: leave --name out to attach as {name}",
+                other.attachment.account_id
+            ));
+        }
+        if let Some((own, name)) = own
+            .filter(|_| kept)
+            .map(|own| (own, of(own)))
+            .filter(|(_, name)| name != given)
+        {
+            return Err(format!(
+                "this computer is attached to the account {} as {name}, and the cloud keeps that name for it, so nothing was sent: add --new-key to attach it as a new computer named {given}, and then remove {} on the account's page",
+                own.attachment.account_id, own.attachment.host_id
+            ));
+        }
+        Ok(given.to_string())
     }
 
     /// Keeps what the cloud attached to the code's account `account`, whose
@@ -259,14 +341,17 @@ impl Attach<'_> {
     /// under the name of the file, where it is not the key kept there, and
     /// then the file, with the cloud's origin of the address given and the
     /// tools' own keys of that account's earlier file, whatever origin that
-    /// file named, so the host follows its cloud to a new address. Where
+    /// file named, so the host follows its cloud to a new address, and with
+    /// the name `machine` that the cloud was given. Where
     /// the file cannot be written, the key that the file names is put back.
+    #[allow(clippy::too_many_arguments)]
     async fn keep(
         &self,
         account: &str,
         path: &Path,
         mut attachment: Attachment,
         key: &HostKey,
+        machine: &str,
         held: &[Held],
         store: &dyn KeyStore,
     ) -> Result<Answer, String> {
@@ -299,6 +384,15 @@ impl Attach<'_> {
         attachment.tools = earlier
             .map(|earlier| earlier.attachment.tools.clone())
             .unwrap_or_default();
+        attachment.tools.insert(HOST_NAME.into(), machine.into());
+        // The one other holder of the name that flume can know: the host
+        // that this computer was in the account until this attach. No store
+        // that a host syncs holds another host's name.
+        let same_name = earlier
+            .map(|earlier| &earlier.attachment)
+            .filter(|earlier| earlier.host_id != attachment.host_id)
+            .filter(|earlier| name_in(earlier).as_deref().unwrap_or(self.names.system) == machine)
+            .map(|earlier| earlier.host_id.clone());
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
@@ -326,6 +420,8 @@ impl Attach<'_> {
                 })
                 .collect(),
             file: path.display().to_string(),
+            name: Some(machine.to_string()),
+            same_name,
         })
     }
 
@@ -350,6 +446,24 @@ impl Attach<'_> {
             attachment.host_id, attachment.account_id, attachment.cloud_origin
         )
     }
+}
+
+/// The computer's name that `attachment` keeps under [`HOST_NAME`]; none
+/// where it keeps none, as a file that an earlier flume wrote.
+fn name_in(attachment: &Attachment) -> Option<String> {
+    let name = attachment.tools.get(HOST_NAME)?.as_str()?;
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The computer's name that its attachments under `accounts` keep: the
+/// first, in the order of the accounts' ids, of the files that read; none
+/// where none keeps one (a-host-is-named-once-at-its-first-attach).
+pub fn kept_name(accounts: &Path) -> Option<String> {
+    let files = account_files(accounts).unwrap_or_default();
+    files
+        .iter()
+        .filter_map(|path| read_attachment(path).ok().flatten())
+        .find_map(|attachment| name_in(&attachment))
 }
 
 /// The host's own id for the drive `drive`, as the `host.toml` of the
@@ -470,6 +584,13 @@ impl Accounts {
             }
             None => Attaching::default(),
         })
+    }
+
+    /// The attachment whose account holds the drive `drive`, none where no
+    /// file names it; or the words naming each file that does not read.
+    pub fn account_of(&self, drive: &str) -> Result<Option<super::socket::Attached>, String> {
+        let found = attaching(&self.folder, drive)?;
+        Ok(found.map(|(path, _)| super::socket::Attached::of(self, &path)))
     }
 
     /// The host's own id for the drive `drive`, as the file that attaches
@@ -739,6 +860,20 @@ pub(crate) mod tests {
         }
     }
 
+    /// A computer that its system names `studio`, with no name given.
+    const STUDIO: Names<'static> = Names {
+        given: None,
+        system: "studio",
+    };
+
+    /// `name` given to a computer that its system names `studio`.
+    fn given(name: &str) -> Names<'_> {
+        Names {
+            given: Some(name),
+            ..STUDIO
+        }
+    }
+
     /// One call the fake took.
     #[derive(Debug)]
     struct Called {
@@ -882,13 +1017,13 @@ pub(crate) mod tests {
                 Told::Attach(account) => code_of(account),
                 Told::Refuse(..) | Told::Unreached => CODE.to_string(),
             };
-            self.attach_as(&code, "studio", false, cloud, store)
+            self.attach_as(&code, STUDIO, false, cloud, store)
         }
 
         fn attach_as(
             &self,
             code: &str,
-            machine: &str,
+            names: Names<'_>,
             new_key: bool,
             cloud: &Fake,
             store: &Memory,
@@ -898,7 +1033,7 @@ pub(crate) mod tests {
                 code,
                 new_key,
                 &self.accounts,
-                machine,
+                names,
                 cloud,
                 Ok(store),
             ))
@@ -1261,7 +1396,7 @@ pub(crate) mod tests {
             CODE,
             false,
             &host.accounts,
-            "studio",
+            STUDIO,
             &cloud,
             Ok(&store),
         ));
@@ -1283,7 +1418,7 @@ pub(crate) mod tests {
             "bda1.acct-1.code-7f3a.c2VjcmV0.bW9yZQ",
             "bda1..code-7f3a.c2VjcmV0",
         ] {
-            let answer = host.attach_as(code, "studio", false, &cloud, &store);
+            let answer = host.attach_as(code, STUDIO, false, &cloud, &store);
             let words = refusal(&answer);
             assert!(
                 words.contains("the attach code is not of the form bda1.<account>.<code>.<secret>"),
@@ -1308,7 +1443,7 @@ pub(crate) mod tests {
         let store = Memory::default();
         let answer = host.attach_as(
             "bda1.acct_7~Z.code-7f3a.c2VjcmV0",
-            "studio",
+            STUDIO,
             false,
             &cloud,
             &store,
@@ -1332,7 +1467,7 @@ pub(crate) mod tests {
             "ac-7f3a9c41d2e8b605",
             false,
             &host.accounts,
-            "studio",
+            STUDIO,
             &cloud,
             Ok(&store),
         ));
@@ -1353,7 +1488,7 @@ pub(crate) mod tests {
             CODE,
             false,
             &host.accounts,
-            "studio",
+            STUDIO,
             &cloud,
             store.as_deref().map_err(Clone::clone),
         ));
@@ -1366,7 +1501,16 @@ pub(crate) mod tests {
         let host = host("no-name");
         let cloud = fake(ACCT_1);
         let store = Memory::default();
-        let answer = host.attach_as(CODE, "", false, &cloud, &store);
+        let answer = host.attach_as(
+            CODE,
+            Names {
+                given: None,
+                system: "",
+            },
+            false,
+            &cloud,
+            &store,
+        );
         assert!(
             refusal(&answer).contains("the machine has no name"),
             "{answer:?}"
@@ -1460,7 +1604,7 @@ pub(crate) mod tests {
             CODE,
             false,
             &host.accounts,
-            "studio",
+            STUDIO,
             &cloud,
             Ok(&store),
         ));
@@ -1550,7 +1694,7 @@ pub(crate) mod tests {
             &code_of("acct-9"),
             false,
             &host.accounts,
-            "studio",
+            STUDIO,
             &fake(Told::Attach("acct-9")),
             Ok(&store),
         ));
@@ -1624,7 +1768,7 @@ pub(crate) mod tests {
         let first = fake(ACCT_1);
         let once = host.attach(&first, &store);
         let again = fake(ACCT_1);
-        let twice = host.attach_as(CODE, "studio", true, &again, &store);
+        let twice = host.attach_as(CODE, STUDIO, true, &again, &store);
         assert_eq!(again.calls.borrow().len(), 1);
         assert_ne!(first.calls.borrow()[0].key, again.calls.borrow()[0].key);
         assert_ne!(attached(&once).0, attached(&twice).0);
@@ -1642,7 +1786,7 @@ pub(crate) mod tests {
         host.attach(&fake(ACCT_1), &store);
         let key = store.kept_at(&host.file("acct-1"));
         let text = host.text("acct-1");
-        let answer = host.attach_as(CODE, "studio", true, &fake(LAPSED), &store);
+        let answer = host.attach_as(CODE, STUDIO, true, &fake(LAPSED), &store);
         assert!(refusal(&answer).contains("lapsed"), "{answer:?}");
         assert_eq!(store.kept_at(&host.file("acct-1")), key);
         assert_eq!(store.kept().len(), 1);
@@ -1759,7 +1903,7 @@ pub(crate) mod tests {
         let host = host("answer-account");
         let store = Memory::default();
         let cloud = fake(ACCT_2);
-        let answer = host.attach_as(&code_of("acct-1"), "studio", false, &cloud, &store);
+        let answer = host.attach_as(&code_of("acct-1"), STUDIO, false, &cloud, &store);
         let words = refusal(&answer);
         assert!(
             words.contains("is attached to the account acct-2"),
@@ -1824,7 +1968,7 @@ pub(crate) mod tests {
             std::fs::remove_file(&file).expect("the file goes");
             std::fs::create_dir(&file).expect("a folder in its place");
         }));
-        let answer = host.attach_as(CODE, "studio", true, &cloud, &store);
+        let answer = host.attach_as(CODE, STUDIO, true, &cloud, &store);
         assert!(refusal(&answer).contains("was not written"), "{answer:?}");
         assert_eq!(store.kept_at(&host.file("acct-1")), key);
     }
@@ -1866,5 +2010,182 @@ pub(crate) mod tests {
         for id in ["", "..", "a/b", "a.b", "a b"] {
             assert!(account_file(accounts, id).is_err(), "{id:?}");
         }
+    }
+
+    // The computer's name (a-host-is-named-once-at-its-first-attach).
+
+    /// The name that `account`'s `host.toml` keeps.
+    fn kept_in(host: &Host, account: &str) -> Option<String> {
+        let read = read_attachment(&host.file(account)).expect("host.toml reads");
+        name_in(&read.expect("host.toml"))
+    }
+
+    fn names_of(answer: &Answer) -> (Option<&str>, Option<&str>) {
+        match answer {
+            Answer::Attached {
+                name, same_name, ..
+            } => (name.as_deref(), same_name.as_deref()),
+            other => panic!("an attach, not {other:?}"),
+        }
+    }
+
+    /// host-attachment's "Two users of one computer": each gives the name it
+    /// is attached by, the cloud and its own `host.toml` hold it, and with
+    /// none given both hold the system's.
+    #[test]
+    fn named_by_the_name_given_else_the_systems() {
+        let cloud = fake(ACCT_1);
+        for (test, names, name) in [
+            ("named-agents", given("studio-agents"), "studio-agents"),
+            ("named-deploys", given("Studio deploys"), "Studio deploys"),
+            ("named-system", STUDIO, "studio"),
+        ] {
+            let host = host(test);
+            let answer = host.attach_as(CODE, names, false, &cloud, &Memory::default());
+            assert_eq!(names_of(&answer), (Some(name), None), "{answer:?}");
+            assert_eq!(cloud.calls.borrow().last().expect("a call").machine, name);
+            assert_eq!(kept_in(&host, "acct-1").as_deref(), Some(name));
+            assert_eq!(kept_name(&host.accounts).as_deref(), Some(name));
+        }
+    }
+
+    /// host-attachment's "The name is kept": the system's new name changes
+    /// nothing, at an attach again nor at one of a second account, and
+    /// neither does a new key.
+    #[test]
+    fn named_once_whatever_the_system_is_named_since() {
+        let host = host("named-once");
+        let store = Memory::default();
+        let cloud = fake(ACCT_1);
+        host.attach_as(CODE, given("studio-agents"), false, &cloud, &store);
+        let renamed = Names {
+            given: None,
+            system: "garage",
+        };
+        for (told, new_key) in [(ACCT_1, false), (ACCT_2, false), (ACCT_1, true)] {
+            cloud.told.set(told);
+            let Told::Attach(account) = told else {
+                unreachable!()
+            };
+            let answer = host.attach_as(&code_of(account), renamed, new_key, &cloud, &store);
+            assert_eq!(names_of(&answer).0, Some("studio-agents"), "{answer:?}");
+            assert_eq!(kept_in(&host, account).as_deref(), Some("studio-agents"));
+        }
+        let calls = cloud.calls.borrow();
+        assert!(calls.iter().all(|call| call.machine == "studio-agents"));
+    }
+
+    /// host-attachment's "Another name for a computer that has one": refused
+    /// before anything is sent, with what to do; the same for a file that
+    /// keeps no name, whose computer goes by the system's. With a new key it
+    /// is a new computer, which takes the name.
+    #[test]
+    fn named_anew_only_as_a_new_computer() {
+        for keeps in [true, false] {
+            let host = host(&format!("named-anew-{keeps}"));
+            let store = Memory::default();
+            let cloud = fake(ACCT_1);
+            let first = host.attach(&cloud, &store);
+            let first = attached(&first).0.to_string();
+            if !keeps {
+                let text = host.text("acct-1");
+                let without = text.replace("host_name = \"studio\"\n", "");
+                assert_ne!(without, text, "the file keeps no name: {text}");
+                host.write("acct-1", &without);
+                assert_eq!(kept_name(&host.accounts), None);
+            }
+            let before = host.text("acct-1");
+            let other = given("studio-deploys");
+            let refused = host.attach_as(CODE, other, false, &cloud, &store);
+            let words = refusal(&refused);
+            for part in ["acct-1 as studio,", "--new-key", &first] {
+                assert!(words.contains(part), "{part} in {words}");
+            }
+            assert!(!words.contains('\n'), "{words}");
+            assert_eq!(cloud.calls.borrow().len(), 1, "nothing was sent");
+            assert_eq!(host.text("acct-1"), before);
+
+            let same = host.attach_as(CODE, given("studio"), false, &cloud, &store);
+            assert_eq!(attached(&same).0, first, "its own name is no other name");
+            assert_eq!(kept_in(&host, "acct-1").as_deref(), Some("studio"));
+
+            let anew = host.attach_as(CODE, other, true, &cloud, &store);
+            assert_ne!(attached(&anew).0, first);
+            assert_eq!(names_of(&anew), (Some("studio-deploys"), None));
+            assert_eq!(kept_in(&host, "acct-1").as_deref(), Some("studio-deploys"));
+        }
+    }
+
+    /// host-attachment's "One name for every account".
+    #[test]
+    fn named_alike_for_every_account() {
+        let host = host("named-alike");
+        let store = Memory::default();
+        let cloud = fake(ACCT_1);
+        host.attach(&cloud, &store);
+        cloud.told.set(ACCT_2);
+        for new_key in [false, true] {
+            let refused = host.attach_as(
+                &code_of("acct-2"),
+                given("studio-agents"),
+                new_key,
+                &cloud,
+                &store,
+            );
+            let words = refusal(&refused);
+            assert!(
+                words.contains("the account acct-1 as studio,") && words.contains("leave --name"),
+                "{words}"
+            );
+        }
+        assert_eq!(cloud.calls.borrow().len(), 1, "nothing was sent");
+        let answer = host.attach_as(&code_of("acct-2"), given("studio"), false, &cloud, &store);
+        assert_eq!(names_of(&answer), (Some("studio"), None));
+    }
+
+    /// host-attachment's "The name of the host that this computer was": a new
+    /// key under the same name leaves the account two hosts of that name.
+    #[test]
+    fn named_as_the_host_that_it_was() {
+        let host = host("named-twice");
+        let store = Memory::default();
+        let cloud = fake(ACCT_1);
+        let first = host.attach(&cloud, &store);
+        let first = attached(&first).0.to_string();
+        let again = host.attach(&cloud, &store);
+        assert_eq!(names_of(&again), (Some("studio"), None), "the same host");
+        let anew = host.attach_as(CODE, STUDIO, true, &cloud, &store);
+        assert_eq!(names_of(&anew), (Some("studio"), Some(first.as_str())));
+    }
+
+    /// host-attachment's "A name that the cloud refuses": flume cannot see
+    /// another computer's name, so the cloud's words are what is said.
+    #[test]
+    fn named_as_another_computer_the_clouds_words_are_given() {
+        const HELD: &str = "Another computer of the account is named studio.";
+        let host = host("named-held");
+        let store = Memory::default();
+        let cloud = fake(Told::Refuse("name", HELD));
+        let answer = host.attach_as(CODE, given("studio"), false, &cloud, &store);
+        assert!(refusal(&answer).contains(HELD), "{answer:?}");
+        assert!(!host.file("acct-1").exists(), "a file is kept");
+        assert_eq!(kept_name(&host.accounts), None);
+    }
+
+    /// host-attachment's "A name that is none".
+    #[test]
+    fn named_by_no_word_that_is_no_name() {
+        let host = host("named-badly");
+        let cloud = fake(ACCT_1);
+        let long = "a".repeat(256);
+        for name in ["", " ", "studio ", "stu\ndio", long.as_str()] {
+            let refused = host.attach_as(CODE, given(name), false, &cloud, &Memory::default());
+            let words = refusal(&refused);
+            assert!(words.contains("no name for a computer"), "{words}");
+        }
+        assert!(cloud.calls.borrow().is_empty());
+        let longest = &long[1..];
+        let answer = host.attach_as(CODE, given(longest), false, &cloud, &Memory::default());
+        assert_eq!(names_of(&answer).0, Some(longest));
     }
 }

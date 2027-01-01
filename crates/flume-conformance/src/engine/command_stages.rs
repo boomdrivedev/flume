@@ -226,6 +226,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_move_that_exits_two,
         },
         Scenario {
+            name: "command stages: a_program_that_is_missing: a move whose launcher found not its program fails with the program's name and where it was looked for, whether its kind takes the exit or not, and with no word of a setup",
+            cites: &["43", "56", "224"],
+            run: a_program_that_is_missing,
+        },
+        Scenario {
             name: "command stages: a move whose failures taken reached its bound keeps its stage working, the place waiting on its caller for the failed command stage with the second failure's words, stalled five minutes later",
             cites: &["130", "224"],
             run: past_its_bound,
@@ -446,7 +451,7 @@ final = true
 "#;
 
 /// update@1 whose move takes no failure: on to `passed` alone.
-const UPDATE_UNTAKEN: &str = r#"[kinds.update]
+pub const UPDATE_UNTAKEN: &str = r#"[kinds.update]
 title = "An update's move, its failure taken by no stage"
 lands = true
 
@@ -638,7 +643,7 @@ fn the_command_templates_ends(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.sent_backs(),
-        vec![(Some("main.fix".into()), "found_work".into(), 1)],
+        vec![(Some("main.fix".into()), "later_stage".into(), 1)],
         "the work sent back, as the events say it"
     );
     world.store.restart();
@@ -1627,5 +1632,46 @@ fn no_command(_: &()) -> Outcome {
         reason.contains("main.move") && reason.contains("`command`"),
         "the refusal names not the state and its command: {reason}"
     );
+    Ok(())
+}
+
+/// command-stages' "A program that is missing".
+fn a_program_that_is_missing(_: &()) -> Outcome {
+    let taken = UPDATE.replacen(
+        r#"{ when = { final = "failed" }, to = "fix" }"#,
+        r#"{ when = { ev = "stage.exit", is = 127 }, to = "fix" }"#,
+        1,
+    );
+    for text in [UPDATE, &taken] {
+        let world = World::new();
+        let moves = command_stage(CommandProgram::Named("mover".into()), &[], None);
+        world
+            .kinds
+            .set_kinds(REPOSITORY, vec![update_of(text, moves)]);
+        launched(&world.engine.launch(&update_launch("a", None)))?;
+        let word =
+            r#"{"at":1,"matched":true,"missing":{"program":"mover","looked_in":"/usr/bin:/bin"}}"#;
+        world.store.put_file(
+            &World::id("update", "a"),
+            &ran_file(&world, "a", 1, 1, flume_core::command::LAUNCHED),
+            &format!("{word}\n"),
+        );
+        exits(&world, "a", 1, 1, 127);
+        world.settle(&World::id("update", "a"));
+        let end = the_move(&world, "a", 1)?.end.ok_or("the move has no end")?;
+        let words = end.words.unwrap_or_default();
+        ensure!(
+            words.starts_with("`main.move#1/1` exited with 127")
+                && words
+                    .ends_with("; its program mover is in no folder of its PATH, /usr/bin:/bin"),
+            "the end's words: {words}"
+        );
+        ensure!(
+            ["equip", "readiness", "set up"]
+                .iter()
+                .all(|word| !words.contains(word)),
+            "the end speaks of a setup: {words}"
+        );
+    }
     Ok(())
 }

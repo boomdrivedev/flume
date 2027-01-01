@@ -4,25 +4,26 @@
 //! A word of the answer's own, a state or a layer, is printed as the JSON
 //! spells it.
 
+use flume_core::amendments::AmendmentStatus;
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
-    CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd,
-    Listed, MessageState, MessageWaits, MessageWaitsUntil, OwnStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
-    SessionWait, SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus,
-    StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace,
-    WaitingPlace, WindowOutcome, Woke,
+    ContextSourceStatus, CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus,
+    LastReadStatus, LaunchOrEnd, Listed, MessageState, MessageWaits, MessageWaitsUntil, OwnStatus,
+    OwnTaskStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus,
+    Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StageWait, StandingFound,
+    StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom,
+    UnreadPlace, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
-    AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
-    ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
-    Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
-    LabelHeld, Layer, LeftOut, LiveProcess, LocalFault, LocalLayer, Made, Memories, MemoriesWay,
-    MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom,
-    PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom, Seconds,
-    SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom,
-    StreamHeld, SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why,
-    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    AccountFrom, Act, AgentState, Amendment, AmendmentBy, AnswerHeld, BaseFrom, BindingHeld,
+    CarryCause, ClosedBy, ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf,
+    EndedFacts, FixEnded, Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey,
+    Kept, KindFrom, LabelHeld, Layer, LeftOut, LiveProcess, LocalFault, LocalLayer, Made, Memories,
+    MemoriesWay, MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead,
+    PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom,
+    Seconds, SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
+    StreamFrom, StreamHeld, SubmissionRead, SubmissionState, TextFrom, UncarriedStart,
+    UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -169,10 +170,17 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             status,
             tidy,
             key,
+            left,
         } => {
+            // Who drops sees first what the drop takes back of the claim store.
+            let taken = tidy.iter().flat_map(|tidy| &tidy.taken_back);
+            lines.extend(taken.map(taken_back_words));
             lines.push(format!("{} {place}", word(json!(act))));
             if let Some(key) = key {
                 lines.push(format!("  recorded as {key}, for its agent's address"));
+            }
+            if let Some(left) = left {
+                lines.push(session_left_line(left, place));
             }
             if let Some(status) = status {
                 lines.extend(place_lines(status));
@@ -464,6 +472,12 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
                 lines.push(format!("{lock_file} is as it was"));
             }
         }
+        Answer::Checked { kinds } => {
+            lines.extend(kinds.iter().map(|kind| format!("{kind} reads")));
+            if lines.is_empty() {
+                lines.push("the settings read, and no kind is declared".to_string());
+            }
+        }
         Answer::Lines { lines: places } => {
             lines.extend(places.iter().map(|line| line.full.clone()));
         }
@@ -489,8 +503,14 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             cloud,
             drives,
             file,
+            name,
+            same_name,
         } => {
-            lines.push(format!("attached {host} to {account} at {cloud}"));
+            let named = name
+                .as_ref()
+                .map(|name| format!(" as {name}"))
+                .unwrap_or_default();
+            lines.push(format!("attached {host} to {account} at {cloud}{named}"));
             if drives.is_empty() {
                 lines.push("  no drive".to_string());
             }
@@ -501,6 +521,11 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
                 });
             }
             lines.push(format!("wrote {file}"));
+            if let (Some(name), Some(earlier)) = (name, same_name) {
+                lines.push(format!(
+                    "the account {account} holds the name {name} twice, for {earlier} too, which this computer was until now: remove {earlier} on the account's page"
+                ));
+            }
         }
         Answer::CloneRead(clone) => match &clone.folder {
             Some(folder) => {
@@ -656,6 +681,8 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         ),
         format!("  {}", place.line.full),
     ];
+    let now = chrono::Local::now();
+    lines.extend(place.read_at.map(|at| read_at_line(at, &now)));
     lines.extend(title_line(place));
     // A standing role's place has no branch: its checkouts stand in its
     // branch's line's place.
@@ -707,12 +734,18 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     let left_out = place.context_left_out.iter();
     lines.extend(left_out.map(|entry| format!("  starts without {entry}")));
+    lines.extend(place.context_sources.iter().map(context_source_line));
     lines.extend(copies_lines(place.copies.as_ref(), "  "));
     lines.extend(last_read_line(place.last_read.as_ref(), "  "));
     // The origin its stages that propose name each claim with
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     if let Some(origin) = &place.claims_origin {
         lines.push(format!("  proposes under {origin}"));
+    }
+    // The elaboration that it runs
+    // (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    if let Some(of) = &place.elaboration {
+        lines.extend(elaboration_lines(of));
     }
     // The notes it was launched for, beside the stage its line names
     // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
@@ -746,6 +779,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         &place.intent,
     ));
     lines.extend(readiness_lines(&place.readiness));
+    lines.extend(place.not_set_up.iter().map(|words| format!("  {words}")));
     if let Some(chart) = &place.statechart {
         lines.extend(chart_lines(chart));
     }
@@ -772,6 +806,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     for uncarried in &place.uncarried {
         lines.push(uncarried_line(uncarried));
     }
+    lines.extend(amendment_lines(place));
     if let Some(delivered) = place.delivered {
         lines.push(format!(
             "  the deliverable {}",
@@ -797,9 +832,16 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
                 _ => format!("    from pull request #{request}"),
             });
         }
+        lines.extend(sent_lines(place, &submission.read));
         lines.extend(branch_hold_line(&submission.read));
         if let Some(waiting) = &submission.waiting {
             lines.push(format!("    waiting: {waiting}"));
+        }
+        if let (Some(unanswered), Some(at)) = (&submission.unanswered, submission.again_at) {
+            lines.push(format!(
+                "    no answer to {} submits: {}; flume asks again at {at}",
+                unanswered.times, unanswered.words
+            ));
         }
     }
     if place.worktree == Some(false) {
@@ -818,6 +860,11 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     }
     if let Some(wait) = &place.waits_on_session {
         lines.push(session_wait_line(wait));
+    }
+    if let Some(since) = place.merge_queue_unreached_since {
+        lines.push(format!(
+            "  waits on the merge queue, which cannot be reached since {since}"
+        ));
     }
     if let Some(role) = &place.role {
         lines.push(format!("  the run of {role}"));
@@ -1000,6 +1047,36 @@ fn answerer_line(answerer: &StreamAnswerer) -> String {
                 .join(" and ")
         ),
     }
+}
+
+/// The commit that the submission holds and, once it landed, the one that the
+/// merge queue made of it; and, where the landing did not end the place's work,
+/// what of its branch comes yet
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+fn sent_lines(place: &PlaceStatus, read: &SubmissionRead) -> Vec<String> {
+    let SubmissionRead::Found { submission } = read else {
+        return vec![];
+    };
+    let Some(sent) = &submission.head else {
+        return vec![];
+    };
+    let SubmissionState::Landed { commit } = &submission.state else {
+        return vec![format!("    sent at {sent}")];
+    };
+    let mut lines = vec![format!("    sent at {sent}, landed as {commit}")];
+    if place.phase == Phase::Live {
+        let then = match place.worktree {
+            Some(false) => "once its caller submits it again",
+            _ => "once its stages are over",
+        };
+        lines.push(match place.head.as_ref().filter(|head| *head != sent) {
+            Some(head) => {
+                format!("    the branch stands at {head}, which has not landed: it is sent {then}")
+            }
+            None => format!("    the work goes on: what is committed past that is sent {then}"),
+        });
+    }
+    lines
 }
 
 /// The line of the hold that a submission as the merge queue gives it
@@ -1422,6 +1499,21 @@ fn stall_taken_words(of: &EndOf, taken: Option<&AnswerTake>) -> String {
     format!(
         "; its answer is being taken, {}",
         flume_core::take_words(&taken.take)
+    )
+}
+
+/// The session that a retry of `place` left, and what would have gone on with
+/// it.
+fn session_left_line(left: &flume_core::SessionLeft, place: &flume_seams::PlaceId) -> String {
+    let session = left.session.as_deref().map(|id| format!(" {id}"));
+    let session = session.unwrap_or_default();
+    let instead = match left.waited_for_room {
+        true => "its resume waited for room, and with no retry it would have gone on".to_string(),
+        false => format!("it slept, and flume resume {place} would have gone on with it"),
+    };
+    format!(
+        "  left the session{session} of {}, whose transcript is kept: {instead}",
+        left.stage
     )
 }
 
@@ -2513,8 +2605,45 @@ fn wait_words(waits: &StageWait) -> String {
     match waits {
         StageWait::Caller { .. } => "its caller's retry, as its kind says".into(),
         StageWait::Readiness { words, .. } => with("its readiness, on its caller's retry", words),
+        StageWait::Context { words, .. } => format!("its caller: {words}"),
         StageWait::Host { wants, .. } => wants.words(),
     }
+}
+
+/// The elaboration that a place runs, in the person's form: its id and how it
+/// stands, the versions that wait on the person, each answer that its agent was
+/// not told of yet, and why its rounds could not be read
+/// (an-elaboration-stays-open-until-it-is-closed).
+fn elaboration_lines(of: &flume_core::ElaborationStatus) -> Vec<String> {
+    let mut line = format!("  runs the elaboration {}: {}", of.id, of.words());
+    if !of.waiting.is_empty() {
+        line.push_str(&format!(", with {} waiting", of.waiting.join(", ")));
+    }
+    if let (flume_core::ElaborationStands::Closed, Some(at)) = (of.stands, of.since) {
+        line.push_str(&format!(" at {}", flume_seams::rfc3339_of(at)));
+    }
+    let mut lines = vec![line];
+    if !of.passed_over.is_empty() {
+        lines.push(format!(
+            "    passed over at the close: {}",
+            of.passed_over.join(", ")
+        ));
+    }
+    if let Some(owed) = &of.owed {
+        lines.push(format!("    {owed}"));
+    }
+    for act in &of.untold {
+        let by = act.person.as_deref().unwrap_or("its author");
+        lines.push(format!(
+            "    not told yet: {} {} by {by}",
+            act.versions.join(", "),
+            act.act.replace('_', " "),
+        ));
+    }
+    if let Some(unread) = &of.unread {
+        lines.push(format!("    its rounds could not be read: {unread}"));
+    }
+    lines
 }
 
 /// The person's round a stage waits on, in the person's form: its origin
@@ -2530,10 +2659,16 @@ fn round_lines(stage: &StageStatus) -> Vec<String> {
         [one] => format!(": {one} waits"),
         many => format!(": {} wait", many.join(", ")),
     };
-    let mut lines = vec![format!(
-        "    waits on the person's round on {} since {}{waiting}",
-        round.origin, round.since
-    )];
+    let mut lines = vec![match round.ended {
+        Some(ended) => format!(
+            "    idle since {ended}, the round on {} answered",
+            round.origin
+        ),
+        None => format!(
+            "    waits on the person's round on {} since {}{waiting}",
+            round.origin, round.since
+        ),
+    }];
     if let Some(unread) = &round.unread {
         lines.push(format!("    the round's last read could not run: {unread}"));
     }
@@ -2606,6 +2741,13 @@ fn answer_line(answer: &SessionAnswer) -> String {
         .session
         .map(|handed| format!(", received at {}", handed.received_at))
         .unwrap_or_default();
+    if answer.answer.asks_back() {
+        return format!(
+            "    asked back{from}{received}: asked {}; asked back {}",
+            answer.question.as_deref().unwrap_or_default(),
+            answer.answer.words
+        );
+    }
     format!(
         "    answered by {}{from}{received}: asked {}; answered {}",
         word(json!(answer.answer.act)),
@@ -2629,6 +2771,9 @@ fn given_by(answer: &AnswerHeld, word: &str) -> String {
 /// and its words.
 fn answered_words(answer: &AnswerHeld) -> String {
     let by = given_by(answer, "by");
+    if answer.asks_back() {
+        return format!("asked back at {}{by}: {}", answer.at, answer.words);
+    }
     let keyed = if answer.key.is_some() {
         " naming its key"
     } else {
@@ -2683,6 +2828,10 @@ fn repository_lines(status: &RepositoryStatus) -> Vec<String> {
         (_, _, Some(words)) => format!("  merge queue: not ready: {words}"),
         (_, _, None) => "  merge queue: not ready".to_string(),
     });
+    lines.extend(status.context.iter().map(context_source_line));
+    if let Some(why) = &status.context_unread {
+        lines.push(format!("  context: could not be read: {why}"));
+    }
     lines.push("  kinds:".to_string());
     for kind in &status.kinds {
         let lands = match kind.lands {
@@ -2696,6 +2845,27 @@ fn repository_lines(status: &RepositoryStatus) -> Vec<String> {
         });
     }
     lines
+}
+
+/// A source of context: what gives it, the program that its name finds, the
+/// file that sets it, and the host's file that it stands over
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+fn context_source_line(source: &ContextSourceStatus) -> String {
+    let gives = match (&source.file, source.run.first(), &source.program) {
+        (Some(file), ..) => format!("the file {file}"),
+        (None, Some(_), Some(program)) => format!("{}, running {program}", source.run.join(" ")),
+        (None, Some(name), None) => format!(
+            "{}, and no program {name} is found in the login environment",
+            source.run.join(" ")
+        ),
+        (None, None, _) => "nothing".to_string(),
+    };
+    let set = source.set_in.as_deref().unwrap_or("an unknown file");
+    let over = source.over.as_ref();
+    let over = over.map_or(String::new(), |file| {
+        format!(", over the one set in {file}")
+    });
+    format!("  context {}: {gives}; set in {set}{over}", source.name)
 }
 
 /// The host's facts, with what its terminal's configuration lacks for
@@ -2716,8 +2886,11 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     }
     for offer in &host.waiting_offers {
         lines.push(format!(
-            "  lease {} of the launch {} waits: {}",
-            offer.lease, offer.launch_id, offer.reason
+            "  lease {} of the launch {} waits, looked at again {}: {}",
+            offer.lease,
+            offer.launch_id,
+            flume_core::looks_again(),
+            offer.reason
         ));
     }
     // Each drive's notes, after the host's queue
@@ -2737,8 +2910,16 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
             "  stream {}, priority {}: {room}",
             stream.name, stream.priority
         ));
+        let known_as = stream
+            .known_as
+            .as_ref()
+            .map(|name| {
+                let terminal = &stream.multiplexer.profile;
+                format!(", which {terminal} knows as {name}")
+            })
+            .unwrap_or_default();
         lines.push(format!(
-            "    its agents open in {}",
+            "    its agents open in {}{known_as}",
             session_words(&stream.session)
         ));
         lines.extend(named_lines(stream));
@@ -2757,6 +2938,11 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     for pool in &host.pools {
         lines.extend(pool_lines(pool));
     }
+    lines.extend(
+        flume_core::computer_lines(host.computer.as_ref(), host.kinds_taken.as_deref())
+            .iter()
+            .map(|words| format!("  {words}")),
+    );
     for source in &host.sources {
         lines.extend(source_lines(source));
     }
@@ -3080,6 +3266,25 @@ fn last_read_line(last_read: Option<&LastReadStatus>, indent: &str) -> Option<St
     ))
 }
 
+/// The line that says when the facts of a place whose work is over were read,
+/// `as read at 2:10 PM` in the zone of `now`, and the day too where that was
+/// another one, so nobody takes them for the present
+/// (flume-host-answers-status-from-the-status-it-keeps).
+fn read_at_line<Z: chrono::TimeZone>(at: Seconds, now: &chrono::DateTime<Z>) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    const DAY: &str = "%Y-%m-%d";
+    let zone = now.timezone();
+    let time = in_zone(at, &zone, "%-I:%M %p");
+    let day = in_zone(at, &zone, DAY);
+    if day == now.format(DAY).to_string() {
+        format!("  as read at {time}")
+    } else {
+        format!("  as read at {time} on {day}")
+    }
+}
+
 /// An age in a whole unit a reader takes in at a glance: seconds under
 /// two minutes, minutes under two hours, and hours after.
 fn age_words(seconds: Seconds) -> String {
@@ -3142,6 +3347,45 @@ fn conversation_line(conversation: &Conversation) -> String {
 /// brought back in its last start's pane, left there
 /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 const LEFT_IN_PANE: &str = "    brought back by the terminal in its start's pane after its stage was lost, and left there: flume sends it nothing, and only its caller's stop, drop or done ends it";
+
+/// The agents that have the amendment, or that none has it and what it waits
+/// for.
+pub(super) fn amendment_goes(held: &AmendmentStatus) -> String {
+    let agents = held.agents.iter().map(|agent| {
+        let by = match agent.by {
+            AmendmentBy::Message => "a message",
+            AmendmentBy::Prompt => "its prompt",
+        };
+        format!("{} {} by {by}", agent.stage, agent.run)
+    });
+    let agents: Vec<String> = agents.collect();
+    match (agents.is_empty(), &held.waits_for) {
+        (false, _) => format!("had by {}", agents.join(", ")),
+        (true, Some(waits)) => format!("no agent has it: {}", waits.words()),
+        (true, None) => "no agent has it".into(),
+    }
+}
+
+/// Each amendment of the place in the order kept: its id, the first line of
+/// the unit's new words, and the agents that have it or what it waits for
+/// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+fn amendment_lines(place: &PlaceStatus) -> Vec<String> {
+    let line = |(of, held): (&Amendment, &AmendmentStatus)| {
+        let first = of.words.lines().find(|line| !line.trim().is_empty());
+        format!(
+            "  amendment {}: {}; {}",
+            of.id,
+            first.unwrap_or_default().trim(),
+            amendment_goes(held)
+        )
+    };
+    place
+        .amendments
+        .iter()
+        .zip(&place.amendments_held)
+        .map(line)
+        .collect()
+}
 
 /// A start that carried its stage's conversation and did not begin, with
 /// what happened, and its stage started afresh
@@ -3382,6 +3626,16 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
     }
 }
 
+/// What a drop took back of `count` versions that waited.
+fn taken_back_words(taken: &flume_core::TakenBack) -> String {
+    match taken.versions.len() {
+        1 if taken.drafts => "Its 1 draft is taken back.".to_string(),
+        count if taken.drafts => format!("Its {count} drafts are taken back."),
+        1 => "Its 1 rule that waits is taken back.".to_string(),
+        count => format!("Its {count} rules that wait are taken back."),
+    }
+}
+
 fn tidy_lines(tidy: &Tidied) -> Vec<String> {
     let mut lines = vec![];
     for landed in &tidy.landed {
@@ -3440,6 +3694,7 @@ fn tidy_lines(tidy: &Tidied) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_core::amendments::{AmendedAgent, AwaitedBy};
     use flume_core::EndStatus;
     use flume_core::{
         AccountStatus, AddressStatus, AgentSettings, AnswerStatus, ChartStageStatus, EffortStatus,
@@ -3534,6 +3789,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4229,6 +4485,7 @@ mod tests {
             reserves: Reserves::None,
             refused: refused.map(str::to_string),
             view_refused: view_refused.map(str::to_string),
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4299,6 +4556,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -4338,6 +4596,17 @@ mod tests {
                 "    it names the session work-design for the kind inquiry (from managed), the kind research (from managed) and the stage release.review (from local)",
                 "    it names the session work-review for the stage change.verify (from managed)",
             ]
+        );
+        let known = host_lines(&HostStatus {
+            streams: vec![StreamStatus {
+                known_as: Some("work-1".into()),
+                ..stream(vec![], vec![])
+            }],
+            ..HostStatus::default()
+        });
+        assert_eq!(
+            known[2],
+            "    its agents open in the session work, the stream's name, which mux knows as work-1"
         );
         let other = "streams.work.kinds.research.pool: a stream's table for a kind holds the session its agents open in and its stages' tables alone";
         let theirs = "streams.work.kinds.release.stages.review.session: the session office the stream work names for the stage release.review is the stream personal's, its own session, and a session a stream names for a kind or a stage is that stream's alone";
@@ -5402,6 +5671,75 @@ mod tests {
     }
 
     #[test]
+    fn the_amendments_of_a_place_are_printed() {
+        // Each amendment has one line: its id, the first line of its words,
+        // and the agents that have it, or that none has and what it waits for.
+        let amendment = |digit: &str, words: &str| Amendment {
+            id: digit.repeat(32),
+            follows: None,
+            made_by: None,
+            claims: vec![],
+            words: words.into(),
+            change: "Take the lock on the file.".into(),
+        };
+        let held = |digit: &str, agents, waits_for| AmendmentStatus {
+            amendment_id: digit.repeat(32),
+            kept_at: 100,
+            queued: false,
+            agents,
+            waits_for,
+        };
+        let agent = |stage: &str, run, by| AmendedAgent {
+            stage: stage.into(),
+            run,
+            by,
+            at: 110,
+        };
+        let place = PlaceStatus {
+            amendments: vec![
+                amendment("a", "Lock the file.\n\nAnd not its folder."),
+                amendment("b", "Lock no file."),
+                amendment("c", "Lock each file."),
+            ],
+            amendments_held: vec![
+                held(
+                    "a",
+                    vec![
+                        agent("code", 1, AmendmentBy::Message),
+                        agent("verify", 2, AmendmentBy::Prompt),
+                    ],
+                    None,
+                ),
+                held("b", vec![], Some(AwaitedBy::Confirm)),
+                held("c", vec![], None),
+            ],
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        let lines: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.starts_with("  amendment "))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                &format!(
+                    "  amendment {}: Lock the file.; had by code 1 by a message, verify 2 by its prompt",
+                    "a".repeat(32)
+                ),
+                &format!(
+                    "  amendment {}: Lock no file.; no agent has it: it waits for the running agent's confirm",
+                    "b".repeat(32)
+                ),
+                &format!(
+                    "  amendment {}: Lock each file.; no agent has it",
+                    "c".repeat(32)
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn recipients_with_where_they_came_from() {
         // Each place's recipients with where its launch took them, the
         // answerer with its source and the standing agent with its name
@@ -6098,6 +6436,58 @@ mod tests {
         );
     }
 
+    /// place-status's "Status says which kinds the host takes".
+    #[test]
+    fn the_kinds_the_host_takes_are_said_once() {
+        let words = "this computer's settings take only timber/apply";
+        let host = |taken: Option<&str>| {
+            host_lines(&HostStatus {
+                computer: Some(flume_core::ComputerName {
+                    name: "studio".into(),
+                    kept: true,
+                }),
+                kinds_taken: taken.map(str::to_string),
+                ..HostStatus::default()
+            })
+        };
+        let said = |lines: &[String]| {
+            lines
+                .iter()
+                .filter(|line| line.contains("settings take"))
+                .count()
+        };
+        let every = host(None);
+        assert_eq!(said(&every), 1);
+        let taken = "  this computer's settings take every kind".to_string();
+        assert!(every.contains(&taken), "{every:?}");
+        let lines = host(Some(words));
+        assert_eq!(said(&lines), 1);
+        assert!(lines.contains(&format!("  {words}")), "{lines:?}");
+    }
+
+    /// place-status's "Status says the host's name": a name that an attach
+    /// kept, and the system's with the way to another.
+    #[test]
+    fn the_hosts_name_is_said_above_the_kinds_it_takes() {
+        let lines = |kept| {
+            let computer = flume_core::ComputerName {
+                name: "studio-agents".into(),
+                kept,
+            };
+            let lines = host_lines(&HostStatus {
+                computer: Some(computer),
+                ..HostStatus::default()
+            });
+            let kinds = lines.iter().position(|line| line.contains("settings take"));
+            lines[kinds.expect("the kinds") - 1].clone()
+        };
+        assert_eq!(lines(true), "  this computer's name is studio-agents");
+        assert_eq!(
+            lines(false),
+            "  this computer's name is studio-agents, the system's own: its first `flume host attach` can give it another, with --name"
+        );
+    }
+
     #[test]
     fn the_hosts_sources_with_a_fault() {
         // acme with its file, its directory and the kinds it holds, an
@@ -6536,6 +6926,33 @@ mod tests {
         assert_eq!(last_read_line(None, "  "), None, "read for the ask");
     }
 
+    /// place-status' "The time printed for a person".
+    #[test]
+    fn a_finished_places_status_says_when_it_was_read() {
+        use chrono::TimeZone;
+        let zone = chrono::FixedOffset::west_opt(5 * 3600).expect("a zone");
+        let time = |hour, minute| {
+            let at = zone.with_ymd_and_hms(2026, 12, 30, hour, minute, 0);
+            at.single().expect("a time")
+        };
+        let (now, read) = (time(15, 58), time(14, 10));
+        let at = Seconds::try_from(read.timestamp()).expect("past 1970");
+        assert_eq!(read_at_line(at, &now), "  as read at 2:10 PM");
+        let yesterday = read_at_line(at - 24 * 3600, &now);
+        assert_eq!(yesterday, "  as read at 2:10 PM on 2026-12-29");
+
+        let says = |read_at| {
+            let place = PlaceStatus {
+                read_at,
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            lines.iter().any(|line| line.starts_with("  as read at "))
+        };
+        assert!(says(Some(at)));
+        assert!(!says(None), "a place whose work goes on");
+    }
+
     #[test]
     fn a_repositorys_binding_its_merge_queue_and_its_kinds() {
         let lines = repository_lines(&RepositoryStatus {
@@ -6564,6 +6981,36 @@ mod tests {
                     refused: None,
                 },
             ],
+            context: vec![
+                ContextSourceStatus {
+                    name: "boom".into(),
+                    run: vec!["boom".into(), "rules".into()],
+                    program: Some("/opt/bin/boom".into()),
+                    file: None,
+                    from: Layer::Repository,
+                    set_in: Some(".config/flume.toml".into()),
+                    over: Some("/etc/flume/config.toml".into()),
+                },
+                ContextSourceStatus {
+                    name: "claims".into(),
+                    run: vec!["claims".into(), "print".into()],
+                    program: None,
+                    file: None,
+                    from: Layer::Host,
+                    set_in: Some("/etc/flume/config.local.toml".into()),
+                    over: None,
+                },
+                ContextSourceStatus {
+                    name: "goals".into(),
+                    run: vec![],
+                    program: None,
+                    file: Some("GOALS.md".into()),
+                    from: Layer::Repository,
+                    set_in: Some(".config/flume.toml".into()),
+                    over: None,
+                },
+            ],
+            context_unread: None,
             copies: None,
             last_read: None,
         });
@@ -6576,6 +7023,9 @@ mod tests {
                 "    change: none",
                 "    merge_queue: none",
                 "  merge queue: not ready: main (abc123) holds no .config/flume.toml",
+                "  context boom: boom rules, running /opt/bin/boom; set in .config/flume.toml, over the one set in /etc/flume/config.toml",
+                "  context claims: claims print, and no program claims is found in the login environment; set in /etc/flume/config.local.toml",
+                "  context goals: the file GOALS.md; set in .config/flume.toml",
                 "  kinds:",
                 "    flume/fix@1 lands; refused: the kind flume/fix@1 lands",
                 "    repo/spike@1 does not land",
@@ -6847,6 +7297,80 @@ mod tests {
         );
     }
 
+    /// place-status's "The commit sent and the commit landed".
+    #[test]
+    fn a_submissions_lines_name_the_commit_sent_and_the_one_landed() {
+        use flume_core::SubmissionStatus;
+        use flume_seams::{Over, Submission};
+        let said = |state: SubmissionState, sent: Option<&str>, phase: Phase, head: &str| {
+            let place = PlaceStatus {
+                phase,
+                head: Some(Revision::new(head)),
+                submission: Some(SubmissionStatus {
+                    read: SubmissionRead::Found {
+                        submission: Submission {
+                            id: "7".into(),
+                            branch: "fix/one".into(),
+                            target: "main".into(),
+                            state,
+                            request: None,
+                            head: sent.map(Revision::new),
+                            priority: None,
+                            branch_hold: None,
+                        },
+                    },
+                    request: None,
+                    submits: 1,
+                    submitting: false,
+                    send_backs: 0,
+                    verdict: None,
+                    waiting: None,
+                    unanswered: None,
+                    again_at: None,
+                }),
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            let at = lines.iter().position(|line| line.contains("submission: "));
+            let after = lines.into_iter().skip(at.map_or(0, |at| at + 1));
+            after
+                .take_while(|line| line.starts_with("    "))
+                .collect::<Vec<_>>()
+        };
+        let landed = || SubmissionState::Landed {
+            commit: Revision::new("m9"),
+        };
+        let over = Phase::Over {
+            over: Over::Landed {
+                commit: Revision::new("m9"),
+            },
+            kept: None,
+        };
+        assert_eq!(
+            said(SubmissionState::Waiting, Some("c1"), Phase::Live, "c1"),
+            vec!["    sent at c1"]
+        );
+        assert_eq!(
+            said(landed(), Some("c1"), over, "c1"),
+            vec!["    sent at c1, landed as m9"]
+        );
+        assert_eq!(
+            said(landed(), Some("c1"), Phase::Live, "c2"),
+            vec![
+                "    sent at c1, landed as m9",
+                "    the branch stands at c2, which has not landed: it is sent once its stages are over",
+            ]
+        );
+        assert_eq!(
+            said(landed(), Some("c1"), Phase::Live, "c1"),
+            vec![
+                "    sent at c1, landed as m9",
+                "    the work goes on: what is committed past that is sent once its stages are over",
+            ]
+        );
+        assert!(said(landed(), None, Phase::Live, "c2").is_empty());
+    }
+
     /// place-status's "The person's form".
     #[test]
     fn a_submissions_line_names_the_hold_it_waits_on() {
@@ -6872,6 +7396,8 @@ mod tests {
                 send_backs: 0,
                 verdict: None,
                 waiting: None,
+                unanswered: None,
+                again_at: None,
             }),
             ..a_place()
         };
@@ -6890,6 +7416,20 @@ mod tests {
             vec!["    main is held since 1793288141: the check root:format read src/lib.rs, and the tested files do not hold it as the check read it"]
         );
         assert_eq!(held(&place(None)), Vec::<String>::new());
+
+        // Submits that got no answer, and when flume asks again.
+        let mut place = place(None);
+        if let Some(submission) = &mut place.submission {
+            submission.unanswered = Some(flume_seams::SubmitUnanswered {
+                times: 2,
+                at: 1793288141,
+                words: "the push got no answer".into(),
+            });
+            submission.again_at = Some(1793288441);
+        }
+        let line =
+            "    no answer to 2 submits: the push got no answer; flume asks again at 1793288441";
+        assert!(place_lines(&place).contains(&line.to_string()));
     }
 
     /// A live place of a fix kind, its current stage code, and nothing
@@ -6941,6 +7481,7 @@ mod tests {
             agent_address: None,
             messages: vec![],
             claims_origin: None,
+            elaboration: None,
             launch_id: None,
             kind: "fix".into(),
             version: 1,
@@ -6960,9 +7501,11 @@ mod tests {
             params: None,
             rules: vec![],
             context_left_out: vec![],
+            context_sources: vec![],
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
+            not_set_up: None,
             stages: vec![],
             current: Some("code".into()),
             agent: None,
@@ -6979,6 +7522,7 @@ mod tests {
             stalled: false,
             answer_take: None,
             waits_on_session: None,
+            merge_queue_unreached_since: None,
             priority: 0,
             priority_from: PriorityHeld::default(),
             stream: StreamHeld {
@@ -6995,6 +7539,8 @@ mod tests {
             moves: vec![],
             unsettled: vec![],
             uncarried: vec![],
+            amendments: vec![],
+            amendments_held: vec![],
             ends: vec![],
             role: None,
             clues: None,
@@ -7014,6 +7560,7 @@ mod tests {
             take: None,
             copies: None,
             last_read: None,
+            read_at: None,
             contested: None,
         }
     }
@@ -7186,6 +7733,7 @@ mod tests {
             words: Some("stalled: retry, drop".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         });
         let lines = place_lines(&place);
         for line in [
@@ -7295,6 +7843,21 @@ mod tests {
     }
 
     #[test]
+    fn a_place_says_since_when_its_merge_queue_cannot_be_reached() {
+        let says = |lines: Vec<String>| {
+            let mut lines = lines.into_iter();
+            lines.find(|line| line.contains("cannot be reached"))
+        };
+        let away = PlaceStatus {
+            merge_queue_unreached_since: Some(54_000),
+            ..a_place()
+        };
+        let line = "  waits on the merge queue, which cannot be reached since 54000";
+        assert_eq!(says(place_lines(&away)).as_deref(), Some(line));
+        assert_eq!(says(place_lines(&a_place())), None);
+    }
+
+    #[test]
     fn an_agent_left_in_its_pane_and_the_end_that_says_so() {
         // The agent the terminal brought back in a lost talk's pane, left
         // there, on a line of its own beneath it; the lost end in the
@@ -7389,6 +7952,7 @@ mod tests {
                 words: Some("Which file holds the log?".into()),
                 open_until,
                 closed,
+                cut_off_by: None,
             }),
             ..a_place()
         }
@@ -7646,6 +8210,7 @@ mod tests {
                     words: Some("Which design does the brief mean?".into()),
                     open_until: Some(3700),
                     closed: None,
+                    cut_off_by: None,
                 },
                 stop_short: Some(StopShortWaited {
                     words: Some("Which design does the brief mean?".into()),
@@ -7653,6 +8218,7 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
+                finishes: false,
             }],
             messages: vec![],
             left_owed: vec![],
@@ -7728,6 +8294,7 @@ mod tests {
                     words: Some("The plan misreads the queue.".into()),
                     open_until: None,
                     closed: None,
+                    cut_off_by: None,
                 },
                 stop_short: Some(StopShortWaited {
                     words: Some("The plan misreads the queue.".into()),
@@ -7735,6 +8302,7 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
+                finishes: false,
             }],
             messages: vec![],
             left_owed: vec![],
@@ -8046,6 +8614,7 @@ mod tests {
                 place: PlaceId::new("/d/places/1/train--spring"),
                 commit: flume_seams::Revision::new("c5"),
             }],
+            taken_back: vec![],
             worktree_claims_kept: vec![flume_core::WorktreeClaimKept {
                 place: PlaceId::new("/d/places/1/fix--two"),
                 words: "no process serves /tmp/flume.sock".into(),
@@ -8061,6 +8630,37 @@ mod tests {
                 "removed /d/places/1/fix--two with its worktree's claim not released: no process serves /tmp/flume.sock",
             ]
         );
+    }
+
+    #[test]
+    fn who_drops_sees_first_what_the_drop_takes_back() {
+        let two = ["a@1", "b@1"];
+        for (versions, drafts, words) in [
+            (&two[..1], false, "Its 1 rule that waits is taken back."),
+            (&two[..], false, "Its 2 rules that wait are taken back."),
+            (&two[..1], true, "Its 1 draft is taken back."),
+            (&two[..], true, "Its 2 drafts are taken back."),
+        ] {
+            let place = PlaceId::new("/d/places/1/chore--one");
+            let dropped = Answer::Acted {
+                act: flume_core::Act::Drop,
+                place: place.clone(),
+                status: None,
+                tidy: Some(Tidied {
+                    removed: vec![place.clone()],
+                    taken_back: vec![flume_core::TakenBack {
+                        place: place.clone(),
+                        versions: versions.iter().map(ToString::to_string).collect(),
+                        drafts,
+                    }],
+                    ..Tidied::default()
+                }),
+                key: None,
+                left: None,
+            };
+            let said = person(&dropped);
+            assert_eq!(said.lines().next(), Some(words), "{said}");
+        }
     }
 
     #[test]
@@ -8092,6 +8692,7 @@ mod tests {
             terminal: vec![],
             worktree_claims_kept: vec![],
             landed: vec![],
+            taken_back: vec![],
         };
         assert_eq!(
             tidy_lines(&tidy),
@@ -8367,6 +8968,7 @@ mod tests {
         let taken = AnswerTake {
             stop_short: "stage/construct/1/ended-short".parse().unwrap(),
             take: flume_seams::AnswerClaim {
+                amendments: vec![],
                 by: Some("east/ops".into()),
                 key: Some("stage/construct/1/ended-short".parse().unwrap()),
                 at: 4000,
@@ -8708,6 +9310,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -8751,6 +9354,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -8794,6 +9398,7 @@ mod tests {
                     reserves: Reserves::None,
                     refused: None,
                     view_refused: None,
+                    known_as: None,
                     answerer: None,
                     pool: None,
                     threshold: None,
@@ -9229,6 +9834,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -9278,6 +9884,7 @@ mod tests {
             RoomWanted::Context {
                 source: "boom".into(),
                 why: "it exited 2:\nno claim has the name a-rule".into(),
+                set_in: None,
             },
             RoomWanted::Paused {
                 stream: "work".into(),
@@ -9336,12 +9943,13 @@ mod tests {
             since: Some(5),
             wants: RoomWanted::Context {
                 source: "boom".into(),
-                why: "it exited 2:\n  no store for the drive\n".into(),
+                why: "/opt/bin/boom: it exited 2:\n  no store for the drive\n".into(),
+                set_in: Some(".config/flume.toml".into()),
             },
         });
         assert!(
             line.ends_with(
-                "waits: the text of its context that boom gives, which flume could not read: it exited 2: no store for the drive"
+                "waits: the text of its context that boom, set in .config/flume.toml, gives, which flume could not read: /opt/bin/boom: it exited 2: no store for the drive"
             ),
             "{line}"
         );
@@ -9448,6 +10056,7 @@ mod tests {
             reserves,
             refused: refused.map(str::to_string),
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -9589,6 +10198,7 @@ mod tests {
             reserves: Reserves::Held,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: None,
             threshold: None,
@@ -9720,6 +10330,7 @@ mod tests {
             reserves: Reserves::Held,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: Some("work".into()),
             threshold: None,
@@ -9847,6 +10458,7 @@ mod tests {
             reserves: Reserves::None,
             refused: None,
             view_refused: None,
+            known_as: None,
             answerer: None,
             pool: pool.map(str::to_string),
             threshold,
@@ -10068,6 +10680,22 @@ mod tests {
         );
     }
 
+    /// place-status's "A place that is not set up".
+    #[test]
+    fn a_place_that_is_not_set_up_says_so_once() {
+        let words = "not set up: its kind runs no agent";
+        let said = |not_set_up: Option<&str>| {
+            let place = PlaceStatus {
+                not_set_up: not_set_up.map(str::to_string),
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            let said = |line: &&String| **line == format!("  {words}");
+            lines.iter().filter(said).count()
+        };
+        assert_eq!((said(None), said(Some(words))), (0, 1));
+    }
+
     #[test]
     fn a_wait_on_readiness_leaves_its_words_to_the_readiness_lines() {
         let held = WaitingOn {
@@ -10078,6 +10706,7 @@ mod tests {
             words: Some("its kind has code wait for its caller".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         };
         assert_eq!(
             waiting_line(&held, false),
@@ -10108,6 +10737,7 @@ mod tests {
             ),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         };
         assert_eq!(
             waiting_line(&dialog, false),
@@ -10291,11 +10921,23 @@ mod tests {
                 },
             ],
             file: "/home/me/.config/flume/accounts/acct-1/host.toml".into(),
+            name: Some("studio-agents".into()),
+            same_name: None,
         };
+        let printed =
+            "attached hst-1 to acct-1 at https://cloud.example as studio-agents\n  drive \
+             atlas (drv-1)\n  drive drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml";
+        assert_eq!(person(&attached), printed);
+
+        // host-attachment's "The name of the host that this computer was":
+        // one line more, with what to do.
+        let mut twice = attached;
+        if let Answer::Attached { same_name, .. } = &mut twice {
+            *same_name = Some("hst-0".into());
+        }
         assert_eq!(
-            person(&attached),
-            "attached hst-1 to acct-1 at https://cloud.example\n  drive atlas (drv-1)\n  drive \
-             drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml"
+            person(&twice),
+            format!("{printed}\nthe account acct-1 holds the name studio-agents twice, for hst-0 too, which this computer was until now: remove hst-0 on the account's page")
         );
     }
 

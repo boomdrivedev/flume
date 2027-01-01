@@ -322,8 +322,8 @@ fn version_five_holds_a_hosts_decline() {
 /// drive-store-schema's "The spoken versions and the maker of a move":
 /// flume writes each version whose folder the pinned copy holds, the
 /// version of a delivery's events and that of a decline among them, and
-/// the events that name their maker are `v1.MoveMade` and `v9.MoveSigned`,
-/// each by its field `by`, which its schema requires
+/// the events that name their maker are the two moves, the signed one and a
+/// member's message, each by its field `by`, which its schema requires
 /// (a-tool-builds-each-schema-only-from-its-pinned-set,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
 /// an-event-that-names-its-maker-is-pushed-by-its-maker).
@@ -332,11 +332,16 @@ fn the_store_as_the_cloud_speaks_it() {
     assert_eq!(flume_events::VERSIONS, folders().as_slice());
     assert_eq!(flume_events::DELIVERIES, 4);
     assert!(flume_events::VERSIONS.contains(&flume_events::DELIVERIES));
-    assert_eq!(flume_events::DECLINES, 5);
+    assert_eq!(flume_events::DECLINES, 10);
     assert!(flume_events::VERSIONS.contains(&flume_events::DECLINES));
     assert_eq!(
         flume_events::MAKERS,
-        [("v1.MoveMade", "by"), ("v9.MoveSigned", "by")]
+        [
+            ("v1.MoveMade", "by"),
+            ("v9.MoveSigned", "by"),
+            ("v10.MoveMade", "by"),
+            ("v10.MemberMessageSent", "by")
+        ]
     );
     for (name, field) in flume_events::MAKERS {
         let (number, event) = name
@@ -357,7 +362,8 @@ fn the_store_as_the_cloud_speaks_it() {
 }
 
 /// drive-store-schema's "The makers held to the definition": the makers
-/// are the field `by` of `v1.MoveMade` and of `v9.MoveSigned`, and the check
+/// are the field `by` of each move, of `v9.MoveSigned` and of
+/// `v10.MemberMessageSent`, and the check
 /// of the makers' events as read answers nothing
 /// (an-event-that-names-its-maker-is-pushed-by-its-maker,
 /// a-reader-names-each-event-by-its-stores-generated-definition).
@@ -365,7 +371,12 @@ fn the_store_as_the_cloud_speaks_it() {
 fn the_makers_are_held_to_the_definition() {
     assert_eq!(
         flume_events::MAKERS,
-        [("v1.MoveMade", "by"), ("v9.MoveSigned", "by")]
+        [
+            ("v1.MoveMade", "by"),
+            ("v9.MoveSigned", "by"),
+            ("v10.MoveMade", "by"),
+            ("v10.MemberMessageSent", "by")
+        ]
     );
     let read: Vec<&str> = flume_events::MAKERS.iter().map(|(name, _)| *name).collect();
     assert_eq!(flume_events::unclassed(&read, &[]), Vec::<&str>::new());
@@ -418,16 +429,20 @@ fn the_schemas_versions_and_names_are_weirs() {
 }
 
 /// The events of version 10, as the design of the change
-/// `flume-decides-each-change-of-a-place-in-one-function` lists them.
-const TEN: [&str; 70] = [
+/// `flume-decides-each-change-of-a-place-in-one-function` lists them, the two
+/// of a place's amendments, a launch's offer and its decline, and those of an
+/// elaboration and of a member.
+const TEN: [&str; 77] = [
     "AccountChanged",
-    "ActEnded",
-    "ActStarted",
     "AgentDialogClosed",
     "AgentDialogOpened",
     "AgentOpened",
     "AgentStarted",
+    "AmendmentKept",
+    "AmendmentReceived",
     "AnswerReceived",
+    "BaseMergeEnded",
+    "BaseMergeQueued",
     "BaseRevisionChanged",
     "BranchHeadMoved",
     "CheckoutAdded",
@@ -435,58 +450,63 @@ const TEN: [&str; 70] = [
     "CheckoutMoved",
     "ConversationCarryFailed",
     "DecisionAnswered",
+    "ElaborationCloseRequested",
+    "ExternalCallFinished",
+    "ExternalCallStarted",
     "FinishRequested",
     "FixEnded",
     "FixLaunched",
-    "ForecastChanged",
     "LandingRefused",
+    "LaunchDeclined",
+    "LaunchOffered",
+    "MemberMessageAnswered",
+    "MemberMessageSent",
+    "MergeForecastChanged",
     "MoveApplied",
     "MoveClaimed",
+    "MoveMade",
+    "PlaceCleanedUp",
     "PlaceEnded",
     "PlaceLaunched",
     "PlacePriorityChanged",
     "PlaceProblemFound",
     "PlaceStreamChanged",
-    "PlaceTidied",
     "PromptReceived",
     "PromptSent",
     "QuestionAnswered",
     "QuestionAsked",
-    "ReadinessStepFinished",
+    "QuestionAskedBack",
     "RetryRequested",
     "RoleWakeFailed",
     "RoleWakeFailureEnded",
-    "RoomWaitBegan",
-    "RoomWaitEnded",
-    "SessionAdded",
     "SessionClosed",
-    "SessionIdled",
+    "SessionHibernated",
     "SessionKeptOpen",
+    "SessionResumed",
+    "SessionWentIdle",
+    "SetupStepFinished",
     "StageEnded",
     "StageEntered",
-    "StageHibernated",
-    "StageLimitPassed",
     "StageRecovered",
-    "StageRefused",
-    "StageResumed",
+    "StageSessionAdded",
+    "StageStartDelayEnded",
+    "StageStartDelayed",
+    "StageStartRefused",
     "StageStarted",
     "StageStopped",
     "StageStuck",
+    "StageTimeLimitPassed",
     "StartSettingsDiffered",
     "StopRequested",
     "SubmissionBlocked",
     "SubmissionEnded",
     "SubmissionQueued",
-    "SubmissionRequested",
-    "TakeEnded",
-    "TakeQueued",
-    "TakeRequested",
     "TransitionApplied",
-    "WaitBegan",
     "WaitChanged",
     "WaitEnded",
-    "WaitLimitPassed",
-    "WaitStalled",
+    "WaitOverdue",
+    "WaitStarted",
+    "WorkBecameReadyToSubmit",
     "WorkSentBack",
     "WorktreeCreated",
     "WorktreeRemoved",
@@ -568,7 +588,7 @@ fn version_10_holds_the_designs_events() {
             pinned::DRIVE,
             10,
             &TEN,
-            &["place_id", "lease", "cause", "at"],
+            &["place_id", "launch_id", "lease_number", "cause", "at"],
         ),
         (pinned::HOST, 1, &HOST_ONE, &["cause", "at"]),
     ];
@@ -577,7 +597,18 @@ fn version_10_holds_the_designs_events() {
         assert_eq!(names(&files), listed, "{}", store.schema);
         for (name, file) in &files {
             assert_eq!(file["additionalProperties"], false, "{name} is not closed");
-            for field in shared {
+            // Of a launch or a member's message, and of no place. A member's
+            // move has no cause.
+            let of_no_place = [
+                "ElaborationCloseRequested",
+                "LaunchDeclined",
+                "LaunchOffered",
+                "MemberMessageAnswered",
+                "MemberMessageSent",
+                "MoveMade",
+            ]
+            .contains(&name.as_str());
+            for field in shared.iter().filter(|_| !of_no_place) {
                 assert!(
                     file["required"]
                         .as_array()
@@ -594,6 +625,63 @@ fn version_10_holds_the_designs_events() {
     assert_eq!(ten, TEN);
 }
 
+/// drive-store-schema's "The two events of an amendment": the pinned copy
+/// holds the amendment whole and the agent that has it, neither of them
+/// skippable, and each example comes back from its type as the same JSON.
+#[test]
+fn the_pinned_store_holds_the_amendments_events() {
+    let events = version(10);
+    let expected: [(&str, &[&str]); 2] = [
+        (
+            "AmendmentKept",
+            &[
+                "place_id",
+                "launch_id",
+                "lease_number",
+                "amendment",
+                "cause",
+                "at",
+            ],
+        ),
+        (
+            "AmendmentReceived",
+            &[
+                "place_id",
+                "launch_id",
+                "lease_number",
+                "run_id",
+                "amendment_id",
+                "by",
+                "cause",
+                "at",
+            ],
+        ),
+    ];
+    for (name, fields) in expected {
+        let event = events
+            .iter()
+            .find(|event| event.name == name)
+            .unwrap_or_else(|| panic!("version 10 holds no {name}"));
+        assert_eq!(event.permission.as_deref(), Some("boomdrive.host.report"));
+        assert_eq!(required(event), fields, "{name}'s required fields");
+        let full = format!("v10.{name}");
+        assert!(!flume_events::SKIPPABLE.contains(&full.as_str()), "{name}");
+        let examples = event.schema["examples"].as_array().expect("the examples");
+        assert!(!examples.is_empty(), "no example of {name}");
+        for example in examples {
+            let read = flume_events::Event::read(&full, example.clone())
+                .unwrap_or_else(|why| panic!("{example}: {why}"));
+            assert_eq!(read.place(), example["place_id"].as_str());
+            let written = match &read {
+                flume_events::Event::AmendmentKept(kept) => serde_json::to_value(kept),
+                flume_events::Event::AmendmentReceived(had) => serde_json::to_value(had),
+                other => panic!("{full} reads as {other:?}"),
+            };
+            assert_eq!(&written.expect("the type writes it"), example);
+        }
+    }
+}
+
 /// drive-store-schema's "The skippable events": a reader that does not know
 /// an event of these may pass over it, and stops at every other
 /// (each-event-is-critical-unless-its-schema-marks-it-skippable).
@@ -607,7 +695,7 @@ fn version_10_marks_only_the_designs_events_skippable() {
             "v10.CheckoutMoveFailed",
             "v10.RoleWakeFailed",
             "v10.RoleWakeFailureEnded",
-            "v10.StageLimitPassed",
+            "v10.StageTimeLimitPassed",
         ]
     );
     assert_eq!(

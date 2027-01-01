@@ -775,7 +775,10 @@ The words of `tools` are `shell`, `wait`, `skill`, `read`, `edit`,
 `write`, `search` and `fetch`. Every stage has the first six, named or
 not, so a stage that searches the web names `search` alone. Each agent's
 profile maps a word to its program's tools, so a kind runs under any
-program. A word that is none of these refuses the declaration.
+program. A word that is none of these refuses the declaration. The refusal
+names the closest word, and the release of the agent's program that the
+list is made for. A server's tool is not named here: an agent has each
+tool of the servers that it is given.
 
 ### How the lists add up
 
@@ -1898,6 +1901,9 @@ The agent starts with:
   for your user, and the `PATH` your login shell sets;
 - its account's `env`, where it runs under an account;
 - each of its `drive_variables`, set to the id of its place's drive;
+- `BOOM_CORRELATION`, the id of its place's claims, where its repository
+  binds the claims profile `boom` and the Boom there takes such an id; it
+  stands over a value that the account's `env` gives;
 - flume's own `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE` and
   `FLUME_STAGE` ([the Claude Code plugin](/guides/claude-code/)).
 
@@ -2087,8 +2093,8 @@ the earlier account's cache.
 
 At each start flume records what the agent is to run under: its
 program, its account, and a digest of each variable of its account's
-environment, of each of its drive variables and of `FLUME_AGENT`,
-`FLUME_PLACE` and `FLUME_STAGE`.
+environment, of each of its drive variables, of `BOOM_CORRELATION` and
+of `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`.
 Where a layer gives a mode, the record holds it as passed. The
 start's secret keys each digest, so the record holds no value and
 tests no guess. `PATH`, `SHELL` and the rest of the login environment

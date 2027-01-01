@@ -298,6 +298,8 @@ fn a_question_back(_: &()) -> Outcome {
             by: Some("ops".into()),
             made: None,
             answers: None,
+            asks_back: false,
+            question: None,
         },
     ))?;
     let answer = answer_to(&world, &id, &key(0))?.ok_or("no answer")?;
@@ -448,6 +450,8 @@ fn the_first_counts(_: &()) -> Outcome {
         by: Some("ops".into()),
         made: None,
         answers: None,
+        asks_back: false,
+        question: None,
     };
     let page = |world: &World| {
         world
@@ -543,6 +547,8 @@ fn answers(world: &World, id: &PlaceId, by: &str, words: &str) -> Answer {
         by: Some(by.into()),
         made: None,
         answers: None,
+        asks_back: false,
+        question: None,
     };
     world.engine().message_answering(id, words, &answering)
 }
@@ -832,7 +838,9 @@ fn a_question_after_a_stall(_: &()) -> Outcome {
 fn question_waited_on(world: &World) -> Option<String> {
     let events = world.drive.events();
     let asked = events.iter().rev().find_map(|event| match event {
-        Event::WaitBegan(began) if wait_ended_at(&events, &began.wait_id.to_string()).is_none() => {
+        Event::WaitStarted(began)
+            if wait_ended_at(&events, &began.wait_id.to_string()).is_none() =>
+        {
             began.question_id.0.clone()
         }
         _ => None,

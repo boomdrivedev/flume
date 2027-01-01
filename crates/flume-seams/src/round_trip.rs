@@ -309,6 +309,7 @@ pub(crate) fn held() -> HeldState {
             params: None,
             claims_origin: None,
             launch_id: None,
+            elaboration: None,
             take_up: None,
             title: None,
             goals: None,
@@ -409,6 +410,7 @@ pub(crate) fn held() -> HeldState {
                 no_round_on: None,
             }),
             room: Some(RoomWait {
+                context: Some("the source boom of its context could not be read".into()),
                 live_unread: None,
                 live: vec![],
                 left: None,
@@ -550,6 +552,8 @@ pub(crate) fn held() -> HeldState {
                     passed: Some("--own /state/places/x/agent/own.json".into()),
                 }),
                 answered: 0,
+                amendments: vec!["4f0d6b7c8a914e3f9c2b1a0d5e6f7081".into()],
+                carries: vec![1],
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
@@ -608,6 +612,13 @@ pub(crate) fn held() -> HeldState {
             cut_off: true,
             earlier: vec![],
             request_read: Some(125),
+            unanswered: Some(SubmitUnanswered {
+                times: 2,
+                at: 126,
+                words: "the push got no answer".into(),
+            }),
+            sent: Some(Revision::new("c7")),
+            past_refusal: true,
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -654,6 +665,35 @@ pub(crate) fn held() -> HeldState {
             at: 4,
             unsettled: unsettled(),
         }],
+        amendments: vec![AmendmentHeld {
+            amendment: Amendment {
+                id: "4f0d6b7c8a914e3f9c2b1a0d5e6f7081".into(),
+                follows: Some("0a1b2c3d4e5f60718293a4b5c6d7e8f9".into()),
+                made_by: None,
+                claims: vec![AmendedClaim {
+                    claim: "a-lock-is-one-files@5ae0c91b7d24".into(),
+                    replaces: "a-lock-is-one-files@4f0d6b7c8a91".into(),
+                }],
+                words: "Lock the file, and not its folder.".into(),
+                change: "Take the lock on the file.".into(),
+            },
+            kept_at: 6,
+            queued: true,
+            receipts: vec![
+                AmendmentReceipt {
+                    stage: "code".into(),
+                    start: 1,
+                    by: AmendmentBy::Message,
+                    at: 7,
+                },
+                AmendmentReceipt {
+                    stage: "review".into(),
+                    start: 2,
+                    by: AmendmentBy::Prompt,
+                    at: 9,
+                },
+            ],
+        }],
         uncarried: vec![UncarriedStart {
             stage: "code".into(),
             start: 3,
@@ -673,6 +713,7 @@ pub(crate) fn held() -> HeldState {
                 words: Some("its kind has review wait for its caller".into()),
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: true,
         }),
@@ -687,6 +728,7 @@ pub(crate) fn held() -> HeldState {
         answered_controls: BTreeMap::new(),
         take: TakeHeld::default(),
         start_holds: vec![],
+        closed: None,
         asks: vec![],
     }
 }
@@ -841,6 +883,7 @@ fn a_launch() {
         intent_brief: Some("The surfaces are quick".into()),
         rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         priority_from: PriorityFrom::Launch,
+        elaboration: None,
         id: Some("unit-7f3a".into()),
     });
     // A launch that names no drive writes none, and reads back with none
@@ -871,8 +914,10 @@ fn a_launchs_id_and_its_take_up_round_trip() {
     let mut place = held().place;
     let json = serde_json::to_value(&place).expect("a place as JSON");
     assert!(json.get("launch_id").is_none(), "{json}");
+    assert!(json.get("elaboration").is_none(), "{json}");
     assert!(json.get("take_up").is_none(), "{json}");
     place.launch_id = Some("unit-7f3a".into());
+    place.elaboration = Some("5e0c3b1f9a2d47c8b6e1d0a4f7c92b35".into());
     place.take_up = Some(head.clone());
     round_trips(place);
     round_trips(EndOf::Over {
@@ -994,6 +1039,40 @@ fn a_statechart_kind() {
 }
 
 #[test]
+fn a_place_of_an_older_flume_reads() {
+    // One that says neither the commit that its submission holds, nor whether
+    // its caller went past a refused landing, nor the last stages of its
+    // statechart, reads with none of them known.
+    let mut place = held();
+    place.chart = Some(ChartHeld {
+        again: None,
+        last: vec!["stages.test".into()],
+        state: ObjectHeld::default(),
+        template: String::new(),
+        answers: vec![],
+        stages: BTreeMap::new(),
+        words: None,
+        over: false,
+        decisions: vec![],
+    });
+    let mut json = serde_json::to_value(&place).expect("held state as JSON");
+    let newer = [
+        ("submission", "sent"),
+        ("submission", "past_refusal"),
+        ("chart", "last"),
+    ];
+    for (of, field) in newer {
+        let of = json[of].as_object_mut().expect("an object");
+        assert!(of.remove(field).is_some(), "{field} was not written");
+    }
+    let read: HeldState = serde_json::from_value(json).expect("an older place");
+    place.submission.sent = None;
+    place.submission.past_refusal = false;
+    place.chart.as_mut().expect("a chart").last = vec![];
+    assert_eq!(read, place);
+}
+
+#[test]
 fn a_statechart_places_held_state() {
     // A statechart place's held state, its engine state, an answer, a
     // stage's entry and two sessions held as its stages, reads back as
@@ -1020,6 +1099,8 @@ fn a_statechart_places_held_state() {
     };
     chart.stages = vec![session(1, "personas/a.md"), session(2, "personas/b.md")];
     chart.chart = Some(ChartHeld {
+        again: Some("test#1/1".into()),
+        last: vec!["stages.test".into()],
         state: ObjectHeld {
             regions: BTreeMap::from([
                 ("stages".into(), "test".into()),
@@ -1181,6 +1262,7 @@ fn a_held_state_with_a_command_stage() {
             words: Some("main.move#1/1 exited with 2".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -1286,6 +1368,7 @@ fn the_waiting_move_and_the_stall_bound() {
     for why in [
         Waits::KindWaits,
         Waits::Answer,
+        Waits::Context,
         Waits::Lost,
         Waits::NeverBegun,
         Waits::Dialog,
@@ -1299,6 +1382,7 @@ fn the_waiting_move_and_the_stall_bound() {
         Waits::ForgeRefused,
         Waits::Decision,
         Waits::Failed,
+        Waits::Amendment,
     ] {
         round_trips(why);
     }
@@ -1322,6 +1406,7 @@ fn a_moves_words() {
         words: Some("which?".into()),
         open_until: None,
         closed: None,
+        cut_off_by: None,
     };
     assert_eq!(
         on(Act::Retry, Some("construct")).move_words(),
@@ -1371,6 +1456,7 @@ fn a_held_state() {
     let mut taking = held();
     if let Some(end) = taking.ends.first_mut() {
         end.claim = Some(AnswerClaim {
+            amendments: vec![],
             by: Some("east/ops".into()),
             key: None,
             at: 500,
@@ -1943,6 +2029,7 @@ fn talk() -> HeldState {
         ..StageEnd::default()
     });
     stage.room = Some(RoomWait {
+        context: None,
         order: 4,
         words: Some("we were on the second option".into()),
         carry: Some(CarryFrom {
@@ -2187,6 +2274,7 @@ fn a_proposing_stages_round_round_trips() {
         waiting: vec!["a@1".into(), "b@2".into()],
         unread: Some("the store cannot be opened".into()),
         taken: Some(12),
+        ended: Some(2100),
     });
     let start = stage.start.as_mut().expect("a start");
     start.hibernated = Some(HibernationHeld {
@@ -2209,7 +2297,8 @@ fn a_proposing_stages_round_round_trips() {
             "since": 2000,
             "waiting": ["a@1", "b@2"],
             "unread": "the store cannot be opened",
-            "taken": 12
+            "taken": 12,
+            "ended": 2100
         })
     );
     assert_eq!(HibernatedBy::Round.name(), "round");
@@ -2449,6 +2538,7 @@ fn a_wait_on_a_live_session() {
     // A wait on a session live could not read, naming a variable and no
     // path.
     let unread = RoomWait {
+        context: None,
         order: 5,
         words: None,
         carry: None,
@@ -3464,6 +3554,7 @@ fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldSt
             words: Some("Which file?".into()),
             open_until: None,
             closed: Some(closed),
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -3595,6 +3686,7 @@ fn an_answer_being_taken() {
     let mut state = two_answers();
     state.ends[1].answer = None;
     state.ends[1].claim = Some(AnswerClaim {
+        amendments: vec![],
         by: Some("east/ops".into()),
         key: Some("stage/code/2/ended-short/1".parse().expect("a key")),
         at: 500,
@@ -3628,6 +3720,7 @@ fn an_answer_being_taken() {
     // A claim that names no host, command, words or act, handed and sent
     // nothing, writes when it was made and until when it holds alone.
     let bare = AnswerClaim {
+        amendments: vec![],
         by: None,
         key: None,
         at: 500,
@@ -4220,20 +4313,13 @@ fn settings_add_their_names_together() {
     assert_eq!(settings().under(&settings()).skills, None);
 }
 
-/// Each of flume's words names its tool and no other word does, in words
-/// that name it and flume's own.
+/// Each of flume's words is how its tool is written.
 #[test]
 fn a_tool_is_one_of_flumes_words() {
     for tool in Tool::ALL {
-        assert_eq!(Tool::from_word(tool.word()), Ok(tool));
         assert_eq!(serde_json::to_value(tool).unwrap(), tool.word());
         round_trips(tool);
     }
-    let refused = Tool::from_word("Bash").unwrap_err();
-    for tool in Tool::ALL {
-        assert!(refused.contains(&format!("`{}`", tool.word())), "{refused}");
-    }
-    assert!(refused.contains("`Bash`"), "{refused}");
 }
 
 /// What a start holds: each thing with its layer, one not found, one not
@@ -5289,12 +5375,17 @@ fn the_hosts_watch() {
         bound: 120,
         by: Some("command-1".into()),
         ended: None,
+        own: false,
     };
     let ended = Watched {
         ended: Some(47_460),
         ..running.clone()
     };
-    for watched in [&running, &ended] {
+    let own = Watched {
+        own: true,
+        ..ended.clone()
+    };
+    for watched in [&running, &ended, &own] {
         round_trips(watched.clone());
         round_trips(HostVersioned {
             version: 2,
@@ -5756,7 +5847,11 @@ fn a_binding() {
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
     });
-    let source = |gives, plugin| ContextSource { gives, plugin };
+    let source = |gives, plugin| ContextSource {
+        gives,
+        plugin,
+        set_in: Some(".config/flume.toml".into()),
+    };
     let run = vec!["rules".into(), "print-all".into()];
     let goals = ContextGives::File {
         path: "GOALS.md".into(),
@@ -6245,6 +6340,7 @@ fn a_held_submission_and_its_outcome() {
             words: Some("the forge refused the submission's landing: push declined".into()),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -6302,6 +6398,9 @@ fn submit_holds_no_wait() {
     });
     round_trips(Submitted::Refused {
         reason: "no such base".into(),
+    });
+    round_trips(Submitted::Unanswered {
+        reason: "the push got no answer".into(),
     });
 }
 
@@ -8367,6 +8466,24 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
 /// working with its start's word, its receipt and its asking read, reads
 /// back unchanged (one-observation-says-whether-a-starts-agent-lives).
 #[test]
+fn what_cut_a_stage_off_is_read_from_its_words() {
+    for (of, word) in [
+        (CutOff::ComputerStopped, "computer_stopped"),
+        (CutOff::UserSignedOut, "user_signed_out"),
+    ] {
+        assert_eq!(serde_json::to_value(of).unwrap(), serde_json::json!(word));
+        for work in [StageWork::Agent, StageWork::Command] {
+            for begun in [true, false] {
+                assert_eq!(CutOff::of_words(of.words(work, begun)), Some(of));
+            }
+        }
+    }
+    let at_work = CutOff::ComputerStopped.words(StageWork::Agent, true);
+    let said = format!("{at_work} Go on.");
+    assert_eq!(CutOff::of_words(&said), None, "an agent's own words");
+}
+
+#[test]
 fn an_observation_round_trips() {
     let exits = [
         Exit::Code { code: 3 },
@@ -8510,12 +8627,14 @@ fn an_earlier_submission_round_trips() {
             id: "5".into(),
             replaced: true,
             verdict: None,
+            sent: Some(Revision::new("c5")),
         },
         EarlierSubmission {
             submit: 2,
             id: "6".into(),
             replaced: false,
             verdict: Some(Verdict::Withdrawn),
+            sent: None,
         },
     ];
     let end = EndOf::Submission {
@@ -8528,8 +8647,9 @@ fn an_earlier_submission_round_trips() {
 
     state.submission.earlier = vec![];
     state.submission.request_read = None;
+    state.submission.unanswered = None;
     let none = serde_json::to_value(&state).unwrap();
-    for field in ["earlier", "request_read"] {
+    for field in ["earlier", "request_read", "unanswered"] {
         assert!(none["submission"].get(field).is_none(), "{none}");
     }
     round_trips(state);

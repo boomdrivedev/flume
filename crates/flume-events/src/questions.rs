@@ -19,7 +19,10 @@ const NOT_ASKED: &str = "Not asked.";
 /// The words of a part's `answer` and of its `takes` that flume knows. The
 /// form holds each as an open word, so a later one can come: flume refuses to
 /// ask one that it does not know, and reads a set that holds one.
-const ANSWERS: [&str; 4] = ["words", "one", "several", "number"];
+const ANSWERS: [&str; 5] = ["words", "one", "several", "number", "steps"];
+
+/// The files that one answer holds at most, over all its parts.
+const FILES: usize = 4;
 const TAKES: [&str; 3] = ["email", "link", "date"];
 
 /// How a person answers a part.
@@ -29,6 +32,7 @@ enum Kind {
     One,
     Several,
     Number,
+    Steps,
     /// A word that this flume does not know: the part is answered in words,
     /// and its options are there to read and not to pick.
     Unknown,
@@ -40,6 +44,7 @@ fn kind(part: &Question) -> Kind {
         Some("one") => Kind::One,
         Some("several") => Kind::Several,
         Some("number") => Kind::Number,
+        Some("steps") => Kind::Steps,
         Some(_) => Kind::Unknown,
     }
 }
@@ -96,7 +101,8 @@ impl From<&Answers> for v10::Answers {
     }
 }
 
-/// Version 1 has the form word for word as version 10 does.
+/// Version 1 has no steps and no files: an answer with them is a
+/// `v10.MoveMade` alone.
 impl From<&v1::Answers> for Answers {
     fn from(answers: &v1::Answers) -> Answers {
         let each = answers.iter().map(|(part, gave)| {
@@ -105,6 +111,9 @@ impl From<&v1::Answers> for Answers {
                 options: options.collect(),
                 number: gave.number,
                 words: gave.words.clone(),
+                steps: vec![],
+                failed: None,
+                files: vec![],
             };
             (part.clone(), gave)
         });
@@ -154,9 +163,27 @@ impl QuestionSet {
         Some((at, &self.parts()[at]))
     }
 
+    /// The question that this set asks again, by its id: the one that a
+    /// person asked something back on.
+    pub fn follows(&self) -> Option<&str> {
+        self.0.follows.as_deref()
+    }
+
+    /// What the person asked back about that question, each with what the
+    /// agent says to it.
+    pub fn replies(&self) -> impl Iterator<Item = (&str, &str)> {
+        let replies = self.0.replies.iter();
+        replies.map(|reply| (reply.asked.0.as_str(), reply.words.0.as_str()))
+    }
+
     /// What the form cannot refuse of the set.
     fn faults(&self) -> Vec<String> {
         let mut faults = vec![];
+        if self.0.replies.is_empty() != self.0.follows.is_none() {
+            faults.push(
+                "`replies` and `follows` stand together: `follows` is the id of the question that the person asked back on, and `replies` what you say to each thing they asked".into(),
+            );
+        }
         let ids: Vec<&String> = self
             .parts()
             .iter()
@@ -237,7 +264,10 @@ impl QuestionSet {
     /// answer takes. A set of one part in words is that part's text.
     pub fn text(&self) -> String {
         let several = self.parts().len() > 1;
-        let mut lines = vec![];
+        let mut lines: Vec<String> = self
+            .replies()
+            .map(|(asked, words)| format!("You asked: {} {words}", sentence(asked)))
+            .collect();
         for (at, part) in self.parts().iter().enumerate() {
             let number = if several {
                 format!("{}. ", at + 1)
@@ -250,7 +280,25 @@ impl QuestionSet {
             }
             lines.push(line);
             for option in &part.options {
-                lines.push(format!("- {}: {}", option.label.0, option.detail.0));
+                let stakes = option.stakes.as_ref();
+                let stakes = stakes.map(|of| format!(" ({})", of.words.0));
+                lines.push(format!(
+                    "- {}: {}{}",
+                    option.label.0,
+                    option.detail.0,
+                    stakes.unwrap_or_default()
+                ));
+            }
+            for (at, step) in part.steps.iter().enumerate() {
+                let command = step.command.as_ref().map(|of| format!(" `{of}`"));
+                let link = step.link.as_ref().map(|of| format!(" {of}"));
+                lines.push(format!(
+                    "- Step {}: {}{}{}",
+                    at + 1,
+                    step.text.0,
+                    command.unwrap_or_default(),
+                    link.unwrap_or_default()
+                ));
             }
             for taken in &part.suggestions {
                 lines.push(format!(
@@ -297,6 +345,9 @@ impl QuestionSet {
                     bounds.unwrap_or_default()
                 ));
             }
+            Kind::Steps => {
+                notes.push("do each step, and say which are done or which did not work".into())
+            }
             Kind::Words | Kind::Unknown => {}
         }
         match part.takes.as_deref() {
@@ -331,7 +382,7 @@ impl QuestionSet {
             let asked = self.asks(at, answers);
             let fault = match gave {
                 None if answers.0.contains_key(&key) => Some(
-                    "has an answer that holds nothing: pick an option, set a number or write words, or leave it out"
+                    "has an answer that holds nothing: pick an option, set a number, name a step, write words or give a file, or leave it out"
                         .to_string(),
                 ),
                 None if asked == Some(true) && part.optional != Some(true) => {
@@ -347,10 +398,42 @@ impl QuestionSet {
                 faults.push(format!("the question `{key}` {fault}"));
             }
         }
+        let files = answers
+            .0
+            .values()
+            .map(|gave| gave.files.len())
+            .sum::<usize>();
+        if files > FILES {
+            faults.push(format!("it has {files} files, and takes {FILES} at most"));
+        }
         match faults.is_empty() {
             true => Ok(()),
             false => Err(format!(
                 "the answer does not fit the question, so it was not taken: {}",
+                faults.join("; ")
+            )),
+        }
+    }
+
+    /// Holds what a person `picked` till they asked back to the set: each part
+    /// that it names, for itself. It is no answer, so nothing must be there
+    /// yet. Or each thing that is none of the set's.
+    pub fn holds(&self, picked: &Answers) -> Result<(), String> {
+        let mut faults = vec![];
+        for (key, of) in picked.0.iter() {
+            let fault = match (self.part(key), picked.gave(key)) {
+                (None, _) => Some("is none of the set's".to_string()),
+                (Some(_), None) => Some("is named, and nothing is picked in it".to_string()),
+                (Some((_, part)), Some(_)) => misfit(part, of),
+            };
+            if let Some(fault) = fault {
+                faults.push(format!("the question `{key}` {fault}"));
+            }
+        }
+        match faults.is_empty() {
+            true => Ok(()),
+            false => Err(format!(
+                "what was picked does not fit the question, so nobody was asked back: {}",
                 faults.join("; ")
             )),
         }
@@ -409,13 +492,23 @@ impl QuestionSet {
 }
 
 impl Answers {
+    /// An answer that gives nothing for any part.
+    pub fn none() -> Answers {
+        Answers(v10::Answers(std::collections::BTreeMap::new()))
+    }
+
     /// What was given for the part `key`; none for an entry that holds
     /// nothing, or only white space.
     fn gave(&self, key: &str) -> Option<&v10::Answer> {
         let worded = |of: &v10::Answer| of.words.as_ref().is_some_and(|of| !of.trim().is_empty());
-        self.0
-            .get(key)
-            .filter(|of| !of.options.is_empty() || of.number.is_some() || worded(of))
+        self.0.get(key).filter(|of| {
+            !of.options.is_empty()
+                || of.number.is_some()
+                || !of.steps.is_empty()
+                || of.failed.is_some()
+                || !of.files.is_empty()
+                || worded(of)
+        })
     }
 
     /// The words given for each part that has any, with its key.
@@ -483,6 +576,7 @@ fn misplaced(part: &Question) -> Vec<String> {
     let number = kind(part) == Kind::Number;
     let several = kind(part) == Kind::Several;
     let words = kind(part) == Kind::Words;
+    let steps = kind(part) == Kind::Steps;
     let bounded = number || several;
     let fields = [
         (
@@ -509,6 +603,7 @@ fn misplaced(part: &Question) -> Vec<String> {
             bounded,
             "`several` or `number`",
         ),
+        ("steps", !part.steps.is_empty(), steps, "`steps`"),
         ("takes", part.takes.is_some(), words, "`words`"),
         ("long", part.long.is_some(), words, "`words`"),
         ("draft", part.draft.is_some(), words, "`words`"),
@@ -529,6 +624,9 @@ fn misplaced(part: &Question) -> Vec<String> {
         .collect();
     if picks(part) && part.options.is_empty() {
         faults.push("has no `options` to pick from: give them, or ask it in `words`".into());
+    }
+    if steps && part.steps.is_empty() {
+        faults.push("has no `steps` to do: give them, or ask it in `words`".into());
     }
     faults
 }
@@ -573,6 +671,12 @@ fn unnamed(part: &Question) -> Vec<String> {
         .into_iter()
         .map(|id| format!("has two options with the id `{id}`: give each its own"))
         .collect();
+    let steps = twice(part.steps.iter().map(|step| &step.id.0));
+    faults.extend(
+        steps
+            .into_iter()
+            .map(|id| format!("has two steps with the id `{id}`: give each its own")),
+    );
     if let Some(advice) = part.advice.as_ref().filter(|_| picks(part)) {
         let option = &advice.option.0;
         if !part.options.iter().any(|of| of.id.0 == *option) {
@@ -593,6 +697,9 @@ fn misfit(part: &Question, gave: &v10::Answer) -> Option<String> {
         if !within(part, number) {
             return Some(format!("has the number {number}, outside {}", limits(part)));
         }
+    }
+    if let Some(fault) = mistaken(part, gave) {
+        return Some(fault);
     }
     if gave.options.is_empty() {
         return None;
@@ -618,6 +725,34 @@ fn misfit(part: &Question, gave: &v10::Answer) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// Why the steps of `gave` are none of `part`'s.
+fn mistaken(part: &Question, gave: &v10::Answer) -> Option<String> {
+    let done: Vec<&String> = gave.steps.iter().map(|id| &id.0).collect();
+    let failed = gave.failed.as_ref().map(|id| &id.0);
+    if done.is_empty() && failed.is_none() {
+        return None;
+    }
+    if kind(part) != Kind::Steps {
+        return Some("takes no step, and names one".into());
+    }
+    let named = done.iter().copied().chain(failed);
+    for id in named {
+        if !part.steps.iter().any(|step| step.id.0 == *id) {
+            return Some(format!("has no step `{id}`"));
+        }
+    }
+    if let Some(id) = twice(done.iter().copied()).first() {
+        return Some(format!("has the step `{id}` done twice"));
+    }
+    let failed = failed?;
+    if done.contains(&failed) {
+        return Some(format!("has the step `{failed}` both done and failed"));
+    }
+    let worded = gave.words.as_ref().is_some_and(|of| !of.trim().is_empty());
+    (!worded)
+        .then(|| format!("has the step `{failed}` failed, and no words that say what happened"))
 }
 
 fn within(part: &Question, number: f64) -> bool {
@@ -663,7 +798,26 @@ fn said(part: &Question, gave: &v10::Answer) -> String {
         Some(unit) => format!("{number} {}", unit.0),
         None => number.to_string(),
     });
-    [
+    let stepped = !gave.steps.is_empty() || gave.failed.is_some();
+    let steps = part.steps.iter().filter(|_| stepped).map(|step| {
+        let how = if gave.failed.as_ref().is_some_and(|id| id.0 == step.id.0) {
+            "did not work"
+        } else if gave.steps.iter().any(|id| id.0 == step.id.0) {
+            "done"
+        } else {
+            "not done"
+        };
+        format!("\n- {how}: {}", step.text.0)
+    });
+    let steps: String = steps.collect();
+    let files = gave.files.iter().map(|file| {
+        format!(
+            "\n- the file {} ({}, {} bytes, SHA-256 {})",
+            file.name, file.type_, file.size, file.sha256
+        )
+    });
+    let files: String = files.collect();
+    let said = [
         (!labels.is_empty()).then(|| sentence(&labels.join(", "))),
         number.as_deref().map(sentence),
         gave.words.clone(),
@@ -671,7 +825,8 @@ fn said(part: &Question, gave: &v10::Answer) -> String {
     .into_iter()
     .flatten()
     .collect::<Vec<_>>()
-    .join(" ")
+    .join(" ");
+    format!("{said}{steps}{files}")
 }
 
 /// Each place of `value` that is not of the form, with what the form asks
@@ -681,13 +836,13 @@ fn out_of_form(value: &Value) -> Vec<String> {
     const FIELD: &str = "/question_set";
     let asked = json!({
         "place_id": "0af7651916cd43dd8448eb211c80319c",
-        "lease": null,
+        "launch_id": null,
+        "lease_number": null,
         "question_id": "019b5404-0011-7a3c-9e21-4f0d6b7c8a91",
         "question_key": "code/1/ended-short",
         "stage": "code",
         "region_state": null,
         "question_text": null,
-        "answerer_kind": null,
         "addressee": null,
         "allowed_moves": [],
         "question_set": value,
@@ -717,15 +872,18 @@ fn asked_there(at: &str, keyword: &str, word: Option<&str>) -> String {
         .filter(|part| !part.is_empty() && part.parse::<usize>().is_err())
         .collect();
     let what = match named.last().copied() {
-        None => "a set is an object with `questions`, and `view` where there is one",
-        Some("questions") => "a question has a `text`, and of `id`, `answer` (`words`, `one`, `several` or `number`), `optional`, `options`, `least`, `most`, `takes`, `long`, `draft`, `suggestions`, `unit`, `start`, `only_if`, `writes` and `advice` those that it needs",
-        Some("options") => "an option has an `id`, a `label` and a `detail`, and `writes` where it says what the design book then holds",
+        None => "a set is an object with `questions`, `view` where there is one, and `replies` with `follows` where it asks a question again",
+        Some("questions") => "a question has a `text`, and of `id`, `shows`, `answer` (`words`, `one`, `several`, `number` or `steps`), `optional`, `options`, `steps`, `least`, `most`, `takes`, `long`, `draft`, `suggestions`, `unit`, `start`, `only_if`, `writes` and `advice` those that it needs",
+        Some("options") => "an option has an `id`, a `label` and a `detail`, `shows` where an artifact shows it, `stakes` where a press spends money, can't be undone or is public, and `writes` where it says what the design book then holds",
+        Some("steps") => "a step has an `id` and a `text`, and a `link` that begins with `https://` or a `command` of one line",
+        Some("stakes") => "`stakes` have a `kind` (`spends`, `permanent` or `public`) and `words`",
+        Some("replies") => "a reply has `asked`, what the person asked back, and `words`, what you say to it",
         Some("advice") => "an advice has an `option` and a `why`",
         Some("only_if") => "an `only_if` has a `question` and an `option`",
         Some("suggestions") => "a suggestion has a `text` and a `from`",
         Some("writes") => "each of `writes` has a `claim`, a `paragraph` from 1 and its `words`, and a `context` where the claim does not exist yet",
         Some("id" | "option" | "question") => "an id is words in lower case joined by hyphens, 64 characters at most",
-        Some("answer") => "an `answer` is `words`, `one`, `several` or `number`",
+        Some("answer") => "an `answer` is `words`, `one`, `several`, `number` or `steps`",
         Some("takes") => "a `takes` is `email`, `link` or `date`",
         Some("least" | "most" | "start") => "it is a number",
         Some("optional" | "long") => "it is true or false",

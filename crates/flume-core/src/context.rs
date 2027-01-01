@@ -10,11 +10,12 @@
 //! reads neither itself, so it knows nothing of what a source keeps
 //! (code-outside-a-profile-names-no-tool).
 
+use crate::machine::asks::runs::ContextReadAgain;
 use crate::settings::{with_drive, Resolved};
-use crate::{lock, Engine};
+use crate::{lock, ContextSourceStatus, Engine, RoomWanted};
 use flume_seams::{
-    Answered, ContextEntry, ContextGives, ContextRead, ContextSource, Given, HeldState, Layer,
-    Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
+    rfc3339_of, Answered, ContextEntry, ContextGives, ContextRead, ContextSource, Given, HeldState,
+    Layer, Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -162,6 +163,24 @@ impl StartContext {
 pub(crate) struct ContextUnread {
     pub source: String,
     pub why: String,
+    /// The file that sets it, none where flume knows of none.
+    pub set_in: Option<String>,
+}
+
+impl ContextUnread {
+    /// What the stage that asked it waits on, as the queue gives it.
+    pub(crate) fn wanted(&self) -> RoomWanted {
+        RoomWanted::Context {
+            source: self.source.clone(),
+            why: self.why.clone(),
+            set_in: self.set_in.clone(),
+        }
+    }
+
+    /// The words that the place's caller reads.
+    pub(crate) fn words(&self) -> String {
+        self.wanted().unread().unwrap_or_default()
+    }
 }
 
 /// What `entry` stands for.
@@ -341,7 +360,7 @@ pub struct ContextsUnread(Mutex<Remembered>);
 #[derive(Debug, Default)]
 struct Remembered {
     waits: BTreeMap<StageOf, ContextWait>,
-    reads: BTreeSet<StageOf>,
+    reads: BTreeMap<StageOf, Asking>,
     /// When flume host's clock last rang.
     rung: Option<Seconds>,
 }
@@ -360,6 +379,10 @@ impl Remembered {
 pub(crate) struct ContextWait {
     pub unread: ContextUnread,
     pub at: Seconds,
+    /// The place's repository, and the sources as the ask read them: where
+    /// they are others now, the ask may go another way.
+    pub repository: String,
+    pub sources: Sources,
 }
 
 impl ContextWait {
@@ -369,7 +392,15 @@ impl ContextWait {
     }
 }
 
-/// A read of a stage's context that runs, over once this is dropped.
+/// What the start of a stage asks another tool for now, since `at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Asking {
+    /// The sources of its context, or the claim store, by their names.
+    source: String,
+    at: Seconds,
+}
+
+/// A read of what a stage's start is given that runs, over once this is dropped.
 pub(crate) struct ReadingContext<'a> {
     memory: &'a ContextsUnread,
     of: StageOf,
@@ -382,21 +413,49 @@ impl Drop for ReadingContext<'_> {
 }
 
 impl ContextsUnread {
-    /// Begins a read of the context of the stage `of`; none where one runs, so
-    /// a command that hangs holds one worker of flume host.
-    pub(crate) fn begin(&self, of: &StageOf) -> Option<ReadingContext<'_>> {
-        lock(&self.0)
-            .reads
-            .insert(of.clone())
-            .then(|| ReadingContext {
-                memory: self,
-                of: of.clone(),
-            })
+    /// Begins at `at` a read of what `source` gives the start of the stage
+    /// `of`; none where one runs, so a command that hangs holds one worker of
+    /// flume host.
+    pub(crate) fn begin(
+        &self,
+        of: &StageOf,
+        source: String,
+        at: Seconds,
+    ) -> Option<ReadingContext<'_>> {
+        let reads = &mut lock(&self.0).reads;
+        if reads.contains_key(of) {
+            return None;
+        }
+        reads.insert(of.clone(), Asking { source, at });
+        Some(ReadingContext {
+            memory: self,
+            of: of.clone(),
+        })
     }
 
-    /// Whether the context of the stage `of` is read now.
+    /// Whether what the start of the stage `of` is given is read now.
     pub(crate) fn reads(&self, of: &StageOf) -> bool {
-        lock(&self.0).reads.contains(of)
+        lock(&self.0).reads.contains_key(of)
+    }
+
+    /// What holds the start of the stage `of` while another tool is asked for
+    /// it, none where none is
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    pub(crate) fn asking(&self, of: &StageOf) -> Option<(RoomWanted, Seconds)> {
+        let Asking { source, at } = lock(&self.0).reads.get(of)?.clone();
+        let why = format!(
+            "it was asked at {} and has not answered yet",
+            rfc3339_of(at)
+        );
+        let set_in = None;
+        Some((
+            RoomWanted::Context {
+                source,
+                why,
+                set_in,
+            },
+            at,
+        ))
     }
 
     /// The wait of the stage `of` on a source, none where each answered.
@@ -413,12 +472,46 @@ impl ContextsUnread {
         };
     }
 
+    /// Has the sources that the stages of `place` wait on be asked again at
+    /// the next wake of the seats: something came that could mend them.
+    /// Whether any stage of it waits so.
+    pub(crate) fn ask_again(&self, place: &PlaceId) -> bool {
+        self.now_due(|of, _| &of.0 == place)
+    }
+
+    /// Has each wait that `of` holds for be due, whenever its ask failed.
+    fn now_due(&self, of: impl Fn(&StageOf, &ContextWait) -> bool) -> bool {
+        let mut any = false;
+        for (stage, wait) in &mut lock(&self.0).waits {
+            if of(stage, wait) {
+                wait.at = 0;
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Has each wait be due whose repository's sources, as `now_of` reads
+    /// them once for each repository, are others than those that it was asked
+    /// by.
+    pub(crate) fn sources_moved(&self, now: Seconds, now_of: impl Fn(&str) -> Sources) {
+        let repositories: BTreeSet<String> = {
+            let memory = lock(&self.0);
+            let waits = memory.waits.values().filter(|wait| !wait.due(now));
+            waits.map(|wait| wait.repository.clone()).collect()
+        };
+        for repository in repositories {
+            let sources = now_of(&repository);
+            self.now_due(|_, wait| wait.repository == repository && wait.sources != sources);
+        }
+    }
+
     /// Lets go of the wait of each stage that is not among `waiting`. One
     /// whose start is made now comes to wait only after its read, so its
     /// wait stays.
     pub(crate) fn keep_only(&self, waiting: &BTreeSet<StageOf>) {
         let Remembered { waits, reads, .. } = &mut *lock(&self.0);
-        waits.retain(|of, _| waiting.contains(of) || reads.contains(of));
+        waits.retain(|of, _| waiting.contains(of) || reads.contains_key(of));
     }
 
     /// How long after `now` the soonest source may be asked again; none for a
@@ -522,7 +615,56 @@ pub(crate) fn left_out_of(held: &HeldState, sources: &Sources) -> Vec<String> {
     }
 }
 
+/// The names of the sources that the stages of `held`'s place ask.
+fn asked_by<'a>(held: &'a HeldState, sources: &Named) -> BTreeSet<&'a str> {
+    let entries = listing(held).into_iter().flat_map(|(_, list)| list);
+    entries
+        .filter(|entry| matches!(stands(entry, &held.place, sources), Stands::Source(..)))
+        .map(ContextEntry::of)
+        .collect()
+}
+
 impl Engine {
+    /// Each source that the stages of `held`'s place ask of `sources`, as it
+    /// is set now; none where those could not be read, which
+    /// [`left_out_of`] says.
+    pub(crate) fn sources_asked(
+        &self,
+        held: &HeldState,
+        sources: &Sources,
+    ) -> Vec<ContextSourceStatus> {
+        let Ok(sources) = sources else {
+            return vec![];
+        };
+        let asked = asked_by(held, sources);
+        let mut each = self.sources_shown(sources);
+        each.retain(|source| asked.contains(source.name.as_str()));
+        each
+    }
+
+    /// Each of `sources` as it is set: by which file, and which program its
+    /// command's name finds now.
+    pub(crate) fn sources_shown(&self, sources: &Named) -> Vec<ContextSourceStatus> {
+        let hosts = self.host.context_sources();
+        let shown = |(name, (layer, source)): (&String, &(Layer, ContextSource))| {
+            let (run, file) = match &source.gives {
+                ContextGives::Command { run } => (run.clone(), None),
+                ContextGives::File { path, .. } => (vec![], Some(path.clone())),
+            };
+            let over = hosts.get(name).filter(|_| *layer == Layer::Repository);
+            ContextSourceStatus {
+                name: name.clone(),
+                program: run.first().and_then(|program| self.host.program(program)),
+                run,
+                file,
+                from: *layer,
+                set_in: source.set_in.clone(),
+                over: over.and_then(|host| host.set_in.clone()),
+            }
+        };
+        sources.iter().map(shown).collect()
+    }
+
     /// The sources of context that `repository` names at its default branch
     /// now, over those that its host names.
     pub(crate) fn sources_of(&self, repository: &str) -> Sources {
@@ -550,8 +692,24 @@ impl Engine {
         let wait = read.as_ref().err().map(|unread| ContextWait {
             unread: unread.clone(),
             at: self.host.now(),
+            repository: wanted.place.repository.clone(),
+            sources: wanted.sources.clone(),
         });
         self.unread_contexts.keep(of, wait);
+        read
+    }
+
+    /// [`Engine::context_of`] for a stage that waits to start: whom it waits on
+    /// is written, and its caller is told of it as of each wait on them.
+    pub(crate) fn context_again(
+        &self,
+        of: &StageOf,
+        wanted: &ContextWanted,
+    ) -> Result<StartContext, ContextUnread> {
+        let read = self.context_of(of, wanted);
+        let unread = read.as_ref().err().map(ContextUnread::words);
+        let index = of.1;
+        self.ask(&of.0, ContextReadAgain { index, unread });
         read
     }
 
@@ -572,12 +730,14 @@ impl Engine {
         let sources = wanted.sources.as_ref().map_err(|why| ContextUnread {
             source: SOURCES.into(),
             why: why.clone(),
+            set_in: None,
         })?;
         let mut read = StartContext::default();
         for (at, entry) in entries(&wanted.stage).iter().enumerate() {
             let unread = |why: String| ContextUnread {
                 source: entry.of().to_string(),
                 why,
+                set_in: (sources.get(entry.of())).and_then(|(_, source)| source.set_in.clone()),
             };
             let (layer, value) = match stands(entry, place, sources) {
                 Stands::Instructions => {
@@ -624,6 +784,34 @@ impl Engine {
         Ok(read)
     }
 
+    /// Begins the read of the context `wanted` of the stage `of`, as
+    /// [`ContextsUnread::begin`] does, named by the sources that it asks.
+    pub(crate) fn begins_context(
+        &self,
+        of: &StageOf,
+        wanted: &ContextWanted,
+    ) -> Option<ReadingContext<'_>> {
+        let source = match &wanted.sources {
+            Err(_) => SOURCES.to_string(),
+            Ok(sources) => {
+                let mut asked: Vec<&str> = vec![];
+                for entry in entries(&wanted.stage) {
+                    let stands = stands(entry, &wanted.place, sources);
+                    let command = matches!(
+                        stands,
+                        Stands::Source(_, source)
+                            if matches!(source.gives, ContextGives::Command { .. })
+                    );
+                    if command && !asked.contains(&entry.of()) {
+                        asked.push(entry.of());
+                    }
+                }
+                asked.join(", ")
+            }
+        };
+        self.unread_contexts.begin(of, source, self.host.now())
+    }
+
     /// What the command `run` prints for `entry` in `wanted`'s place, or why
     /// it answered nothing. It is handed the entry as its kind wrote it and
     /// the names of the work's rules, as the launch gave them.
@@ -664,8 +852,11 @@ mod tests {
             unread: ContextUnread {
                 source: "boom".into(),
                 why: "no store".into(),
+                set_in: None,
             },
             at: 1000,
+            repository: "/r".into(),
+            sources: Ok(Named::new()),
         };
         memory.keep(&of, Some(wait.clone()));
         assert_eq!(memory.next(1045), Some(15), "45 seconds after");
@@ -683,6 +874,36 @@ mod tests {
         assert_eq!(memory.next(1075), None, "a stage that waits no longer");
     }
 
+    /// stage-context's "What could mend a source".
+    #[test]
+    fn a_source_is_due_at_once_where_something_could_mend_it() {
+        let memory = ContextsUnread::default();
+        let of = |name: &str| (PlaceId::new(format!("/r/places/{name}")), 0);
+        let wait = |repository: &str| ContextWait {
+            unread: ContextUnread {
+                source: "boom".into(),
+                why: "no store".into(),
+                set_in: None,
+            },
+            at: 1000,
+            repository: repository.into(),
+            sources: Ok(Named::new()),
+        };
+        let due = |name: &str| memory.wait_of(&of(name)).is_some_and(|wait| wait.due(1010));
+        memory.keep(&of("fix--one"), Some(wait("/r")));
+        memory.keep(&of("fix--two"), Some(wait("/s")));
+        memory.sources_moved(1010, |_| Ok(Named::new()));
+        assert!(!due("fix--one") && !due("fix--two"), "nothing changed");
+        memory.sources_moved(1010, |repository| match repository {
+            "/s" => Err("no table".into()),
+            _ => Ok(Named::new()),
+        });
+        assert!(!due("fix--one") && due("fix--two"), "the settings of /s");
+        assert!(memory.ask_again(&of("fix--one").0), "a message to one");
+        assert!(due("fix--one"));
+        assert!(!memory.ask_again(&of("fix--three").0), "none waits there");
+    }
+
     /// stage-context's "A list that cannot stand", for each form of it.
     #[test]
     fn a_list_that_cannot_stand_says_why() {
@@ -698,6 +919,7 @@ mod tests {
                 run: vec!["style".into()],
             },
             plugin: None,
+            set_in: None,
         };
         let sources = Named::from([("style".to_string(), (Layer::Repository, style))]);
         let refused = |list: Option<&[ContextEntry]>, prompt: &str| {
@@ -734,7 +956,15 @@ mod tests {
                 run: vec!["print".into()],
             };
             let plugin = Some(plugin.to_string());
-            (layer, ContextSource { gives, plugin })
+            let set_in = None;
+            (
+                layer,
+                ContextSource {
+                    gives,
+                    plugin,
+                    set_in,
+                },
+            )
         };
         let sources = Named::from([
             ("one".to_string(), source(Layer::Host, "a")),

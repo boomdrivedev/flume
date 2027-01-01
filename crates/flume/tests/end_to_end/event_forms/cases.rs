@@ -8,7 +8,7 @@ use super::{now, own, reads};
 use crate::real_stores::RealStores;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::machine::words::Known;
-use flume_core::{Joined, Writes};
+use flume_core::{amendments::AmendmentAnswer, Joined, Writes};
 use flume_fakes::{commit, not_begun};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
@@ -93,19 +93,20 @@ pub const NEVER: &[Never] = &[
     never("DecisionAnswered", "/prerequisites", &[]),
     never("QuestionAnswered", "/prerequisites", &[]),
     never("RetryRequested", "/prerequisites", &[]),
-    never("WaitBegan", "/prerequisite", &[]),
+    never("WaitStarted", "/prerequisite", &[]),
     never("WaitEnded", "/prerequisite_end", &[]),
     // turn.rs, `launch_event`: the launch says these one way.
     never("PlaceLaunched", "/planned_work", &[]),
+    // A member's event, which the cloud writes and flume keeps.
+    never("MoveMade", "", &[]),
     never("PlaceLaunched", "/promotion_policy", &["manual"]),
     // turn.rs, `account_changed`: a move is a stage's.
-    never("AccountChanged", "/changed_for", &["launch"]),
     never("AccountChanged", "/stage", &["empty"]),
     // The acts that a turn begins (changes.rs), and how each ends. The queue
     // alone ends one timed out (act_limits.rs holds that).
     never(
-        "ActStarted",
-        "/kind",
+        "ExternalCallStarted",
+        "/call_type",
         &[
             "end_processes",
             "open_branch",
@@ -117,7 +118,11 @@ pub const NEVER: &[Never] = &[
             "remove_saved_work",
         ],
     ),
-    never("ActEnded", "/outcome", &["timed_out", "not_started"]),
+    never(
+        "ExternalCallFinished",
+        "/outcome",
+        &["timed_out", "not_started"],
+    ),
     // typed.rs, `named_prompts`: an answer names one prompt at least.
     never("AnswerReceived", "/typed/prompts", &["empty"]),
     // An end's key has a stage's name, at most 300 characters, and 30 more.
@@ -127,8 +132,10 @@ pub const NEVER: &[Never] = &[
     // `chart_runs`), and the key has the region's with a number behind it.
     never("QuestionAsked", "/region_state/region", &["largest"]),
     never("QuestionAsked", "/region_state/state", &["largest"]),
-    // changes.rs, `questions`: at most the three moves.
+    // changes.rs, `questions`: at most the four moves.
     never("QuestionAsked", "/allowed_moves", &["empty", "largest"]),
+    // changes.rs, `waits`: a place waits on an answer, a retry or a drop.
+    never("WaitStarted", "/awaited_move", &["ask"]),
     // questions.rs, `QuestionSet::read`: a list of a set has an item or is
     // left out, and `answer` and `takes` are each a word that flume knows.
     never("QuestionAsked", "/question_set/questions", &["empty"]),
@@ -142,16 +149,32 @@ pub const NEVER: &[Never] = &[
         "/question_set/questions/*/takes",
         &["largest"],
     ),
+    // The parts of a set that flume keeps as it is given them and does
+    // nothing of.
+    never("QuestionAsked", "/question_set/follows", &[]),
+    never("QuestionAsked", "/question_set/replies", &[]),
+    never("QuestionAsked", "/question_set/questions/*/shows", &[]),
+    never("QuestionAsked", "/question_set/questions/*/steps", &[]),
+    never(
+        "QuestionAsked",
+        "/question_set/questions/*/options/*/shows",
+        &[],
+    ),
+    never(
+        "QuestionAsked",
+        "/question_set/questions/*/options/*/stakes",
+        &[],
+    ),
     // A place that stands changes its priority by its caller or a control,
     // and its stream by a control's move (requests.rs).
     never(
         "PlacePriorityChanged",
-        "/source",
+        "/priority_source",
         &["launch", "offer", "origin", "role"],
     ),
     never(
         "PlaceStreamChanged",
-        "/source",
+        "/stream_source",
         &[
             "launch",
             "intent",
@@ -162,23 +185,25 @@ pub const NEVER: &[Never] = &[
             "default",
         ],
     ),
-    never("PlaceStreamChanged", "/selector", &["given", "largest"]),
-    never("PlaceStreamChanged", "/selector/repository", &[]),
-    never("PlaceStreamChanged", "/selector/kind", &[]),
-    never("PlaceStreamChanged", "/control", &["empty"]),
-    never("RetryRequested", "/target", &["current"]),
+    never(
+        "PlaceStreamChanged",
+        "/stream_selector",
+        &["given", "largest"],
+    ),
+    never("PlaceStreamChanged", "/stream_selector/repository", &[]),
+    never("PlaceStreamChanged", "/stream_selector/kind", &[]),
+    never("PlaceStreamChanged", "/control_id", &["empty"]),
     // Kinds, seams::Layer: the source of a setting is one of nine words.
     never("StageStarted", "/setting_sources/*/source", &["largest"]),
     // turn.rs, `started`: a program that refuses its settings starts nothing.
     never("StageStarted", "/program_settings_status", &["refused"]),
-    never("WaitBegan", "/waiting_on", &["work"]),
+    never("WaitStarted", "/waiting_on", &["prerequisite"]),
     // changes.rs, `rounds`: a wait on a round alone changes, by its claims.
-    never("WaitChanged", "/queue_entries", &["largest"]),
-    never("WaitChanged", "/queue_entries/*", &[]),
     never("WaitChanged", "/unanswered_claim_count", &["empty"]),
-    // changes.rs, `waits`: a stall names the answerer and no more.
-    never("WaitStalled", "/question_id", &["empty"]),
-    never("WaitStalled", "/answerer_unknown_reason", &["largest"]),
+    // changes.rs, `waits`: a stall gives one reason why nobody is known.
+    never("WaitOverdue", "/answerer_unknown_reason", &["largest"]),
+    // amendments.rs, `past_its_form`: an amendment names a claim at least.
+    never("AmendmentKept", "/amendment/claims", &["empty"]),
     // changes.rs: each problem has its words.
     never("PlaceProblemFound", "/error_text", &["empty"]),
     never("AgentRead", "/exited/kind", &["signal"]),
@@ -190,8 +215,6 @@ pub const NEVER: &[Never] = &[
     // answers a decision, by a word of its kind and by somebody (drive.rs).
     never("QuestionAnswered", "/answer_text", &["largest"]),
     never("QuestionAnswered", "/answered_by", &["empty"]),
-    // turn.rs, `asked`: a question of no addressee names nobody.
-    never("QuestionAsked", "/answerer_kind", &["person"]),
     // A drive's id has at most 128 characters (weir-drive-id).
     never("PlaceRegistered", "/drive_id", &["largest"]),
     never("NotesRead", "/drive_id", &["largest"]),
@@ -228,7 +251,7 @@ pub const NEVER: &[Never] = &[
     // settle.rs, `show`: a stage's name, a state and a line of a few words.
     never("CluesShown", "/clues", &["largest"]),
     // runs/starts.rs, `part.name()`: the name of a part of flume's own.
-    never("StageRefused", "/unfilled_part", &["largest"]),
+    never("StageStartRefused", "/unfilled_part", &["largest"]),
     // The place's launch holds the same text, of the same form or a narrower.
     never("OriginAdded", "/address", &["past"]),
     never("OriginAdded", "/base", &["past"]),
@@ -242,17 +265,17 @@ pub const NEVER: &[Never] = &[
     never("OriginAdded", "/stem", &["past"]),
     never("NotesRead", "/profile", &["past"]),
     never("NotesLaunchOwed", "/origin", &["past"]),
-    never("StageEnded", "/claims_origin_without_round", &["past"]),
+    never("StageEnded", "/claims_origin_without_review", &["past"]),
     never("StageStarted", "/stream", &["past"]),
-    never("WaitBegan", "/blocked_branch/branch", &["past"]),
-    never("WaitBegan", "/contest/queue_branch", &["past"]),
+    never("WaitStarted", "/blocked_branch/branch", &["past"]),
+    never("WaitStarted", "/merge_problem/queue_branch", &["past"]),
     // A request is a number of the merge queue.
     never("SubmissionQueued", "/queue_request_id", &["past"]),
-    never("TakeQueued", "/queue_request_id", &["past"]),
+    never("BaseMergeQueued", "/queue_request_id", &["past"]),
     // The name of a scope is flume's own (host/hold.rs).
     never("ProcessTrackingStarted", "/scope", &["past"]),
     // A path in a repository has fewer than 4096 bytes.
-    never("WaitBegan", "/blocked_branch/path", &["past"]),
+    never("WaitStarted", "/blocked_branch/path", &["past"]),
     // An event before it holds the same text.
     never("AccountChanged", "/pool", &["past"]),
     never("BranchKept", "/branch", &["past"]),
@@ -264,14 +287,23 @@ pub const NEVER: &[Never] = &[
     never("QuestionAsked", "/addressee", &["past"]),
     never("QuestionAnswered", "/answered_by", &["past"]),
     never("RoleWakeFailureEnded", "/role", &["past"]),
-    never("SessionAdded", "/stage_path", &["past"]),
+    never("StageSessionAdded", "/stage_path", &["past"]),
     // agent_acts.rs, `needs_to`: one of the addressees that its start names.
     never("StageEnded", "/addressee", &["past"]),
-    never("StageEnded", "/group/written_number", &["past"]),
+    never("StageEnded", "/task_group/written_number", &["past"]),
 ];
 
 /// `word`, an event's, as the state's type spells it.
 fn of<T: DeserializeOwned>(word: &str) -> T {
+    let word = match word {
+        "usage_limit_reached" => "spent",
+        "usage_threshold_passed" => "threshold",
+        "agent_limit_reached" => "full",
+        "time_ran_out" => "time",
+        "account_limit_reached" => "account_spent",
+        "claims_review" => "round",
+        word => word,
+    };
     let spelled = [word.to_string(), word.replace('_', "-")];
     let read = |word: String| serde_json::from_value(serde_json::Value::String(word)).ok();
     spelled
@@ -430,6 +462,8 @@ fn charted(held: &mut HeldState) {
         words: None,
         over: false,
         decisions: vec![],
+        last: vec![],
+        again: None,
     });
 }
 
@@ -533,6 +567,7 @@ fn waits_on_a_round(held: &mut HeldState) {
         waiting: vec![],
         unread: None,
         taken: None,
+        ended: None,
     });
 }
 
@@ -551,6 +586,7 @@ fn submits_again(held: &mut HeldState) {
         id: "e1".into(),
         replaced: true,
         verdict: None,
+        sent: None,
     }];
 }
 
@@ -929,8 +965,8 @@ const CAUSES: &[&str] = &[
     "forecast",
     "submission_failed",
     "submission_conflicted",
-    "take_conflicted",
-    "take_failed",
+    "base_merge_conflicted",
+    "base_merge_failed",
 ];
 
 fn cause(word: &str, submission: String) -> FixCause {
@@ -941,14 +977,14 @@ fn cause(word: &str, submission: String) -> FixCause {
         },
         "submission_failed" => FixCause::Failed { submission },
         "submission_conflicted" => FixCause::Conflicted { submission },
-        "take_conflicted" => FixCause::TakeConflicted { submission },
+        "base_merge_conflicted" => FixCause::TakeConflicted { submission },
         _ => FixCause::TakeFailed { submission },
     }
 }
 
 const BASES: &[&str] = &["merge_queue", "origin", "no_origin", "origin_lacks"];
-const RESUMES: &[&str] = &["caller", "message", "answer", "delivery", "round"];
-const CARRIES: &[&str] = &["spent", "lost", "hibernated"];
+const RESUMES: &[&str] = &["caller", "message", "answer", "delivery", "claims_review"];
+const CARRIES: &[&str] = &["usage_limit_reached", "lost", "hibernated"];
 
 fn entries(count: usize) -> Vec<Contester> {
     let entry = |n| Contester {
@@ -1042,6 +1078,7 @@ pub fn every(forms: &Forms) -> Vec<Case> {
     sessions(&mut table);
     asks(&mut table);
     merges(&mut table);
+    amendments(&mut table);
     of_the_computer(&mut table);
     documents(&mut table);
     table.cases
@@ -1053,6 +1090,10 @@ fn launches(t: &mut Table) {
     t.launch("/launch_id", Empty, FRESH, |h| h.place.launch_id = None);
     t.launch("/launch_id", Given, FRESH, |h| {
         h.place.launch_id = some("lch-1")
+    });
+    t.launch("/elaboration", Empty, FRESH, |h| h.place.elaboration = None);
+    t.launch("/elaboration", Given, FRESH, |h| {
+        h.place.elaboration = some("5e0c3b1f9a2d47c8b6e1d0a4f7c92b35")
     });
     t.launch("/intent", Empty, FRESH, |_| {});
     let intended = |h: &mut HeldState| {
@@ -1163,8 +1204,8 @@ fn launches(t: &mut Table) {
     bindings(t, |h| &mut h.place.binding, FRESH);
     t.launch("/brief", Empty, FRESH, |h| h.place.brief = None);
     t.launch_text("/brief", FRESH, |h, s| h.place.brief = Some(s));
-    t.launch("/mark", Empty, FRESH, |h| h.place.mark = None);
-    t.launch_text("/mark", FRESH, |h, s| h.place.mark = Some(s));
+    t.launch("/caller_reference", Empty, FRESH, |h| h.place.mark = None);
+    t.launch_text("/caller_reference", FRESH, |h, s| h.place.mark = Some(s));
     t.launch("/recipients", Empty, FRESH, |h| h.place.recipients.clear());
     t.launch_list("/recipients", FRESH, |h, count| {
         h.place.recipients = names(count)
@@ -1244,20 +1285,20 @@ fn launches(t: &mut Table) {
     t.launch_text("/stream_selector/kind", FRESH, move |h, s| {
         selects(h, None, Some(s))
     });
-    t.launch("/stream_control", Empty, FRESH, |h| {
+    t.launch("/stream_control_id", Empty, FRESH, |h| {
         h.place.stream.control = None
     });
-    t.launch("/stream_control", Given, FRESH, |h| {
+    t.launch("/stream_control_id", Given, FRESH, |h| {
         h.place.stream.control = some("ctl-1")
     });
     let priorities = ["launch", "offer", "origin", "role", "caller", "control"];
     t.launch_words("/priority_source", FRESH, &priorities, |h, w| {
         h.priority_from.from = of(w)
     });
-    t.launch("/priority_control", Empty, FRESH, |h| {
+    t.launch("/priority_control_id", Empty, FRESH, |h| {
         h.priority_from.control = None
     });
-    t.launch("/priority_control", Given, FRESH, |h| {
+    t.launch("/priority_control_id", Given, FRESH, |h| {
         h.priority_from.control = some("ctl-1")
     });
     let large = |priority: i64| flume_seams::doors::priority("the priority", priority);
@@ -1283,7 +1324,7 @@ fn launches(t: &mut Table) {
     };
     t.launch("/fix_reference", Empty, FRESH, |h| h.place.fix_of = None);
     t.launch("/fix_reference", Given, FRESH, move |h| {
-        fixes(h, cause("take_failed", "e1".into()))
+        fixes(h, cause("base_merge_failed", "e1".into()))
     });
     t.launch_words("/fix_reference/cause/kind", FRESH, CAUSES, move |h, w| {
         fixes(h, cause(w, "e1".into()))
@@ -1293,18 +1334,23 @@ fn launches(t: &mut Table) {
         "/fix_reference/cause/base_revision",
     ] {
         t.launch(field, Empty, FRESH, move |h| {
-            fixes(h, cause("take_failed", "e1".into()))
+            fixes(h, cause("base_merge_failed", "e1".into()))
         });
         t.launch(field, Given, FRESH, move |h| {
             fixes(h, cause("forecast", String::new()))
         });
     }
-    t.launch("/fix_reference/cause/queue_entry", Empty, FRESH, move |h| {
-        fixes(h, cause("take_failed", String::new()))
-    });
-    t.launch_text("/fix_reference/cause/queue_entry", FRESH, move |h, s| {
-        fixes(h, cause("take_failed", s))
-    });
+    t.launch(
+        "/fix_reference/cause/merge_queue_number",
+        Empty,
+        FRESH,
+        move |h| fixes(h, cause("base_merge_failed", String::new())),
+    );
+    t.launch_text(
+        "/fix_reference/cause/merge_queue_number",
+        FRESH,
+        move |h, s| fixes(h, cause("base_merge_failed", s)),
+    );
     let noted = |h: &mut HeldState, origin: String, stem: String| {
         h.place.notes_of = Some(NotesOf {
             place: PlaceId::new("/repositories/places/change--o"),
@@ -1368,31 +1414,33 @@ fn bindings(t: &mut Table, of: fn(&mut HeldState) -> &mut Binding, base: Base) {
 
 fn place(t: &mut Table) {
     use Says::{Empty, Given, Written};
-    t.event = "ActStarted";
+    t.event = "ExternalCallStarted";
     let kind = |word: &str| Says::Word(word.into());
-    t.launch("/kind", kind("create_place"), FRESH, |_| {});
-    t.turn("/kind", kind("run_setup"), FRESH, |h| {
+    t.launch("/call_type", kind("create_worktree"), FRESH, |_| {});
+    t.turn("/call_type", kind("run_setup"), FRESH, |h| {
         h.asks.push(CallerAsk::Begins(PlaceAct::Setup))
     });
     let unopened = at(unopened);
     let opens = |h: &mut HeldState| start(h).opening = some("a command");
-    t.turn("/kind", kind("open_agent"), unopened, opens);
-    t.turn("/kind", kind("close_agent"), BEGUN, |h| {
+    t.turn("/call_type", kind("open_agent"), unopened, opens);
+    t.turn("/call_type", kind("close_agent"), BEGUN, |h| {
         // Its close is asked first, and the stage hibernates once it ended.
         let was = stage(h).state;
         hibernates(h);
         stage(h).state = was;
     });
-    t.turn("/kind", kind("hand_words"), BEGUN, |h| {
+    t.turn("/call_type", kind("send_message"), BEGUN, |h| {
         start(h).handing = Some(LATER)
     });
     let submitting = |h: &mut HeldState| h.submission.submitting = true;
-    t.turn("/kind", kind("submit"), FRESH, submitting);
-    t.turn("/kind", kind("take_base"), FRESH, |h| h.take.asking = true);
-    t.turn("/kind", kind("remove_place"), OVER, |h| {
+    t.turn("/call_type", kind("submit"), FRESH, submitting);
+    t.turn("/call_type", kind("merge_base_branch"), FRESH, |h| {
+        h.take.asking = true
+    });
+    t.turn("/call_type", kind("remove_worktree"), OVER, |h| {
         h.asks.push(CallerAsk::Begins(PlaceAct::Remove))
     });
-    t.turn("/kind", kind("withdraw"), FRESH, |h| {
+    t.turn("/call_type", kind("withdraw"), FRESH, |h| {
         h.asks.push(CallerAsk::Begins(PlaceAct::Withdraw))
     });
     t.turn("/stage", Empty, FRESH, submitting);
@@ -1402,7 +1450,7 @@ fn place(t: &mut Table) {
     t.turn("/input_file", Empty, unopened, opens);
     t.turn("/input_file", Given, FRESH, submitting);
 
-    t.event = "ActEnded";
+    t.event = "ExternalCallFinished";
     t.launch("/outcome", kind("done"), FRESH, |_| {});
     t.launch("/external_message", Empty, FRESH, |_| {});
     t.text("/external_message", OVER, |h, reason| {
@@ -1477,7 +1525,7 @@ fn place(t: &mut Table) {
     t.event = "PlaceProblemFound";
     t.text("/error_text", BEGUN, |h, s| h.failures.push(s));
 
-    t.event = "ReadinessStepFinished";
+    t.event = "SetupStepFinished";
     let readied = |h: &mut HeldState, step: String, words: String| {
         h.readiness = Readiness {
             steps: vec![ReadyStep {
@@ -1625,7 +1673,7 @@ fn place(t: &mut Table) {
     t.launch("", Written, FRESH, |_| {});
     t.event = "WorktreeRemoved";
     t.turn("", Written, OVER, goes);
-    t.event = "PlaceTidied";
+    t.event = "PlaceCleanedUp";
     const GONE: Base = Base {
         launch: fresh,
         turns: &[drops, goes],
@@ -1664,14 +1712,14 @@ fn place(t: &mut Table) {
             control: control.clone(),
         };
     };
-    t.turn("/source", kind("caller"), FRESH, move |h| {
+    t.turn("/priority_source", kind("caller"), FRESH, move |h| {
         priority(h, 3, None)
     });
-    t.turn("/source", kind("control"), FRESH, move |h| {
+    t.turn("/priority_source", kind("control"), FRESH, move |h| {
         priority(h, 3, some("ctl-1"))
     });
-    t.turn("/control", Empty, FRESH, move |h| priority(h, 3, None));
-    t.turn("/control", Given, FRESH, move |h| {
+    t.turn("/control_id", Empty, FRESH, move |h| priority(h, 3, None));
+    t.turn("/control_id", Given, FRESH, move |h| {
         priority(h, 3, some("ctl-1"))
     });
     let small = |priority: i64| flume_seams::doors::priority("the priority", priority);
@@ -1691,13 +1739,13 @@ fn place(t: &mut Table) {
         };
     };
     t.text("/stream", FRESH, moved);
-    t.turn("/source", kind("move"), FRESH, move |h| {
+    t.turn("/stream_source", kind("move"), FRESH, move |h| {
         moved(h, "personal".into())
     });
-    t.turn("/selector", Empty, FRESH, move |h| {
+    t.turn("/stream_selector", Empty, FRESH, move |h| {
         moved(h, "personal".into())
     });
-    t.turn("/control", Given, FRESH, move |h| {
+    t.turn("/control_id", Given, FRESH, move |h| {
         moved(h, "personal".into())
     });
 
@@ -1903,7 +1951,7 @@ fn chart(t: &mut Table) {
     };
     t.event = "StageEntered";
     t.text("/stage_path", CHART, enters);
-    t.event = "SessionAdded";
+    t.event = "StageSessionAdded";
     t.text("/stage_path", CHART, enters);
 
     t.event = "WorkSentBack";
@@ -1923,7 +1971,7 @@ fn chart(t: &mut Table) {
             to: Some(s),
         });
     });
-    t.turn("/sent_back_by", word("found_work"), CHART, move |h| {
+    t.turn("/sent_back_by", word("later_stage"), CHART, move |h| {
         enters(h, "apply".into());
         found(h, "apply".into());
     });
@@ -1952,7 +2000,7 @@ fn chart(t: &mut Table) {
 fn waits(t: &mut Table) {
     use Says::{Empty, Given, Written};
     let word = |word: &str| Says::Word(word.into());
-    t.event = "RoomWaitBegan";
+    t.event = "StageStartDelayed";
     fn room(h: &mut HeldState) -> &mut RoomWait {
         waits_for_room(h);
         h.stages[0].room.as_mut().expect("the wait")
@@ -2040,7 +2088,7 @@ fn waits(t: &mut Table) {
         move |h, s| counts(h, unread_boom(s)),
     );
 
-    t.event = "RoomWaitEnded";
+    t.event = "StageStartDelayEnded";
     let over = |h: &mut HeldState| {
         let stage = stage(h);
         stage.state = StageState::NotReached;
@@ -2049,7 +2097,7 @@ fn waits(t: &mut Table) {
     };
     t.text_of_launch("/stage", ROOM, renamed, over);
 
-    t.event = "WaitBegan";
+    t.event = "WaitStarted";
     let unread = |h: &mut HeldState, unread: Vec<String>| {
         let name = stage(h).name.clone();
         h.ends.push(end(EndOf::Unread {
@@ -2089,18 +2137,25 @@ fn waits(t: &mut Table) {
     };
     let asked = |h: &mut HeldState| stops_short(h);
     t.turn("/waiting_on", word("person"), BEGUN, asked);
-    t.turn("/waiting_on", word("agent"), BEGUN, move |h| {
+    t.turn("/waiting_on", word("unreadable_agent"), BEGUN, move |h| {
         unread(h, names(2))
     });
-    t.turn("/waiting_on", word("agent"), BEGUN, |h| {
+    t.turn("/waiting_on", word("answering_agent"), BEGUN, |h| {
         let end = StageEnd {
             addressee: some("ops"),
             ..short_end()
         };
         ended(h, StageState::EndedShort, end);
-    })
-    .what = " whose question names a role";
-    t.turn("/waiting_on", word("stop"), BEGUN, |h| {
+    });
+    t.turn("/waiting_on", word("agent_still_running"), BEGUN, |h| {
+        let name = stage(h).name.clone();
+        h.ends.push(end(EndOf::Outlives {
+            stage: name,
+            start: 1,
+            since: now(),
+        }));
+    });
+    t.turn("/waiting_on", word("restart_after_stop"), BEGUN, |h| {
         stage(h).state = StageState::Stopped
     });
     t.turn("/waiting_on", word("agent_tasks"), BEGUN, move |h| {
@@ -2112,7 +2167,12 @@ fn waits(t: &mut Table) {
     t.turn("/waiting_on", word("merge_queue"), FRESH, move |h| {
         contest(h, &|_| {})
     });
-    t.turn("/waiting_on", word("round"), BEGUN, waits_on_a_round);
+    t.turn(
+        "/waiting_on",
+        word("claims_review"),
+        BEGUN,
+        waits_on_a_round,
+    );
     t.turn("/question_id", Empty, FRESH, move |h| contest(h, &|_| {}));
     t.turn("/question_id", Given, BEGUN, asked);
     t.turn("/stage", Empty, FRESH, move |h| contest(h, &|_| {}));
@@ -2185,51 +2245,72 @@ fn waits(t: &mut Table) {
     t.turn("/agent_tasks/*/running_since_at", Given, BEGUN, move |h| {
         works(h, vec![task("t".into(), None, Some(900))])
     });
-    t.turn("/queue_entries", Empty, BEGUN, asked);
-    t.list("/queue_entries", FRESH, move |h, count| {
+    t.turn("/conflicting_submissions", Empty, BEGUN, asked);
+    t.list("/conflicting_submissions", FRESH, move |h, count| {
         contest(h, &|of| of.with = entries(count))
     });
-    t.text("/queue_entries/*/id", FRESH, move |h, s| {
+    t.text("/conflicting_submissions/*/id", FRESH, move |h, s| {
         contest(h, &|of| of.with = entry(s.clone(), "b".into()))
     });
-    t.turn("/queue_entries/*/branch", Empty, FRESH, move |h| {
-        contest(h, &|of| of.with = entry("e".into(), String::new()))
-    });
-    t.text("/queue_entries/*/branch", FRESH, move |h, s| {
+    t.turn(
+        "/conflicting_submissions/*/branch",
+        Empty,
+        FRESH,
+        move |h| contest(h, &|of| of.with = entry("e".into(), String::new())),
+    );
+    t.text("/conflicting_submissions/*/branch", FRESH, move |h, s| {
         contest(h, &|of| of.with = entry("e".into(), s.clone()))
     });
-    t.turn("/contest", Empty, BEGUN, asked);
-    t.turn("/contest", Given, FRESH, move |h| contest(h, &|_| {}));
-    t.words("/contest/cause/kind", FRESH, CAUSES, move |h, w| {
+    t.turn("/merge_problem", Empty, BEGUN, asked);
+    t.turn("/merge_problem", Given, FRESH, move |h| contest(h, &|_| {}));
+    t.words("/merge_problem/cause/kind", FRESH, CAUSES, move |h, w| {
         contest(h, &|of| of.cause = cause(w, "e1".into()))
     });
-    for field in ["/contest/cause/branch_head", "/contest/cause/base_revision"] {
+    for field in [
+        "/merge_problem/cause/branch_head",
+        "/merge_problem/cause/base_revision",
+    ] {
         t.turn(field, Empty, FRESH, move |h| contest(h, &|_| {}));
         t.turn(field, Given, FRESH, move |h| {
             contest(h, &|of| of.cause = cause("forecast", String::new()))
         });
     }
-    t.turn("/contest/cause/queue_entry", Empty, FRESH, move |h| {
-        contest(h, &|of| of.cause = cause("take_failed", String::new()))
-    });
-    t.text("/contest/cause/queue_entry", FRESH, move |h, s| {
-        contest(h, &|of| of.cause = cause("take_failed", s.clone()))
-    });
-    t.text("/contest/queue_branch", FRESH, move |h, s| {
+    t.turn(
+        "/merge_problem/cause/merge_queue_number",
+        Empty,
+        FRESH,
+        move |h| {
+            contest(h, &|of| {
+                of.cause = cause("base_merge_failed", String::new())
+            })
+        },
+    );
+    t.text(
+        "/merge_problem/cause/merge_queue_number",
+        FRESH,
+        move |h, s| contest(h, &|of| of.cause = cause("base_merge_failed", s.clone())),
+    );
+    t.text("/merge_problem/queue_branch", FRESH, move |h, s| {
         contest(h, &|of| of.queue.clone_from(&s))
     });
-    t.turn("/contest/base_revision", Empty, FRESH, move |h| {
+    t.turn("/merge_problem/base_revision", Empty, FRESH, move |h| {
         contest(h, &|of| of.onto = None)
     });
-    t.turn("/contest/base_revision", Given, FRESH, move |h| {
+    t.turn("/merge_problem/base_revision", Given, FRESH, move |h| {
         contest(h, &|_| {})
     });
-    t.turn("/contest/conflict_paths_file", Empty, FRESH, move |h| {
-        contest(h, &|of| of.files.clear())
-    });
-    t.turn("/contest/conflict_paths_file", Given, FRESH, move |h| {
-        contest(h, &|_| {})
-    });
+    t.turn(
+        "/merge_problem/conflicting_paths_file",
+        Empty,
+        FRESH,
+        move |h| contest(h, &|of| of.files.clear()),
+    );
+    t.turn(
+        "/merge_problem/conflicting_paths_file",
+        Given,
+        FRESH,
+        move |h| contest(h, &|_| {}),
+    );
     t.turn("/blocked_branch", Empty, BEGUN, asked);
     t.turn("/blocked_branch", Given, FRESH, move |h| {
         blocked(h, "main".into(), "check".into(), "a.rs".into())
@@ -2253,9 +2334,9 @@ fn waits(t: &mut Table) {
     t.text("/blocked_branch/path", FRESH, move |h, s| {
         blocked(h, "main".into(), "check".into(), s)
     });
-    t.turn("/round_start_boom_entry", Empty, BEGUN, asked);
+    t.turn("/review_start_boom_entry", Empty, BEGUN, asked);
     t.turn(
-        "/round_start_boom_entry",
+        "/review_start_boom_entry",
         Given,
         AT_AN_ENTRY,
         waits_on_a_round,
@@ -2284,9 +2365,6 @@ fn waits(t: &mut Table) {
     t.turn("/unanswered_claim_count", Given, ROUND, move |h| {
         round(h).waiting = claims(2)
     });
-    t.turn("/queue_entries", Empty, ROUND, |h| {
-        round(h).unread = some("no")
-    });
     t.turn("/unanswered_claims", Empty, ROUND, |h| {
         round(h).unread = some("no")
     });
@@ -2297,15 +2375,16 @@ fn waits(t: &mut Table) {
         round(h).waiting = vec![s]
     });
     t.event = "WaitEnded";
-    t.turn("/round_end_boom_entry", Empty, ROUND, |h| {
+    t.turn("/review_end_boom_entry", Empty, ROUND, |h| {
         stage(h).round = None
     });
-    t.turn("/round_end_boom_entry", Given, ROUND, |h| {
-        round(h).taken = Some(9)
+    t.turn("/review_end_boom_entry", Given, ROUND, |h| {
+        round(h).taken = Some(9);
+        round(h).ended = Some(now());
     });
-    t.event = "WaitLimitPassed";
+    t.event = "WaitOverdue";
     t.turn("", Written, BEGUN, move |h| unread(h, names(1)));
-    t.event = "WaitStalled";
+    t.turn("/question_id", Empty, BEGUN, move |h| unread(h, names(1)));
     let stalled = |h: &mut HeldState, answerer: Option<String>, answerer_read: bool| {
         let waiting = h.waiting.as_mut().expect("the place waits");
         waiting.stalled = true;
@@ -2450,12 +2529,12 @@ fn starts(t: &mut Table) {
             tasks: names(3),
         });
     };
-    t.launch("/group", Empty, BEGUN, |h| start(h).group = None);
-    t.launch("/group", Given, BEGUN, move |h| group(h, some("1")));
-    t.launch("/group/written_number", Empty, BEGUN, move |h| {
+    t.launch("/task_group", Empty, BEGUN, |h| start(h).group = None);
+    t.launch("/task_group", Given, BEGUN, move |h| group(h, some("1")));
+    t.launch("/task_group/written_number", Empty, BEGUN, move |h| {
         group(h, None)
     });
-    t.launch_text("/group/written_number", BEGUN, move |h, s| {
+    t.launch_text("/task_group/written_number", BEGUN, move |h, s| {
         group(h, Some(s))
     });
     t.launch("/allowed_addressees", Empty, BEGUN, |h| {
@@ -2476,12 +2555,16 @@ fn starts(t: &mut Table) {
         };
         start(h).conversation.insert(of)
     }
+    // A claim that goes on with a conversation names the starts whose
+    // conversation it is (amendments.rs, `carried`).
+    let goes_on = |h: &mut HeldState| {
+        conversation(h).carried = true;
+        start(h).carries = vec![1];
+    };
     t.launch("/earlier_conversation", Empty, BEGUN, |h| {
         start(h).conversation = None
     });
-    t.launch("/earlier_conversation", Given, BEGUN, |h| {
-        conversation(h).carried = true
-    });
+    t.launch("/earlier_conversation", Given, BEGUN, goes_on);
     t.launch_words("/earlier_conversation/reason", BEGUN, CARRIES, |h, w| {
         conversation(h).cause = of(w)
     });
@@ -2489,7 +2572,7 @@ fn starts(t: &mut Table) {
         "/earlier_conversation/carry_failure_reason",
         Empty,
         BEGUN,
-        |h| conversation(h).carried = true,
+        goes_on,
     );
     t.launch_text(
         "/earlier_conversation/carry_failure_reason",
@@ -2579,7 +2662,7 @@ fn starts(t: &mut Table) {
     )
     .what = "a key left out";
 
-    t.event = "StageRefused";
+    t.event = "StageStartRefused";
     let refused = |h: &mut HeldState, part: Option<String>, setting: Option<String>| {
         let stage = stage(h);
         stage.state = StageState::Refused;
@@ -2653,7 +2736,7 @@ fn starts(t: &mut Table) {
         }],
     };
     t.turn("", Written, ASKING, |h| start(h).dialog = None);
-    t.event = "StageLimitPassed";
+    t.event = "StageTimeLimitPassed";
     t.turn("", Written, BEGUN, |h| start(h).past_limit = true);
     t.event = "ConversationCarryFailed";
     t.text("/reason", BEGUN, |h, s| {
@@ -2692,9 +2775,6 @@ fn starts(t: &mut Table) {
         set(&mut of);
         h.moves.push(of);
     };
-    t.turn("/changed_for", word("stage"), BEGUN, move |h| {
-        moves(h, &|_| {})
-    });
     t.text_of_launch("/stage", BEGUN, renamed, move |h| moves(h, &|_| {}));
     t.text_of_launch(
         "/pool",
@@ -2711,7 +2791,11 @@ fn starts(t: &mut Table) {
     t.words(
         "/reason",
         BEGUN,
-        &["spent", "threshold", "full"],
+        &[
+            "usage_limit_reached",
+            "usage_threshold_passed",
+            "agent_limit_reached",
+        ],
         move |h, w| moves(h, &|of_| of_.why = of(w)),
     );
     t.turn("/conversation_carried", Empty, BEGUN, move |h| {
@@ -2877,13 +2961,13 @@ fn ends(t: &mut Table) {
         let group = start(h).group.clone().map(Box::new);
         short(h, &|of| of.group.clone_from(&group));
     };
-    t.turn("/group", Empty, BEGUN, stops_short);
-    t.turn("/group", Given, BEGUN, ends_with).launched =
+    t.turn("/task_group", Empty, BEGUN, stops_short);
+    t.turn("/task_group", Given, BEGUN, ends_with).launched =
         Some(Box::new(move |h| start(h).group = Some(grouped(some("1")))));
-    t.turn("/group/written_number", Empty, BEGUN, ends_with)
+    t.turn("/task_group/written_number", Empty, BEGUN, ends_with)
         .launched = Some(Box::new(move |h| start(h).group = Some(grouped(None))));
     t.text_of_launch(
-        "/group/written_number",
+        "/task_group/written_number",
         BEGUN,
         move |h, s| start(h).group = Some(grouped(Some(s))),
         ends_with,
@@ -2915,8 +2999,8 @@ fn ends(t: &mut Table) {
     differences(t, "", BEGUN, move |h, of| {
         short(h, &|end| end.unsettled = Some(Box::new(of.clone())))
     });
-    t.turn("/claims_origin_without_round", Empty, BEGUN, stops_short);
-    t.text("/claims_origin_without_round", BEGUN, move |h, s| {
+    t.turn("/claims_origin_without_review", Empty, BEGUN, stops_short);
+    t.text("/claims_origin_without_review", BEGUN, move |h, s| {
         short(h, &|of| of.no_round_on = Some(s.clone()))
     });
     t.turn("", Written, BEGUN, |h| {
@@ -2994,7 +3078,7 @@ fn sessions(t: &mut Table) {
         )
     })
     .what = " for a year";
-    t.event = "SessionIdled";
+    t.event = "SessionWentIdle";
     t.turn("", Written, BEGUN, |h| {
         ended(
             h,
@@ -3017,7 +3101,12 @@ fn sessions(t: &mut Table) {
     t.words(
         "/reason",
         SHORT,
-        &["time", "stopped", "agent_ended", "account_spent"],
+        &[
+            "time_ran_out",
+            "stopped",
+            "agent_ended",
+            "account_limit_reached",
+        ],
         move |h, w| closes(h, of(w)),
     );
     t.turn("/hibernation_reason", Empty, SHORT, move |h| {
@@ -3038,18 +3127,18 @@ fn sessions(t: &mut Table) {
             t.turn("/reason", Says::Word("hibernated".into()), CLAIMED, over);
         })*};
     }
-    hibernated!("idle": Idle, "caller": Caller, "kept_open": KeptOpen, "round": Round);
-    t.event = "StageHibernated";
+    hibernated!("idle": Idle, "caller": Caller, "kept_open": KeptOpen, "claims_review": Round);
+    t.event = "SessionHibernated";
     t.words(
         "/reason",
         BEGUN,
-        &["idle", "caller", "kept_open", "round"],
+        &["idle", "caller", "kept_open", "claims_review"],
         |h, w| {
             hibernates(h);
             start(h).hibernated.as_mut().expect("it hibernates").why = of(w);
         },
     );
-    t.event = "StageResumed";
+    t.event = "SessionResumed";
     t.words("/resumed_by", HIBERNATES, RESUMES, |h, w| {
         let time = now();
         let by = of(w);
@@ -3303,10 +3392,6 @@ fn asks(t: &mut Table) {
         asked(h, None, None)
     });
     t.text("/question_text", BEGUN, move |h, s| asked(h, Some(s), None));
-    t.turn("/answerer_kind", Empty, BEGUN, stops_short);
-    t.turn("/answerer_kind", word("agent"), BEGUN, move |h| {
-        asked(h, some("which?"), some("ops"))
-    });
     t.turn("/addressee", Empty, BEGUN, stops_short);
     t.text("/addressee", BEGUN, move |h, s| {
         asked(h, some("which?"), Some(s))
@@ -3314,7 +3399,7 @@ fn asks(t: &mut Table) {
     t.words(
         "/allowed_moves/*",
         BEGUN,
-        &["answer", "retry", "drop"],
+        &["answer", "retry", "drop", "ask"],
         |h, _| stops_short(h),
     );
     let asks_set = |h: &mut HeldState, set: QuestionSet| {
@@ -3350,6 +3435,46 @@ fn asks(t: &mut Table) {
         });
     }
 
+    t.event = "QuestionAskedBack";
+    let asks_back = |h: &mut HeldState, words: String, by: Option<String>| {
+        h.ends[0].answer = Some(AnswerHeld {
+            words,
+            act: Act::AskBack,
+            at: now(),
+            session: Some(Handed {
+                sent_at: now(),
+                received_at: now(),
+            }),
+            by,
+            key: Some(h.ends[0].of.end_key()),
+            answers: None,
+            typed: None,
+        });
+        let start = start(h);
+        start.answered += 1;
+        start.first_quiet = None;
+        let stage = stage(h);
+        stage.state = StageState::Begun;
+        stage.end = None;
+    };
+    t.text("/words", SHORT, move |h, s| asks_back(h, s, some("ops")));
+    t.turn("/asked_by", Empty, SHORT, move |h| {
+        asks_back(h, "why?".into(), None)
+    });
+    t.text("/asked_by", SHORT, move |h, s| {
+        asks_back(h, "why?".into(), Some(s))
+    });
+    t.turn("", Written, SHORT, move |h| {
+        asks_back(h, "why?".into(), None);
+        let picks = serde_json::json!({
+            "who": { "options": ["second"], "words": "w".repeat(8000) },
+            "days": { "number": 14 },
+        });
+        let answer = h.ends[0].answer.as_mut().expect("the asking back");
+        answer.answers = Some(serde_json::from_value(picks).expect("the picks"));
+    })
+    .what = " with what was picked";
+
     t.event = "RetryRequested";
     let retry = |h: &mut HeldState, words: Option<String>| {
         h.asks.push(CallerAsk::Retry {
@@ -3375,8 +3500,10 @@ fn asks(t: &mut Table) {
         });
         h.submission.due = true;
     };
-    t.turn("/target", word("stage"), BEGUN, move |h| retry(h, None));
-    t.turn("/target", word("submission"), FRESH, resubmits);
+    t.turn("/retry_target", word("stage"), BEGUN, move |h| {
+        retry(h, None)
+    });
+    t.turn("/retry_target", word("submission"), FRESH, resubmits);
     t.turn("/stage", Empty, FRESH, resubmits);
     t.text_of_launch("/stage", BEGUN, renamed, move |h| retry(h, None));
     t.turn("/instructions", Empty, BEGUN, move |h| retry(h, None));
@@ -3414,10 +3541,11 @@ fn asks(t: &mut Table) {
     t.event = "FinishRequested";
     let finish = |h: &mut HeldState, words: Option<String>, by: Option<String>| {
         h.asks.push(CallerAsk::Finish {
-            stage: 0,
+            stage: Some(0),
             words,
             by,
             forced: false,
+            close: None,
         })
     };
     t.turn("/instructions", Empty, BEGUN, move |h| {
@@ -3427,6 +3555,28 @@ fn asks(t: &mut Table) {
     t.turn("/requested_by", Empty, BEGUN, move |h| {
         finish(h, None, None)
     });
+    t.turn("/close", Empty, BEGUN, move |h| finish(h, None, None));
+    t.turn("/close", Given, BEGUN, |h| {
+        let close = CloseFacts {
+            runs_later_stages: true,
+            boom_entry: 9120,
+        };
+        h.asks.push(CallerAsk::Finish {
+            stage: Some(0),
+            words: None,
+            by: None,
+            forced: true,
+            close: Some(close),
+        });
+        h.closed = Some(ClosedHeld {
+            later_stages: close.runs_later_stages,
+            boom_entry: close.boom_entry,
+            by: None,
+            at: now(),
+        });
+    });
+    t.turn("/run_id", Empty, FRESH, move |h| finish(h, None, None));
+    t.turn("/run_id", Given, BEGUN, move |h| finish(h, None, None));
     t.text("/requested_by", BEGUN, move |h, s| finish(h, None, Some(s)));
 
     t.event = "MoveClaimed";
@@ -3442,7 +3592,7 @@ fn asks(t: &mut Table) {
 fn merges(t: &mut Table) {
     use Says::{Empty, Given, Written};
     let word = |word: &str| Says::Word(word.into());
-    t.event = "SubmissionRequested";
+    t.event = "WorkBecameReadyToSubmit";
     t.turn("", Written, FRESH, |h| h.submission.due = true);
     t.event = "SubmissionQueued";
     let queued = |h: &mut HeldState, set: &dyn Fn(&mut SubmissionHeld)| {
@@ -3450,10 +3600,10 @@ fn merges(t: &mut Table) {
         set(&mut h.submission);
         h.submission.request_read = h.submission.request.as_ref().map(|_| now());
     };
-    t.turn("/queue_entry", Empty, FRESH, move |h| {
+    t.turn("/merge_queue_number", Empty, FRESH, move |h| {
         queued(h, &|of| of.request = some("r1"))
     });
-    t.text("/queue_entry", FRESH, move |h, s| {
+    t.text("/merge_queue_number", FRESH, move |h, s| {
         queued(h, &|of| of.id = Some(s.clone()))
     });
     t.turn("/queue_request_id", Empty, FRESH, move |h| {
@@ -3462,10 +3612,10 @@ fn merges(t: &mut Table) {
     t.text("/queue_request_id", FRESH, move |h, s| {
         queued(h, &|of| of.request = Some(s.clone()))
     });
-    t.turn("/previous_queue_entry", Empty, FRESH, move |h| {
+    t.turn("/previous_merge_queue_number", Empty, FRESH, move |h| {
         queued(h, &|of| of.id = some("e1"))
     });
-    t.text("/previous_queue_entry", FRESH, move |h, s| {
+    t.text("/previous_merge_queue_number", FRESH, move |h, s| {
         queued(h, &|of| {
             of.id = some("e1");
             of.before = Some(s.clone());
@@ -3478,7 +3628,7 @@ fn merges(t: &mut Table) {
         h.submission.waiting = some("the forge refused it");
         h.submission.landing_refused = true;
     });
-    t.turn("/refused_operation", word("take"), TAKEN, |h| {
+    t.turn("/refused_operation", word("base_merge"), TAKEN, |h| {
         h.take.held = some("the forge refused it")
     });
     t.text("/reason", TAKEN, |h, s| h.take.held = Some(s));
@@ -3548,54 +3698,57 @@ fn merges(t: &mut Table) {
     t.text("/merge_queue_message", SUBMITTED, move |h, s| {
         given(h, verdict("failed", s))
     });
-    t.turn("/conflict_paths_file", Empty, SUBMITTED, move |h| {
+    t.turn("/conflicting_paths_file", Empty, SUBMITTED, move |h| {
         given(h, verdict("failed", "no".into()))
     });
-    t.turn("/conflict_paths_file", Given, SUBMITTED, move |h| {
+    t.turn("/conflicting_paths_file", Given, SUBMITTED, move |h| {
         given(h, verdict("conflict", "no".into()))
     });
-    t.turn("/queue_entries", Empty, SUBMITTED, move |h| {
+    t.turn("/conflicting_submissions", Empty, SUBMITTED, move |h| {
         given(h, verdict("failed", "no".into()))
     });
-    t.list("/queue_entries", SUBMITTED, move |h, count| {
+    t.list("/conflicting_submissions", SUBMITTED, move |h, count| {
         conflicts(h, entries(count))
     });
-    t.text("/queue_entries/*/id", SUBMITTED, move |h, s| {
+    t.text("/conflicting_submissions/*/id", SUBMITTED, move |h, s| {
         conflicts(h, entry(s, "b".into()))
     });
-    t.turn("/queue_entries/*/branch", Empty, SUBMITTED, move |h| {
-        conflicts(h, entry("e".into(), String::new()))
-    });
-    t.text("/queue_entries/*/branch", SUBMITTED, move |h, s| {
-        conflicts(h, entry("e".into(), s))
-    });
+    t.turn(
+        "/conflicting_submissions/*/branch",
+        Empty,
+        SUBMITTED,
+        move |h| conflicts(h, entry("e".into(), String::new())),
+    );
+    t.text(
+        "/conflicting_submissions/*/branch",
+        SUBMITTED,
+        move |h, s| conflicts(h, entry("e".into(), s)),
+    );
 
-    t.event = "TakeRequested";
-    t.turn("", Written, FRESH, takes);
-    t.event = "TakeQueued";
+    t.event = "BaseMergeQueued";
     let taken = |h: &mut HeldState, set: &dyn Fn(&mut TakeHeld)| {
         takes(h);
         set(&mut h.take);
     };
-    t.turn("/queue_entry", Empty, FRESH, move |h| {
+    t.turn("/merge_queue_number", Empty, FRESH, move |h| {
         taken(h, &|of| of.id = None)
     });
-    t.text("/queue_entry", FRESH, move |h, s| {
+    t.text("/merge_queue_number", FRESH, move |h, s| {
         taken(h, &|of| of.id = Some(s.clone()))
     });
     t.turn("/queue_request_id", Empty, FRESH, takes);
     t.text("/queue_request_id", FRESH, move |h, s| {
         taken(h, &|of| of.request = Some(s.clone()))
     });
-    t.turn("/previous_queue_entry", Empty, FRESH, takes);
-    t.text("/previous_queue_entry", FRESH, move |h, s| {
+    t.turn("/previous_merge_queue_number", Empty, FRESH, takes);
+    t.text("/previous_merge_queue_number", FRESH, move |h, s| {
         taken(h, &|of| of.before = Some(s.clone()))
     });
     t.turn("/base_revision", Empty, FRESH, takes);
     t.turn("/base_revision", Given, FRESH, move |h| {
         taken(h, &|of| of.revision = Some(commit(2)))
     });
-    t.event = "TakeEnded";
+    t.event = "BaseMergeEnded";
     let took = |h: &mut HeldState, verdict: Verdict| h.take.verdict = Some(verdict);
     let clashes = move |h: &mut HeldState, with: Vec<Contester>| {
         took(h, verdict("conflict", "they conflict".into()));
@@ -3636,25 +3789,28 @@ fn merges(t: &mut Table) {
     t.text("/merge_queue_message", TAKEN, move |h, s| {
         took(h, verdict("failed", s))
     });
-    t.turn("/conflict_paths_file", Empty, TAKEN, move |h| {
+    t.turn("/conflicting_paths_file", Empty, TAKEN, move |h| {
         took(h, Verdict::Withdrawn)
     });
-    t.turn("/conflict_paths_file", Given, TAKEN, move |h| {
+    t.turn("/conflicting_paths_file", Given, TAKEN, move |h| {
         took(h, verdict("conflict", "no".into()))
     });
-    t.turn("/queue_entries", Empty, TAKEN, move |h| {
+    t.turn("/conflicting_submissions", Empty, TAKEN, move |h| {
         took(h, Verdict::Withdrawn)
     });
-    t.list("/queue_entries", TAKEN, move |h, count| {
+    t.list("/conflicting_submissions", TAKEN, move |h, count| {
         clashes(h, entries(count))
     });
-    t.text("/queue_entries/*/id", TAKEN, move |h, s| {
+    t.text("/conflicting_submissions/*/id", TAKEN, move |h, s| {
         clashes(h, entry(s, "b".into()))
     });
-    t.turn("/queue_entries/*/branch", Empty, TAKEN, move |h| {
-        clashes(h, entry("e".into(), String::new()))
-    });
-    t.text("/queue_entries/*/branch", TAKEN, move |h, s| {
+    t.turn(
+        "/conflicting_submissions/*/branch",
+        Empty,
+        TAKEN,
+        move |h| clashes(h, entry("e".into(), String::new())),
+    );
+    t.text("/conflicting_submissions/*/branch", TAKEN, move |h, s| {
         clashes(h, entry("e".into(), s))
     });
     t.turn("/branch_head", Empty, TAKEN, move |h| {
@@ -3665,7 +3821,7 @@ fn merges(t: &mut Table) {
         h.take.head = Some(commit(8));
     });
 
-    t.event = "ForecastChanged";
+    t.event = "MergeForecastChanged";
     let clear = |h: &mut HeldState| {
         h.forecast = Some(ForecastHeld {
             at: now(),
@@ -3695,23 +3851,26 @@ fn merges(t: &mut Table) {
     t.turn("/forecast", word("conflict"), FRESH, move |h| {
         forecast(h, vec![], "no".into(), vec![])
     });
-    t.turn("/conflict_paths_file", Empty, FRESH, move |h| {
+    t.turn("/conflicting_paths_file", Empty, FRESH, move |h| {
         forecast(h, vec![], "no".into(), vec![])
     });
-    t.turn("/conflict_paths_file", Given, FRESH, move |h| {
+    t.turn("/conflicting_paths_file", Given, FRESH, move |h| {
         forecast(h, names(2), "no".into(), vec![])
     });
-    t.turn("/queue_entries", Empty, FRESH, clear);
-    t.list("/queue_entries", FRESH, move |h, count| {
+    t.turn("/conflicting_submissions", Empty, FRESH, clear);
+    t.list("/conflicting_submissions", FRESH, move |h, count| {
         forecast(h, names(2), "no".into(), entries(count))
     });
-    t.text("/queue_entries/*/id", FRESH, move |h, s| {
+    t.text("/conflicting_submissions/*/id", FRESH, move |h, s| {
         forecast(h, vec![], "no".into(), entry(s, "b".into()))
     });
-    t.turn("/queue_entries/*/branch", Empty, FRESH, move |h| {
-        forecast(h, vec![], "no".into(), entry("e".into(), String::new()))
-    });
-    t.text("/queue_entries/*/branch", FRESH, move |h, s| {
+    t.turn(
+        "/conflicting_submissions/*/branch",
+        Empty,
+        FRESH,
+        move |h| forecast(h, vec![], "no".into(), entry("e".into(), String::new())),
+    );
+    t.text("/conflicting_submissions/*/branch", FRESH, move |h, s| {
         forecast(h, vec![], "no".into(), entry("e".into(), s))
     });
     t.turn("/merge_queue_message", Empty, FRESH, clear);
@@ -3724,8 +3883,8 @@ fn merges(t: &mut Table) {
         let fix = fix_of(h, name, cause);
         h.fixes.push(fix);
     };
-    t.text("/place_name", FRESH, move |h, s| {
-        fix(h, s, cause("take_failed", "e1".into()))
+    t.text("/fix_place_name", FRESH, move |h, s| {
+        fix(h, s, cause("base_merge_failed", "e1".into()))
     });
     t.words("/fix_cause/kind", FRESH, CAUSES, move |h, w| {
         fix(h, "f".into(), cause(w, "e1".into()))
@@ -3736,11 +3895,11 @@ fn merges(t: &mut Table) {
             fix(h, "f".into(), cause("forecast", String::new()))
         });
     }
-    t.turn("/fix_cause/queue_entry", Empty, FRESH, move |h| {
-        fix(h, "f".into(), cause("take_failed", String::new()))
+    t.turn("/fix_cause/merge_queue_number", Empty, FRESH, move |h| {
+        fix(h, "f".into(), cause("base_merge_failed", String::new()))
     });
-    t.text("/fix_cause/queue_entry", FRESH, move |h, s| {
-        fix(h, "f".into(), cause("take_failed", s))
+    t.text("/fix_cause/merge_queue_number", FRESH, move |h, s| {
+        fix(h, "f".into(), cause("base_merge_failed", s))
     });
     t.turn("/base_revision", Empty, FRESH, |h| {
         launches_a_fix(h);
@@ -3766,6 +3925,119 @@ fn merges(t: &mut Table) {
     t.turn("/reason", Empty, FIXED, dropped);
     t.text("/reason", FIXED, |h, s| {
         h.fixes[0].ended = FixEnded::Refused { reason: s }
+    });
+}
+
+/// An amendment of one claim that follows none, by the id that `digit` makes.
+fn amendment(digit: &str) -> Amendment {
+    Amendment {
+        id: digit.repeat(32),
+        follows: None,
+        made_by: None,
+        claims: vec![AmendedClaim {
+            claim: "a-lock-is-one-files@5ae0c91b7d24".into(),
+            replaces: "a-lock-is-one-files@4f0d6b7c8a91".into(),
+        }],
+        words: "Lock the file.".into(),
+        change: "Take the lock on the file.".into(),
+    }
+}
+
+/// Amends the place with each of `given`, by the door of flume's command and
+/// of the cloud alike. What is kept must read back whole from the events.
+fn amends(real: &RealStores, place: &PlaceId, given: &[Amendment]) -> Result<(), String> {
+    let mut kept = vec![];
+    for of in given {
+        let told = real.engine().amend(place, of);
+        let told = told.map_err(|why| why.words().to_string())?;
+        if matches!(told.answer, AmendmentAnswer::Kept { .. }) {
+            kept.push(of.clone());
+        }
+    }
+    let held = real.restarted().held(place).ok_or("no place")?.state;
+    let read: Vec<_> = held.amendments.into_iter().map(|of| of.amendment).collect();
+    match read == kept {
+        true => Ok(()),
+        false => Err("its events alone say other amendments".into()),
+    }
+}
+
+fn amendments(t: &mut Table) {
+    use Says::{Empty, Given};
+    t.event = "AmendmentKept";
+    // Each on a place of its own, which the amendments of no other case reach.
+    fn amended(t: &mut Table, field: &'static str, says: Says, given: Vec<Amendment>) {
+        let act = move |real: &RealStores, place: &PlaceId| amends(real, place, &given);
+        t.act(field, says, act).launched = Some(Box::new(|_| {}));
+    }
+    let follows = Amendment {
+        follows: Some(amendment("a").id),
+        ..amendment("b")
+    };
+    let made = Amendment {
+        made_by: Some("c".repeat(32)),
+        ..amendment("a")
+    };
+    amended(t, "/amendment/follows", Empty, vec![amendment("a")]);
+    amended(
+        t,
+        "/amendment/follows",
+        Given,
+        vec![amendment("a"), follows],
+    );
+    amended(t, "/amendment/made_by", Empty, vec![amendment("a")]);
+    amended(t, "/amendment/made_by", Given, vec![made]);
+    type Sets = fn(&mut Amendment, String);
+    let texts: [(&'static str, Sets); 2] = [
+        ("/amendment/words", |of, s| of.words = s),
+        ("/amendment/change", |of, s| of.change = s),
+    ];
+    for (field, set) in texts {
+        for (says, words, _) in t.texts(field) {
+            let mut given = amendment("a");
+            set(&mut given, words);
+            amended(t, field, says, vec![given]);
+        }
+    }
+    let versions: [(&'static str, Sets); 2] = [
+        ("/amendment/claims/*/claim", |of, s| of.claims[0].claim = s),
+        ("/amendment/claims/*/replaces", |of, s| {
+            of.claims[0].replaces = s
+        }),
+    ];
+    for (field, set) in versions {
+        // A claim's version ends its name.
+        const VERSION: &str = "@5ae0c91b7d24";
+        let sized = t.sizes(field).into_iter();
+        let sized = sized.map(|(says, size)| (says, "n".repeat(size - VERSION.len()) + VERSION));
+        let shaped = shapes().map(|(what, text)| (Says::Shaped(what), text));
+        for (says, text) in sized.chain(shaped) {
+            let mut given = amendment("a");
+            set(&mut given, text);
+            amended(t, field, says, vec![given]);
+        }
+    }
+
+    t.event = "AmendmentReceived";
+    const AMENDED: Base = Base {
+        launch: begun,
+        turns: &[|h| {
+            h.amendments.push(AmendmentHeld {
+                amendment: amendment("a"),
+                kept_at: now(),
+                queued: false,
+                receipts: vec![],
+            })
+        }],
+    };
+    t.words("/by", AMENDED, &["message", "prompt"], |h, w| {
+        let receipt = AmendmentReceipt {
+            stage: stage(h).name.clone(),
+            start: 1,
+            by: of(w),
+            at: now(),
+        };
+        h.amendments[0].receipts.push(receipt);
     });
 }
 
@@ -4159,6 +4431,7 @@ fn documents(t: &mut Table) {
                 bound: 60,
                 by,
                 ended: ended.then_some(now),
+                own: true,
             }))
         })
     };

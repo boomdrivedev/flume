@@ -24,6 +24,7 @@ use crate::machine::asks::runs::{MakingClaimed, PlaceLive};
 use crate::machine::queue::Asks;
 use crate::machine::setup::SetupStands;
 use crate::machine::state::LastSetup;
+use crate::said::launched_with;
 use crate::{Answer, Engine};
 use flume_seams::*;
 
@@ -173,7 +174,10 @@ impl Engine {
             ("base", stands.base == launch.base),
             (
                 "brief",
-                place.is_none_or(|place| place.brief == launch.brief),
+                place.is_none_or(|place| {
+                    let words = place.brief.as_deref().and_then(launched_with);
+                    words == launch.brief.as_deref()
+                }),
             ),
             (
                 "rules",
@@ -292,7 +296,7 @@ impl Engine {
                 self.start_first(id);
                 return true;
             }
-            LastSetup::PastLimit(words) => self.conclude_ready(id, past_limit(words)),
+            LastSetup::PastLimit(words) => self.conclude_ready(id, setup_failed(words)),
             LastSetup::None | LastSetup::Runs { .. } | LastSetup::CutOff => {
                 self.make_ready(id, &place.base_revision, seam.as_ref())
             }
@@ -338,7 +342,7 @@ impl Engine {
             SetupStands::PastLimit(words) => {
                 let read = ReadinessRead {
                     stage: index,
-                    readiness: past_limit(words),
+                    readiness: setup_failed(words),
                 };
                 match self.ask_or_why(id, read) {
                     Ok(_) => Some(true),
@@ -371,7 +375,9 @@ impl Engine {
     /// `index`, and writes what came of it. It gives the failed step where
     /// the stage waits on it. Or why there is none: its seams do not bind, or
     /// the store refused the end of the setup. Nobody runs it then, and the
-    /// place's next settle runs it again.
+    /// place's next settle runs it again. The setup of a kind that the host's
+    /// settings do not take is not run, and is written as failed with their
+    /// words.
     pub(crate) fn set_up_again(
         &self,
         id: &PlaceId,
@@ -380,7 +386,10 @@ impl Engine {
     ) -> Result<Option<String>, String> {
         let place = &held.place;
         let read = self.bound(place).and_then(|bound| {
-            let readiness = (bound.place).ready(&place.place_ref(), &place.base_revision);
+            let readiness = match self.untaken_here(place) {
+                Some(words) => setup_failed(words),
+                None => crate::set_up::readied(bound.place.as_ref(), place, &place.base_revision),
+            };
             let readiness = crate::launch::named_steps(readiness);
             let failed = readiness
                 .failed()
@@ -424,7 +433,7 @@ impl Engine {
                 }
                 // What a cut off make left on the place's own branch goes, and
                 // the worktree is made anew.
-                if let Removed::Refused { words, .. } = seam.remove(&place.place_ref()) {
+                if let Removed::Refused { words, .. } = self.removed(seam, place) {
                     let stands = crate::launch::already_stands(seam, place);
                     return Stood::Refused(format!("{stands}; flume could not clear it: {words}"));
                 }
@@ -457,12 +466,15 @@ fn first_stage_reached(held: &HeldState) -> bool {
     first.is_some_and(|stage| stage.state != StageState::NotReached)
 }
 
-/// The readiness of a setup that ran past its limit: one failed step, with
-/// the words of its end.
-fn past_limit(words: String) -> Readiness {
+/// The step that a setup which did not run to its end is written as.
+pub(crate) const NOT_SET_UP: &str = "setup";
+
+/// The readiness of a setup that did not run to its end: one failed step,
+/// with `words` saying why.
+fn setup_failed(words: String) -> Readiness {
     Readiness {
         steps: vec![ReadyStep {
-            step: "setup".into(),
+            step: NOT_SET_UP.into(),
             passed: false,
             words,
         }],

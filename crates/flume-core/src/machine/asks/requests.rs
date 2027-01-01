@@ -2,8 +2,12 @@
 //! the answers, moves and controls that they gave.
 
 use crate::acts::{keyed, start_under};
+use crate::amendments::{
+    queued, runs_no_units_agent, Amended, AmendmentAnswer, AmendmentsConfirmed, NotKept, WorkEnded,
+};
 use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::chart::{decision_at, unapplied};
+use crate::elaborations::PlaceClosed;
 use crate::hibernate::hibernating;
 use crate::launch::and_list;
 use crate::live_controls::place_named;
@@ -12,12 +16,14 @@ use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
 use crate::machine::words::of_host;
 use crate::open_sessions::replaced_by_an_ask;
-use crate::question_moves::{answer_move, claim, record_move, take_move, MemberMove};
+use crate::question_moves::{answer_move, claim, record_move, take_move, taking, MemberMove};
 use crate::start::Starts;
 use flume_seams::*;
 use std::collections::BTreeMap;
 
 family!(Requests:
+    Amend,
+    AmendmentsConfirmed,
     SetPriority,
     Reprioritised,
     MoveToStream,
@@ -37,6 +43,7 @@ family!(Requests:
     AnswerClaimed,
     ClaimLetGo,
     StageFinished,
+    PlaceClosed,
     HandingMarked,
     WordsSent,
     HandingEnded,
@@ -114,6 +121,66 @@ impl ControlAsked {
             answer: answer.clone(),
         });
         Step::Write(answer)
+    }
+}
+
+/// Keeps `amendment` with the place, in the order that they came
+/// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+#[derive(Clone, Debug)]
+pub(crate) struct Amend {
+    pub amendment: Amendment,
+    /// Why no event may hold it, as it was read: its reason and the longer
+    /// explanation, which names no value.
+    pub unfit: Option<(NotKept, String)>,
+}
+
+impl Decides for Amend {
+    type Told = Amended;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Amended> {
+        let id = &self.amendment.id;
+        // The first record of an id stands, and so does its answer.
+        if let Some(of) = held.amendments.iter().find(|of| of.amendment.id == *id) {
+            return Step::Keep(Amended::kept(of.queued));
+        }
+        let place = &held.place.id;
+        match &held.phase {
+            Phase::Making { .. } | Phase::Live => {}
+            Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => {
+                let reason = WorkEnded::of(over);
+                let how = match reason {
+                    WorkEnded::Landed => "landed",
+                    WorkEnded::Ended => "ended",
+                };
+                return Step::Keep(Amended {
+                    answer: AmendmentAnswer::Refused { reason },
+                    why: Some(format!("the work of the place {place} {how}")),
+                });
+            }
+        }
+        if let Some(why) = runs_no_units_agent(held) {
+            let why = format!("the place {place} keeps no amendment: {why}");
+            return Step::Keep(Amended::not_kept(NotKept::NoAgent, why));
+        }
+        if let Some((reason, why)) = &self.unfit {
+            return Step::Keep(Amended::not_kept(*reason, why.clone()));
+        }
+        if let Some(follows) = &self.amendment.follows {
+            if !held.amendments.iter().any(|of| of.amendment.id == *follows) {
+                let why = format!(
+                    "it follows the amendment {follows}, which the place {place} does not keep"
+                );
+                return Step::Keep(Amended::not_kept(NotKept::Follows, why));
+            }
+        }
+        let queued = queued(held);
+        held.amendments.push(AmendmentHeld {
+            amendment: self.amendment.clone(),
+            kept_at: now,
+            queued,
+            receipts: vec![],
+        });
+        Step::Write(Amended::kept(queued))
     }
 }
 
@@ -441,6 +508,9 @@ impl Decides for CallerAsked {
 #[derive(Clone, Debug)]
 pub(crate) struct RetryTaken {
     pub made: Option<MemberMove>,
+    /// The key of the wait's question that the caller named, which takes the
+    /// retry in the same write; none where it named none.
+    pub question: Option<String>,
     /// The index of the stage retried; none for the submission.
     pub stage: Option<usize>,
     pub words: Option<String>,
@@ -459,18 +529,23 @@ impl RetryTaken {
     /// Whether the place is set up again before the stage at `index` runs:
     /// its readiness failed, and its kind starts no stage in an unready
     /// place, or the stage is the first of one that does.
-    fn sets_up(held: &HeldState, index: usize) -> bool {
-        let first = held.chart.is_none() && index == 0;
-        held.unready() || first && held.readiness.failed().is_some()
+    pub fn sets_up(held: &HeldState, index: usize) -> bool {
+        held.unready() || held.first_stage(index) && held.readiness.failed().is_some()
     }
 }
 
 impl Decides for RetryTaken {
     /// Whether the setup of the place begins in the same turn, for the
-    /// asker to run.
-    type Told = bool;
+    /// asker to run; or why the question that the retry named takes none now.
+    type Told = Result<bool, String>;
 
-    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Self::Told> {
+        if let Some(question) = &self.question {
+            // Another retry can have taken it since this one read it.
+            if let Err(why) = taking(held, question, "retry") {
+                return Step::Keep(Err(format!("{why}: it was answered")));
+            }
+        }
         let sets_up = self.stage.is_some_and(|index| Self::sets_up(held, index));
         take_move(held, self.made.as_ref());
         held.asks.push(CallerAsk::Retry {
@@ -502,7 +577,7 @@ impl Decides for RetryTaken {
         if sets_up {
             held.asks.push(CallerAsk::Begins(PlaceAct::Setup));
         }
-        Step::Write(sets_up)
+        Step::Write(Ok(sets_up))
     }
 }
 
@@ -510,10 +585,18 @@ impl Decides for RetryTaken {
 /// stands.
 pub(crate) fn answered(end: &mut EndHeld, answer: &AnswerHeld) {
     let at = end.claim.take().map_or(answer.at, |claim| claim.at);
-    end.answer = Some(AnswerHeld {
+    let mut answer = AnswerHeld {
         at,
         ..answer.clone()
-    });
+    };
+    // The event of an asking back holds one time, and names its question.
+    if answer.asks_back() {
+        answer.key = Some(end.of.end_key());
+        if let Some(handed) = &mut answer.session {
+            handed.sent_at = handed.received_at;
+        }
+    }
+    end.answer = Some(answer);
 }
 
 /// The place was set up again, and its stage waits on readiness where that
@@ -937,7 +1020,7 @@ impl Decides for TakeSettled {
     /// Whether the take stood as read, and was settled.
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let Some(end) = standing(held, &self.key, &self.take) else {
             return Step::Keep(false);
         };
@@ -953,7 +1036,9 @@ impl Decides for TakeSettled {
         }
         if let Some(TakenAnswer { sent, kept, ask }) = &self.answer {
             let answer = answer_of(&self.take, *sent, self.read_at);
-            kept.carry_on(held, answer, ask.clone());
+            if kept.carry_on(held, answer, ask.clone()) {
+                kept.took(held, &self.take.amendments, now);
+            }
         }
         Step::Write(true)
     }
@@ -1021,6 +1106,8 @@ pub(crate) struct SessionAnswered {
     pub answer: AnswerHeld,
     pub ask: flume_seams::Ask,
     pub made: Option<MemberMove>,
+    /// The amendments that the answer's words ended with, by their ids.
+    pub amendments: Vec<String>,
 }
 
 impl Decides for SessionAnswered {
@@ -1035,6 +1122,7 @@ impl Decides for SessionAnswered {
         if !self.kept.carry_on(held, answer, self.ask.clone()) {
             return Step::Keep(false);
         }
+        self.kept.took(held, &self.amendments, now);
         take_move(held, self.made.as_ref());
         Step::Write(true)
     }
@@ -1090,6 +1178,8 @@ pub(crate) struct AnswerFound {
     pub key: EndKey,
     pub answer: AnswerHeld,
     pub ask: flume_seams::Ask,
+    /// The amendments that a posted answer's words ended with, by their ids.
+    pub amendments: Vec<String>,
 }
 
 impl Decides for AnswerFound {
@@ -1121,6 +1211,7 @@ impl Decides for AnswerFound {
                 self.key
             )));
         }
+        self.kept.took(held, &self.amendments, now);
         Step::Write(Ok(()))
     }
 }

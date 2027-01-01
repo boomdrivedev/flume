@@ -31,10 +31,10 @@
 //! runs; the pane's row following its place's line at a settle; and flume
 //! unattended by the host's watch alone, whatever the plugin's state, no
 //! herdr command run to decide it. Under a scratch home of herdr's named
-//! sessions: two streams' sessions, a session name herdr refuses, a place
+//! sessions: two streams' sessions, drives of any name, a session herdr refuses, a place
 //! tidied in two sessions, and attach: a stream's session started for a
 //! window's command, a client that command runs, the own session by its name or refused by its socket,
-//! a name herdr refuses, and herdr's app refused; and runs: a session not
+//! a session herdr refuses, and herdr's app refused; and runs: a session not
 //! listed left so, a running session and the own session, a herdr that does
 //! not answer within the bound, and an own server held by its socket; and
 //! agents_in: a standing agent found by its name and reached, a session
@@ -4809,12 +4809,69 @@ fn s82_two_streams_sessions_under_herdr() {
     );
 }
 
+/// A home for herdr's sessions so long that no session's sockets have room
+/// in a socket's address, so herdr refuses to start any.
+fn home_without_room(server: &TestServer) -> PathBuf {
+    let home = server.scratch.path(&"h".repeat(socket_path_limit()));
+    fs::create_dir_all(&home).expect("the home");
+    home
+}
+
 #[test]
-fn a_session_name_herdr_refuses_refuses_the_open_in_its_words() {
-    // The name is herdr's to refuse, and nothing of flume's is left open.
-    let server = TestServer::start("herdr-bad-session");
-    let home = SessionHome::new(&[]);
+fn drives_of_any_name_open_each_in_a_session_of_its_own() {
+    // Two drives whose names differ in one letter that herdr does not take,
+    // then an emoji, signs alone and a very long name: each opens, runs and
+    // is found again in one session, by the name that its person knows.
+    let server = TestServer::start("herdr-any-name");
+    let home = SessionHome::new(&["Test-bakery"]);
     let profile = server.profile().with_session_home(home.path());
+    let long = "w".repeat(300);
+    let names = ["Test bakery", "Test-bakery", "\u{1f950}", "!?", &long];
+    let mut sockets = std::collections::BTreeSet::new();
+    for (n, name) in names.into_iter().enumerate() {
+        let short = format!("fix--n{n}");
+        let pane = opened_at(
+            &server,
+            &profile,
+            &server.place(&short),
+            &identity_of(&short, 1),
+            &server.command(&[]),
+            &OpenIn::Session { name: name.into() },
+        );
+        let known = profile.session_name(name);
+        assert_eq!(
+            home.running().get(&known),
+            Some(&pane.socket),
+            "{name:?}'s session"
+        );
+        assert_eq!(
+            profile.runs(&[Some(name)]),
+            vec![SessionRuns::Runs {
+                name: known.clone()
+            }]
+        );
+        let command = command_of(profile.attach(Some(name), View::Terminal));
+        assert_eq!(command.arguments, ["session", "attach", known.as_str()]);
+        assert!(
+            matches!(profile.agents_in(Some(name)), AgentsIn::Read { agents } if agents.len() == 1),
+            "{name:?}'s agents"
+        );
+        assert!(
+            sockets.insert(pane.socket),
+            "{name:?} shares another's session"
+        );
+    }
+    assert_eq!(profile.session_name("Test-bakery"), "Test-bakery");
+    assert_eq!(home.running().len(), names.len(), "{:?}", home.running());
+}
+
+#[test]
+fn a_session_herdr_refuses_refuses_the_open_in_its_words() {
+    // The session is herdr's to refuse, and nothing of flume's is left open.
+    let server = TestServer::start("herdr-bad-session");
+    let profile = server
+        .profile()
+        .with_session_home(home_without_room(&server));
     let place = server.place("fix--one");
     let who = identity(1);
     let opened = profile.open(
@@ -4822,20 +4879,19 @@ fn a_session_name_herdr_refuses_refuses_the_open_in_its_words() {
         &server.folder(),
         &server.command(&[]),
         &who,
-        &OpenIn::Session { name: "a/b".into() },
+        &OpenIn::Session { name: "w".into() },
         None,
     );
     let Opened::Refused { reason } = opened else {
         panic!("open gave {opened:?}");
     };
     assert!(
-        reason.contains("session name may only contain"),
+        reason.contains("herdr refused the session w: ") && reason.contains("sun_path"),
         "the refusal is not herdr's: {reason}"
     );
     assert_eq!(profile.pane(&who), None, "the agent's pane recorded");
     assert_eq!(profile.tabs(&place), vec![], "a tab recorded");
     assert_eq!(profile.workspaces(&place), vec![], "a workspace recorded");
-    assert_eq!(home.running().get("a/b"), None, "a session left running");
     assert!(
         !server.tabs().contains(&"fix--one".to_string()),
         "a tab made in flume's own session"
@@ -5085,19 +5141,19 @@ fn the_own_session_is_attached_by_its_name_or_refused_by_its_socket() {
 }
 
 #[test]
-fn a_name_herdr_refuses_refuses_attach_in_its_words() {
-    // As open is refused for that name.
+fn a_session_herdr_refuses_refuses_attach_in_its_words() {
+    // As open is refused for it.
     let server = TestServer::start("herdr-attach-bad");
-    let home = SessionHome::new(&[]);
-    let profile = server.profile().with_session_home(home.path());
-    let Attached::Refused { reason } = profile.attach(Some("a/b"), View::Terminal) else {
-        panic!("a name herdr refuses attached");
+    let profile = server
+        .profile()
+        .with_session_home(home_without_room(&server));
+    let Attached::Refused { reason } = profile.attach(Some("w"), View::Terminal) else {
+        panic!("a session herdr refuses attached");
     };
     assert!(
-        reason.contains("session name may only contain"),
+        reason.contains("herdr refused the session w: ") && reason.contains("sun_path"),
         "the refusal is not herdr's: {reason}"
     );
-    assert_eq!(home.running().get("a/b"), None, "a session left running");
 }
 
 #[test]

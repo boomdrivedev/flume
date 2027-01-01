@@ -8,6 +8,15 @@ by `flume inbox` (43, 46, 119, 120, 122; record 0009; core.25).
 
 ## Requirements
 
+### Requirement: A landing's notice names both commits
+
+The notice of a submission's landing SHALL name the commit that landed and, where flume knows it, the commit that was sent. Where the landing did not end the place's work, it SHALL say that the work goes on and what is sent yet.
+
+#### Scenario: A landing behind the head
+
+- **WHEN** the engine scenario `the_notice_names_both_commits` lands a fix's submission, once at the branch's head and once behind it
+- **THEN** each notice names both commits, and the second alone says that the work goes on
+
 ### Requirement: A notice is never sent into a question or left typed
 
 A notice that the terminal types SHALL be sent only while the terminal reads the recipient waiting, never working, asking or unknown, and SHALL count handed over once its send counts as sent, as "A notice's hand-over waits on its send's answer" gives, with no reading back, delivering nothing; a recipient not found SHALL record no hand-over (43, 54, 95, 214; core.11; `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
@@ -142,6 +151,20 @@ the JSON form and in the notice's words (43, 198).
 
 - **WHEN** a code agent stops short needing an answer at a time t, on a terminal that hands a running agent words
 - **THEN** the end delivered to each recipient gives its agent kept open until t plus its `keep_open`, and the notice's words say so (43, 198)
+
+### Requirement: A question's end names both ways on
+
+The message of a stage that stopped short needing an answer SHALL name the retry that answers it, `flume retry <place> --words "<answer>"`, with `--stage` in a statechart place, and, where what stands is right as it is, `flume finish <place>`. It SHALL leave the finish out for a stage that delivers claims and for the place of an open elaboration, which no finish ends (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: Both ways on
+
+- **WHEN** a restarted session is given what waits on it, a construct's stop-short among it, and an answerer's run starts with that stop-short
+- **THEN** the message and the session's words each name the retry with words and `flume finish change--plan`
+
+#### Scenario: A stage that no finish ends
+
+- **WHEN** the unit test `a_question_names_both_ways_on` reads the notice of a stop-short of a stage that delivers commits, and of one that delivers claims
+- **THEN** the first names the retry and the finish, and the second the retry alone
 
 ### Requirement: A wait after an answer waits on the next end
 

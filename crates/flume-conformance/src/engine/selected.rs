@@ -25,16 +25,22 @@ pub const LAUNCH_OFFERED: &str = name_of::<v1::LaunchOffered>();
 pub const PLACE_PRIORITY_CHANGED: &str = name_of::<v10::PlacePriorityChanged>();
 
 /// The start of a stage's wait for room.
-pub const ROOM_WAIT_BEGAN: &str = name_of::<v10::RoomWaitBegan>();
+pub const ROOM_WAIT_BEGAN: &str = name_of::<v10::StageStartDelayed>();
 
 /// The end of a stage's wait for room.
-pub const ROOM_WAIT_ENDED: &str = name_of::<v10::RoomWaitEnded>();
+pub const ROOM_WAIT_ENDED: &str = name_of::<v10::StageStartDelayEnded>();
 
 /// A question of a place.
 pub const QUESTION_ASKED: &str = name_of::<v10::QuestionAsked>();
 
 /// The answer of a place's question.
 pub const QUESTION_ANSWERED: &str = name_of::<v10::QuestionAnswered>();
+
+/// An amendment kept with a place.
+pub const AMENDMENT_KEPT: &str = name_of::<v10::AmendmentKept>();
+
+/// A run whose agent has an amendment.
+pub const AMENDMENT_RECEIVED: &str = name_of::<v10::AmendmentReceived>();
 
 /// A delivery.
 pub const DELIVERY: &str = name_of::<v4::Delivery>();
@@ -57,6 +63,8 @@ pub const SELECTED: &[&str] = &[
     ROOM_WAIT_ENDED,
     QUESTION_ASKED,
     QUESTION_ANSWERED,
+    AMENDMENT_KEPT,
+    AMENDMENT_RECEIVED,
     DELIVERY,
     HANDOVER,
 ];
@@ -84,6 +92,7 @@ mod tests {
         name_of::<v9::PlaceEnded>(),
         name_of::<v7::LaunchOffered>(),
         name_of::<v9::LaunchOffered>(),
+        name_of::<v10::LaunchOffered>(),
         name_of::<v3::PlacePriorityChanged>(),
         name_of::<v3::RoomWaitBegan>(),
         name_of::<v3::RoomWaitEnded>(),
@@ -108,10 +117,12 @@ mod tests {
                 "v10.PlaceEnded",
                 "v1.LaunchOffered",
                 "v10.PlacePriorityChanged",
-                "v10.RoomWaitBegan",
-                "v10.RoomWaitEnded",
+                "v10.StageStartDelayed",
+                "v10.StageStartDelayEnded",
                 "v10.QuestionAsked",
                 "v10.QuestionAnswered",
+                "v10.AmendmentKept",
+                "v10.AmendmentReceived",
                 "v4.Delivery",
                 "v4.Handover",
             ]

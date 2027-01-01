@@ -145,7 +145,10 @@ impl Engine {
                 submission.request,
                 Taken::given(outcome),
             ),
-            Submitted::Refused { reason } => (None, None, Some(Taken::Refused(reason))),
+            // A take is asked again by its caller alone.
+            Submitted::Refused { reason } | Submitted::Unanswered { reason } => {
+                (None, None, Some(Taken::Refused(reason)))
+            }
         };
         let limit = self.defaults.send_backs;
         let places = self.fix_place_of(&held);
@@ -219,8 +222,10 @@ impl Engine {
         let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
             return;
         };
-        // The command that asks the take alone records its answer.
+        // The command that asks the take alone records its answer. What began
+        // this settle can be another take, so it is read again after.
         if being_asked(&held.take) {
+            self.settles_again(id);
             return;
         }
         let limit = self.defaults.send_backs;
@@ -235,10 +240,14 @@ impl Engine {
         {
             SubmissionRead::Found { submission } => Some(submission),
             SubmissionRead::None => None,
-            SubmissionRead::CouldNotRead { .. } => return,
+            SubmissionRead::CouldNotRead { .. } => return self.queue_unread(id),
         };
         let own = held.take.id.as_ref().filter(|_| held.take.open());
         let passed = own.filter(|own| newest.as_ref().is_none_or(|newest| newest.id != **own));
+        // Its change may have been heard with this one's, so none comes.
+        if passed.is_some() {
+            self.settles_again(id);
+        }
         let landed_since = passed.is_some()
             && newest
                 .as_ref()
@@ -252,7 +261,7 @@ impl Engine {
                         self.refuse_gone_take(id, own, limit, places);
                         return;
                     }
-                    SubmissionRead::CouldNotRead { .. } => return,
+                    SubmissionRead::CouldNotRead { .. } => return self.queue_unread(id),
                 }
             }
         };
@@ -261,7 +270,7 @@ impl Engine {
             .is_some_and(|submission| read_of(&held.take, submission) == Read::Ours);
         if held.take.cut_off && !made {
             self.refuse_cut_off_take(id, limit, places);
-            return;
+            return self.settles_again(id);
         }
         let Some(submission) = submission else {
             return;

@@ -22,6 +22,7 @@
 //! (flume-host-holds-the-claims-of-hand-overs-in-flight). A drop's or a
 //! done's end is carried by no notice and no prompt.
 
+use crate::amendments::of_message;
 use crate::deliveries::{
     is_owed, last_notice, next_notice, notice_due, noticed_at, read_by, unconfirmed, unread,
     AgentRead,
@@ -229,7 +230,13 @@ impl Engine {
         let owing = self.owing();
         let waits = match carries {
             Carries::Unconfirmed => unconfirmed(&owing, address),
-            Carries::Unread => unread(&owing, address),
+            // The session has not said that it has an amendment whose message
+            // it read alone, so its prompt gives the way to confirm that too.
+            Carries::Unread => {
+                let mut waits = unconfirmed(&owing, address);
+                waits.retain(|of| of_message(&of.key).is_some() || read_by(of, address).is_none());
+                waits
+            }
         };
         let claimed = self.claim_each(waits, address, now, Some(&identity.to_string()));
         if claimed.is_empty() {
@@ -335,6 +342,7 @@ impl Engine {
     /// delivery of its ends recorded first; none where no such place stands.
     pub(crate) fn told_by_settle(&self, id: &PlaceId) -> Option<Recipients> {
         self.record_owed_deliveries(id);
+        self.settle_amendments(id);
         let held = self.store.read(id)?.state;
         let own = Self::address_of(&held);
         let owing = self.owing();
@@ -367,10 +375,13 @@ impl Engine {
         }
     }
 
-    /// Whether anything unread at `recipient` is claimed for it by nothing.
+    /// Whether anything unread at `recipient`, but a message of an amendment,
+    /// is claimed for it by nothing.
     pub(crate) fn batch_pending(&self, recipient: &str) -> bool {
         let owing = self.owing();
-        !unclaimed(unread(&owing, recipient), &self.claims_read(), recipient).is_empty()
+        let mut waits = unread(&owing, recipient);
+        waits.retain(|of| of_message(&of.key).is_none());
+        !unclaimed(waits, &self.claims_read(), recipient).is_empty()
     }
 
     /// Tells `recipient` alone of what waits for it, as a settle would.
@@ -462,7 +473,14 @@ impl Engine {
         last: Option<&NoticeTimes>,
         passed: bool,
     ) {
-        let Some((index, start)) = held.live_start() else {
+        // Several agents can run at the address: an amendment's message is
+        // for one of them, and any other for the first.
+        let told = self.told_run(held, recipient);
+        let mut live = held.live_starts();
+        let Some((index, start)) = live
+            .find(|(index, _)| told == Some(*index))
+            .or_else(|| held.live_start())
+        else {
             return;
         };
         // What came after a prompt was filled waits for its receipt, since

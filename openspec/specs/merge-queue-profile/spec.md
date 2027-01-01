@@ -27,6 +27,29 @@ The sluice profile SHALL submit a place from its worktree by one `submit` ask on
 - **WHEN** the profile submits a place of the drive `drv-a`, and then a place of `local`, through a stand-in sluice host whose hello names `0.122.0` and which logs every ask
 - **THEN** the stand-in logged a `submit` ask naming the place's worktree as its folder, `main`, `drv-a`, `no_wait` and `json`, then the same ask naming `local`, neither with a `caller`, and no `sluice` command ran
 
+### Requirement: A submit with no answer is told from a refusal
+
+The profile SHALL answer a submit as unanswered, with the words that were said, where no sluice host answers on its socket, where sluice host gives no answer to the ask by its bound or before the connection ends, and where sluice's error document is of the kind `unanswered`. It SHALL answer every other failure as refused, an error of the kind `internal` among them, and SHALL never read an error's message to tell the two apart (`every-act-of-flume-is-safe-to-repeat`).
+
+#### Scenario: A submit with no answer
+
+- **WHEN** the unit test `a_submit_with_no_answer_is_unanswered_in_its_words` submits through a stand-in sluice host that closes the connection once it has the ask, through one that answers with an error of the kind `unanswered`, and with no sluice host on the socket
+- **THEN** each submit is unanswered, in the socket's or sluice's words, and no `sluice` command ran
+
+#### Scenario: A submit refused is told by its kind
+
+- **WHEN** the unit test `a_submit_refused_is_never_read_as_unanswered` submits through a stand-in sluice host that answers with an error of the kind `internal`, or with an `error` line, whose words say that a push went unanswered
+- **THEN** each submit is refused, in those words
+
+### Requirement: What lets go of a place runs no release command
+
+The profile SHALL give the place profile, beside the teardown, the step that lets go of a place: `sluice release --accept-failure`, which frees what sluice holds for the place and runs no release command of the policy (`a-place-is-made-ready-only-by-its-merge-queues-equipping`).
+
+#### Scenario: A policy that names a toolchain and a release
+
+- **WHEN** the walkthrough `a_place_of_commands_alone_runs_no_command_of_the_policy` launches and tidies a place of commands alone, and then one of an agent, where the policy's toolchain command and its release command each write a file
+- **THEN** neither file is there after the first place, and both are after the second
+
 ### Requirement: Read, base and the place's data
 
 The profile SHALL read each branch's newest entry as "One read for every
@@ -575,6 +598,18 @@ The profile SHALL take its process's halt. Once the halt is set, each ask of slu
 - **WHEN** the unit test `a_stop_ends_the_subscription_at_its_hello` holds a subscription to a stand-in that takes the connection and answers nothing, and stops it
 - **THEN** the hold ends within a second
 
+### Requirement: A merge queue that answers no hello counts as away
+
+The subscription SHALL count the merge queue as reached once it answers flume's
+hello, and as away where nothing takes the connection or no answer to the hello
+comes within its bound: one that hangs answers no ask of a settle either
+(`flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription`).
+
+#### Scenario: A merge queue that takes connections and says nothing
+
+- **WHEN** the unit test `a_hello_with_no_answer_counts_the_merge_queue_as_away` holds a subscription to a stand-in that takes the connection and answers nothing, and then to one that answers the hello
+- **THEN** the merge queue counts as away after the first, and as reached after the second
+
 ### Requirement: sluice's submit ask carries the priority
 
 The sluice profile SHALL name the priority it is given as `priority` in the `submit` ask of a place, of a base place by name and of a take, zero included, and SHALL change none (`a-submission-carries-its-places-priority`).
@@ -673,7 +708,7 @@ A place SHALL take as its submission the entry that the answer to its submit nam
 
 ### Requirement: A number used for another commit is passed over
 
-Where the merge queue has a submission's number for another commit than the branch's head, flume SHALL ask again under the next number, and `SubmissionQueued` SHALL hold the number that was taken. After 20 such numbers the place SHALL wait on its caller with words that say so. An entry that a cut-off submit made of an earlier commit SHALL be neither the place's submission nor the end of its work.
+Where the merge queue has a submission's number for another commit than the branch's head, flume SHALL ask again under the next number, and `SubmissionQueued` SHALL hold the number that was taken. After 20 such numbers the place SHALL wait on its caller with words that say so. An open entry that a cut-off submit made of an earlier commit SHALL not be the place's submission, and a landed one SHALL end the place's work only where its base holds each change of the branch.
 
 #### Scenario: A commit made after a submit that a stop cut off
 

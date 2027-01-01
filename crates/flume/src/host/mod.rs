@@ -31,6 +31,7 @@
 //! many files flume host may hold open [`files`]'s. No tool is named here
 //! (code-outside-a-profile-names-no-tool).
 
+pub mod amendments;
 pub mod attach;
 pub mod checkouts;
 pub mod clones;
@@ -42,6 +43,7 @@ pub mod history;
 pub mod hold;
 mod locks;
 pub mod mark;
+pub(crate) mod member_messages;
 pub mod process;
 pub mod relays;
 pub mod repositories;
@@ -53,8 +55,8 @@ use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
     ContextSource, HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource,
-    HostUsage, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret,
-    SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
+    HostUsage, KindsTaken, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds,
+    Secret, SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -91,6 +93,8 @@ pub struct RealHost {
     config: HostConfig,
     recipient: Option<String>,
     login: Arc<OnceLock<BTreeMap<String, String>>>,
+    /// The name that the host's attachments keep, read once.
+    kept_name: Arc<OnceLock<Option<String>>>,
 }
 
 /// The variables of the host user's own a login shell starts from, all
@@ -126,7 +130,13 @@ impl RealHost {
             config,
             recipient,
             login: Arc::default(),
+            kept_name: Arc::default(),
         }
+    }
+
+    /// The name that the host's attachments keep, read once.
+    fn kept_name(&self) -> Option<&String> {
+        self.kept_name.get_or_init(kept_name).as_ref()
     }
 
     /// The host with exactly `variables` for the host user's login
@@ -237,10 +247,23 @@ pub fn recipient() -> Option<String> {
     crate::commands::asked::var(RECIPIENT).filter(|recipient| !recipient.is_empty())
 }
 
-/// The machine's own name, from `gethostname` through nix, which telemetry
-/// gives as `host.name` and an attach gives the cloud as the machine's
-/// name; empty where the host gives none.
+/// The name that the host's attachments keep; none where none keeps one.
+fn kept_name() -> Option<String> {
+    attach::kept_name(&attach::accounts().ok()?)
+}
+
+/// The computer's name, which telemetry gives as `host.name` and each take
+/// of an answer records: the one that its attachments keep, so two users of
+/// one computer are two computers, else the operating system's
+/// (a-host-is-named-once-at-its-first-attach).
 pub fn machine_name() -> String {
+    kept_name().unwrap_or_else(system_name)
+}
+
+/// The operating system's name for the computer, from `gethostname` through
+/// nix, which a first attach with no name given gives the cloud; empty where
+/// the system gives none.
+pub fn system_name() -> String {
     nix::unistd::gethostname()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -328,6 +351,18 @@ impl Host for RealHost {
         *BOOTED.get_or_init(self::process::booted)
     }
 
+    /// Read anew at each ask, since a flume host that a terminal's session
+    /// runs can outlive its user's sign-out.
+    fn signed_in_at(&self) -> Option<Seconds> {
+        self::process::signed_in()
+    }
+
+    fn stopped_between(&self, from: Seconds, to: Seconds) -> bool {
+        self::process::stops()
+            .iter()
+            .any(|at| (from..=to).contains(at))
+    }
+
     /// Read by the system's own call, which opens no file, so a host that
     /// may open no more still gives one.
     fn secret(&self) -> Secret {
@@ -368,7 +403,11 @@ impl Host for RealHost {
     }
 
     fn machine(&self) -> String {
-        machine_name()
+        self.kept_name().cloned().unwrap_or_else(system_name)
+    }
+
+    fn machine_kept(&self) -> bool {
+        self.kept_name().is_some()
     }
 
     fn bound(&self) -> Option<u32> {
@@ -475,11 +514,20 @@ impl Host for RealHost {
         self.login_environment().get(name).cloned()
     }
 
+    fn program(&self, name: &str) -> Option<String> {
+        let path = self.login("PATH").unwrap_or_default();
+        process::found_on(path.as_ref(), Path::new(name)).map(|file| file.display().to_string())
+    }
+
     /// The host's reading in the file at `path` as it stands now, read
     /// and never written
     /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     fn usage(&self, path: &str) -> Result<HostUsage, String> {
         usage::read(Path::new(path))
+    }
+
+    fn kinds_taken(&self) -> KindsTaken {
+        self.config.kinds_taken.clone()
     }
 
     /// The sources as this command read the configuration: each command
@@ -640,6 +688,34 @@ mod tests {
         assert_eq!(host.booted_at(), Some(booted), "kept");
     }
 
+    /// The seam-contracts spec's scenario "The real host's sign-in": where its
+    /// user is signed in, a time after its boot and not past now. The console
+    /// of a Mac is its signed-in user's, and systemd keeps a folder of each
+    /// user whose manager runs.
+    #[test]
+    fn the_real_host_signs_in_after_its_boot() {
+        use std::os::unix::fs::MetadataExt;
+        let state = std::env::temp_dir().join("flume-sign-in-test");
+        let host = super::RealHost::new(&state, super::HostConfig::default(), None);
+        let booted = host.booted_at().expect("the host's boot reads");
+        // SAFETY: getuid reads the process's own user and changes nothing.
+        let user = unsafe { libc::getuid() };
+        let stands = if cfg!(target_os = "macos") {
+            "/dev/console".to_string()
+        } else {
+            format!("/run/user/{user}/systemd/private")
+        };
+        let signed_in = std::fs::metadata(stands).is_ok_and(|of| of.uid() == user);
+        assert!(
+            host.signed_in_at().is_some() || !signed_in,
+            "the user is signed in, and the host gives no time"
+        );
+        if let Some(signed_in) = host.signed_in_at() {
+            assert!(signed_in >= booted, "in at {signed_in}, booted at {booted}");
+            assert!(signed_in <= host.now(), "in at {signed_in}");
+        }
+    }
+
     /// The agent-processes spec's scenario "The runtime folder kept".
     #[test]
     fn the_login_shell_starts_with_the_runtime_folder() {
@@ -674,6 +750,6 @@ mod tests {
             .expect("hostname runs");
         let name = String::from_utf8_lossy(&printed.stdout).trim().to_string();
         assert!(!name.is_empty());
-        assert_eq!(super::machine_name(), name);
+        assert_eq!(super::system_name(), name);
     }
 }

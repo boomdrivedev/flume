@@ -21,11 +21,29 @@ use crate::reading::reads_change;
 use crate::status::{merge_queue_by, CopiesReading};
 use crate::Engine;
 use flume_seams::{
-    BindingHeld, HeldFrom, History, Kind, KindIdentity, KindsRead, LandsOn, Launch, LockRead,
-    OriginBranch, Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    BindingHeld, HeldFrom, History, Kind, KindIdentity, Kinds, KindsRead, LandsOn, Launch,
+    LockRead, OriginBranch, Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+/// The words for the kinds that `repository` declares at `revision` where
+/// they could not be read, for `reason`, naming the file that declares them
+/// where the kinds profile reads one
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+pub(crate) fn kinds_unread(
+    kinds: &dyn Kinds,
+    repository: &str,
+    revision: &Revision,
+    reason: &str,
+) -> String {
+    let file = kinds
+        .declaration_path()
+        .map(|path| format!(" in {path}"))
+        .unwrap_or_default();
+    format!("the kinds {repository} declares{file} at {revision} could not be read: {reason}")
+}
 
 /// One repository a caller named, as status reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +60,15 @@ pub struct RepositoryStatus {
     /// its default branch, and each its lock records from a host's
     /// source.
     pub kinds: Vec<KindLands>,
+    /// Each source of context that a stage there may ask, the repository's
+    /// own over the host's, with the file that sets it and the program that
+    /// its name finds
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<crate::ContextSourceStatus>,
+    /// Why the repository's sources could not be read, none where they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_unread: Option<String>,
     /// The copies of the repository that the merge queue it binds keeps,
     /// or the host's fetcher where it binds none, beside its binding, each
     /// with its age at the ask; none where it binds a merge queue flume
@@ -70,8 +97,8 @@ pub struct MergeQueueBound {
 
 /// A kind flume would run in a repository: its identity, whether it lands
 /// (none where flume could not read the kind), and the words a launch of
-/// it there is refused with by the repository's binding, none where the
-/// binding refuses it nothing.
+/// it there is refused with by the host's settings, which do not take it, or
+/// by the repository's binding, none where neither refuses it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindLands {
     pub kind: String,
@@ -143,8 +170,20 @@ impl Engine {
         HalfRead {
             repository: repository.to_string(),
             merge_queue: self.merge_queue_bound(repository, &committed.binding),
+            untaken: self.untaken_of(&committed),
             committed,
+            context: (self.sources_of(repository)).map(|sources| self.sources_shown(&sources)),
         }
+    }
+
+    /// Each kind of `committed` that the host's settings do not take, as they
+    /// stand now, by its identity, with their words. They change with no
+    /// commit, so each read of the part reads them.
+    fn untaken_of(&self, committed: &Committed) -> BTreeMap<String, String> {
+        let kinds = committed.kinds.iter().map(|(kind, _)| kind);
+        kinds
+            .filter_map(|kind| Some((kind.clone(), self.takes_named(kind).err()?.words)))
+            .collect()
     }
 
     /// The merge queue `binding` names, and whether it lands the default
@@ -246,9 +285,7 @@ impl Engine {
                 .collect(),
             KindsRead::CouldNotRead { reason } => vec![(
                 format!("{REPO_SOURCE}/*"),
-                Err(format!(
-                    "the kinds {repository} declares at {revision} could not be read: {reason}"
-                )),
+                Err(kinds_unread(kinds.as_ref(), repository, revision, &reason)),
             )],
         }
     }
@@ -276,7 +313,7 @@ impl Engine {
                     ..Launch::default()
                 };
                 let kind = self
-                    .resolve_kind(&launch, revision)
+                    .find_kind(&launch, revision)
                     .map(|resolved| resolved.kind);
                 (entry.kind.spelled, kind)
             })
@@ -293,11 +330,18 @@ pub(crate) struct Committed {
     kinds: Vec<(String, Result<Kind, String>)>,
 }
 
+/// The sources of context that a repository and its host set, as they are read
+/// now, or why the repository's could not be. The host's file and its programs
+/// change with no commit, so each read of the part reads them.
+type ContextShown = Result<Vec<crate::ContextSourceStatus>, String>;
+
 /// A repository's part whose copies are still to read.
 pub(crate) struct HalfRead {
     pub repository: String,
     pub committed: Arc<Committed>,
     merge_queue: MergeQueueBound,
+    untaken: BTreeMap<String, String>,
+    context: ContextShown,
 }
 
 impl HalfRead {
@@ -307,6 +351,8 @@ impl HalfRead {
             repository: self.repository,
             committed: self.committed,
             merge_queue: self.merge_queue,
+            untaken: self.untaken,
+            context: self.context,
             copies,
             read_at,
         }
@@ -320,6 +366,8 @@ pub struct RepositoryPart {
     repository: String,
     pub(crate) committed: Arc<Committed>,
     merge_queue: MergeQueueBound,
+    untaken: BTreeMap<String, String>,
+    context: ContextShown,
     copies: CopiesReading,
     pub(crate) read_at: Seconds,
 }
@@ -333,12 +381,14 @@ impl RepositoryPart {
             .iter()
             .map(|(kind, read)| match read {
                 Ok(declared) => KindLands {
-                    refused: refused(
-                        kind,
-                        declared,
-                        &self.merge_queue,
-                        committed.change.as_deref(),
-                    ),
+                    refused: self.untaken.get(kind).cloned().or_else(|| {
+                        refused(
+                            kind,
+                            declared,
+                            &self.merge_queue,
+                            committed.change.as_deref(),
+                        )
+                    }),
                     kind: kind.clone(),
                     lands: Some(declared.lands),
                 },
@@ -354,6 +404,8 @@ impl RepositoryPart {
             binding: committed.binding.clone(),
             merge_queue: self.merge_queue.clone(),
             kinds,
+            context: self.context.clone().unwrap_or_default(),
+            context_unread: self.context.as_ref().err().cloned(),
             copies: self.copies.copies.clone(),
             last_read: self.copies.last_read.clone(),
         }

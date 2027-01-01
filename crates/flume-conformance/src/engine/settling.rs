@@ -192,6 +192,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_cut_off_landing_with_the_branch_removed,
         },
         Scenario {
+            name: "submit: a submit that got no answer is asked again by itself after a while, as the same submission, and lands once",
+            cites: &["124", "111", "77"],
+            run: a_submit_unanswered_once,
+        },
+        Scenario {
+            name: "submit: a submit that got no answer is not asked again where the merge queue's records or the base hold its work",
+            cites: &["124", "120", "77"],
+            run: a_submit_unanswered_and_made,
+        },
+        Scenario {
+            name: "submit: a submit that gets no answer in five tries leaves the place waiting on its caller with the last words",
+            cites: &["124", "111", "117"],
+            run: a_submit_never_answered,
+        },
+        Scenario {
+            name: "submit: a submit the merge queue refuses is never asked again by itself",
+            cites: &["124", "111", "117"],
+            run: a_submit_refused_is_asked_once,
+        },
+        Scenario {
             name: "submit: an entry the merge queue gives back stays the place's submission",
             cites: &["124", "111", "117"],
             run: an_entry_given_back,
@@ -564,14 +584,12 @@ fn s7_two_waiting_places(_: &()) -> Outcome {
     let opened = world.terminal.log.count("open");
     let answer = world.engine.retry(&ids[0], Retry::Submission, None, false);
     ensure!(
-        answer.refusal().is_none(),
-        "the submission's retry was refused: {answer:?}"
+        answer
+            .refusal()
+            .is_some_and(|why| why.contains("not submitted: verify is still to come")),
+        "a submission before verify was not refused: {answer:?}"
     );
-    ensure_eq!(world.queue.log.of("submit").len(), 1, "submissions");
-    ensure!(
-        world.queue.log.of("submit")[0].contains("change/one"),
-        "another place was submitted"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
     ensure_eq!(
         world.terminal.log.count("open"),
         opened,
@@ -1020,7 +1038,7 @@ fn s34_a_restart_while_under_test(_: &()) -> Outcome {
 /// The settle that submits the fix `id`, its stage delivered, stopped at
 /// the fake merge queue, which makes its entry all the same where `makes`,
 /// and flume host started again.
-fn stopped_at_its_submit(world: &World, id: &PlaceId, makes: bool) -> Outcome {
+pub(super) fn stopped_at_its_submit(world: &World, id: &PlaceId, makes: bool) -> Outcome {
     const STOPPED: &str = "submit: flume host stops";
     world.queue.plan_submits(vec![Plan::Hold]);
     world.queue.halted_makes_its_entry(makes);
@@ -1091,6 +1109,158 @@ fn a_submit_cut_off(_: &()) -> Outcome {
         "its submits, its mark and its verdict"
     );
     ensure_eq!(ours.waiting, None, "its wait on its caller");
+    Ok(())
+}
+
+/// A fix whose one submit got no answer, `words` what was said of it.
+fn unanswered_once(world: &World, name: &str, words: &str) -> Result<PlaceId, String> {
+    world
+        .queue
+        .plan_submits(vec![Plan::NoAnswer(words.into()), Plan::Hold]);
+    let id = fix_begun(world, name)?;
+    deliver_fix(world, &id);
+    world.settle(&id);
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure_eq!(
+        ours.unanswered.map(|of| (of.times, of.words)),
+        Some((1, words.to_string())),
+        "the tries with no answer"
+    );
+    ensure_eq!(
+        (ours.submits, ours.verdict, ours.waiting),
+        (0, None, None),
+        "the submits counted, the verdict and the wait"
+    );
+    Ok(id)
+}
+
+/// settling's "No answer once".
+fn a_submit_unanswered_once(_: &()) -> Outcome {
+    let world = World::new();
+    let id = unanswered_once(&world, "one", "the push got no answer")?;
+    world.restarts_as_it_stood(&id)?;
+    world.host.advance(59);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submits in the wait");
+    world.host.advance(1);
+    world.settle(&id);
+    let numbers: Vec<u32> = world.queue.asked_as().iter().map(|of| of.number).collect();
+    ensure_eq!(numbers, vec![1, 1], "the numbers submitted under");
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure_eq!(
+        (ours.submits, ours.cut_off, ours.due, ours.unanswered),
+        (1, false, false, None),
+        "its submits and its marks"
+    );
+    ensure_eq!(
+        world.queue.submissions(REPOSITORY, "fix/one").len(),
+        1,
+        "entries"
+    );
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    ensure_eq!(world.queue.log.count("submit"), 2, "submits given");
+
+    // A caller's retry waits for no time.
+    let two = unanswered_once(&world, "two", "the push got no answer")?;
+    let answer = world.engine().retry(&two, Retry::Submission, None, false);
+    ensure!(answer.refusal().is_none(), "the retry answered {answer:?}");
+    ensure_eq!(world.queue.log.count("submit"), 4, "submits given");
+    Ok(())
+}
+
+/// settling's "No answer, and the work is there".
+fn a_submit_unanswered_and_made(_: &()) -> Outcome {
+    let world = World::new();
+    let made = Plan::MadeWithNoAnswer(Box::new(Plan::Hold), "the push got no answer".into());
+    world.queue.plan_submits(vec![made]);
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let entry = world
+        .queue
+        .submissions(REPOSITORY, "fix/one")
+        .pop()
+        .ok_or("no entry")?;
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure_eq!(
+        (ours.id, ours.submits, ours.due, ours.unanswered),
+        (Some(entry.id), 1, false, None),
+        "the fix's submission"
+    );
+    world.host.advance(3600);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submits given");
+
+    let two = unanswered_once(&world, "two", "the push got no answer")?;
+    world.queue.hand_landing(REPOSITORY, "fix/two", "main");
+    world.host.advance(60);
+    world.settle(&two);
+    ensure!(world.held(&two).is_none(), "the landed fix is kept");
+    ensure_eq!(world.queue.log.count("submit"), 2, "submits given");
+    Ok(())
+}
+
+/// settling's "No answer to the end of the tries".
+fn a_submit_never_answered(_: &()) -> Outcome {
+    let world = World::new();
+    let plans = (1..=5).map(|n| Plan::NoAnswer(format!("no answer, try {n}")));
+    world.queue.plan_submits(plans.collect());
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    for (tries, wait) in [(1, 60), (2, 300), (3, 900), (4, 1800)] {
+        world.host.advance(wait - 1);
+        world.settle(&id);
+        ensure_eq!(world.queue.log.count("submit"), tries, "submits in a wait");
+        let waiting = world.held(&id).and_then(|held| held.submission.waiting);
+        ensure_eq!(waiting, None, "the wait on the caller");
+        world.host.advance(1);
+        world.settle(&id);
+        ensure_eq!(
+            world.queue.log.count("submit"),
+            tries + 1,
+            "submits after it"
+        );
+    }
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure!(
+        matches!(ours.verdict, Some(Verdict::Refused { .. })) && ours.unanswered.is_none(),
+        "what the last try left: {ours:?}"
+    );
+    let waiting = ours.waiting.ok_or("no wait on its caller")?;
+    ensure!(
+        waiting.contains("no answer to 5 submits") && waiting.contains("no answer, try 5"),
+        "the wait's words: {waiting}"
+    );
+    world.host.advance(24 * 3600);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 5, "submits a day on");
+    Ok(())
+}
+
+/// settling's "A refusal is asked once".
+fn a_submit_refused_is_asked_once(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("the forge refused the push".into())]);
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    for _ in 0..3 {
+        world.host.advance(3600);
+        world.settle(&id);
+    }
+    ensure_eq!(world.queue.log.count("submit"), 1, "submits given");
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure_eq!(ours.unanswered, None, "the tries with no answer");
+    let waiting = ours.waiting.ok_or("no wait on its caller")?;
+    ensure!(
+        waiting.contains("the forge refused the push"),
+        "the wait's words: {waiting}"
+    );
     Ok(())
 }
 
@@ -1389,7 +1559,7 @@ fn newest_state(world: &World) -> Result<SubmissionState, String> {
 }
 
 /// What a drop's answer tells of the place's removal.
-fn dropped(world: &World, id: &PlaceId) -> Result<flume_core::Tidied, String> {
+pub(super) fn dropped(world: &World, id: &PlaceId) -> Result<flume_core::Tidied, String> {
     match world.engine().drop_place(id, true) {
         flume_core::Answer::Acted {
             tidy: Some(tidy), ..
@@ -1444,7 +1614,8 @@ fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
                 .iter()
                 .position(|event| event.name() == name && event.args()[field] == word)
         };
-        let begun = at("v10.ActStarted", "kind", "withdraw").ok_or("no withdrawal began")?;
+        let begun =
+            at("v10.ExternalCallStarted", "call_type", "withdraw").ok_or("no withdrawal began")?;
         let over = at("v10.PlaceEnded", "outcome", "dropped").ok_or("no end")?;
         ensure!(begun < over, "the withdrawal began after the place's end");
     }
@@ -1540,7 +1711,7 @@ fn a_drop_that_the_store_refuses(_: &()) -> Outcome {
     let (id, _, _) = a_fix_in_the_queue(&world)?;
     world
         .drive
-        .refuse_holding("v10.ActStarted", Some("the disk is full"));
+        .refuse_holding("v10.ExternalCallStarted", Some("the disk is full"));
     let reason = refused(&world.engine().drop_place(&id, true))?;
     ensure!(reason.contains("the disk is full"), "the refusal: {reason}");
     ensure!(newest_state(&world)?.open(), "the entry left its queue");
@@ -2143,6 +2314,7 @@ fn a_watch_kept_then_lapsed(_: &()) -> Outcome {
         bound: 120,
         by: Some(world.host.command()),
         ended: Some(began),
+        own: false,
     };
     ensure_eq!(
         host_watch(&world),
@@ -2249,6 +2421,7 @@ fn a_watch_whose_settle_died(_: &()) -> Outcome {
         bound: 60,
         by: Some(other.clone()),
         ended: None,
+        own: false,
     };
     world
         .store
@@ -2845,7 +3018,7 @@ fn held_nothing_started(_: &()) -> Outcome {
 }
 
 /// The fix `one` whose landing the queue holds, its wait read at a settle.
-fn fix_waiting_on_a_held_landing(world: &World) -> Result<PlaceId, String> {
+pub(super) fn fix_waiting_on_a_held_landing(world: &World) -> Result<PlaceId, String> {
     let id = fix_held(world, "one", true)?;
     world.settle(&id);
     let held = world.held(&id).ok_or("the place is gone")?;

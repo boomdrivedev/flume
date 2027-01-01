@@ -92,8 +92,7 @@ fn asking(world: &World) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-/// A member's `answer` to the stop-short of `id` with `answers`, beside
-/// `words` where given, under an id of `n`: its id.
+/// [`pick_on`], on the stop-short of the code stage.
 fn pick(
     world: &World,
     id: &PlaceId,
@@ -101,8 +100,21 @@ fn pick(
     words: Option<&str>,
     n: u8,
 ) -> Result<String, String> {
+    pick_on(world, id, &asking_key().to_string(), answers, words, n)
+}
+
+/// A member's `answer` to the question of `id` whose key begins with `key`,
+/// with `answers`, beside `words` where given, under an id of `n`: its id.
+pub(super) fn pick_on(
+    world: &World,
+    id: &PlaceId,
+    key: &str,
+    answers: Value,
+    words: Option<&str>,
+    n: u8,
+) -> Result<String, String> {
     let place = store_id(world, id)?;
-    let asked = question(world, id, &asking_key().to_string())?;
+    let asked = question(world, id, key)?;
     let stored = world.drive.place(&place)?.ok_or("no place in the store")?;
     let made = MoveFacts {
         id: format!("019ad3b0-1a00-7b11-8c22-3d44e55f60{n:02x}"),
@@ -114,6 +126,8 @@ fn pick(
         by: MEMBER.into(),
         made_at: "2026-12-28T09:30:00Z".into(),
         answer: None,
+        picked: None,
+        said: vec![],
     };
     world.drive.commit(&[stored.made_event(&made)])?;
     Ok(made.id)
@@ -168,7 +182,9 @@ fn a_set_is_asked(_: &()) -> Outcome {
     ensure_eq!(asked.set.as_ref(), Some(&set), "the store's set");
     ensure_eq!(
         asked.moves,
-        ["answer", "retry", "drop"].map(str::to_string).to_vec(),
+        ["answer", "retry", "drop", "ask"]
+            .map(str::to_string)
+            .to_vec(),
         "the question's moves"
     );
     let before = told(&world);

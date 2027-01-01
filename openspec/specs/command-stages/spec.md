@@ -115,6 +115,15 @@ A run SHALL fail where its recorded exit is not 0, it exited 0 with nothing comm
 - **WHEN** update@1's move runs through a terminal that reads its run's state as unknown, and no exit is recorded
 - **THEN** the move's session stays begun, and nothing fails it
 
+### Requirement: A run that a stop cut off fails with the stop's words
+
+A run that the computer's stop or its user's sign-out ended with no exit told, or with the exit of a signal that a stop sends, SHALL fail with words that say so in place of how it exited. Its end SHALL keep its output's path. An exit that the kind takes SHALL be taken as any other.
+
+#### Scenario: A command cut off by a restart
+
+- **WHEN** the engine scenario `cut off: a command that the computer's stop or a sign-out cut off, in the middle of its run, before it began or just before flume host ended, says so in status and in the question, and one that failed by itself does not` reboots the fake host while update@1's move runs
+- **THEN** the move's session is failed, its words saying "The computer restarted while the command ran."
+
 ### Requirement: A run's exit is read again once its program is gone
 
 A run SHALL be read stopped with no exit recorded only where no exit stands at a read made after the settle heard its program gone, with what the run left taken in first (`a-commands-run-script-keeps-its-output-and-tells-its-exit`).
@@ -142,6 +151,15 @@ A run SHALL be read stopped with no exit recorded only where no exit stands at a
 
 - **WHEN** update@1's move is judged stopped with no exit recorded, its exit 0 is then told, and the place settles again
 - **THEN** the move stays failed with its one end, and status gives exit 0, its words saying it was told only once the run was judged
+
+### Requirement: A program that is missing is named with where it was looked for
+
+Where a command's program is not found, its run SHALL end with exit 127 and words that name the program and where it was looked for: the folders of the start's `PATH`, or the program's own path where its command gives one. A kind that takes the exit SHALL have the same words. They SHALL say nothing of a setup (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`).
+
+#### Scenario: A program that is missing
+
+- **WHEN** the engine scenario `command stages: a_program_that_is_missing` has a launcher that did not find its program, for a kind that takes the exit and one that does not
+- **THEN** each end names the program and the folders of the `PATH`
 
 ### Requirement: A failed run is an end that status gives
 

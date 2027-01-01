@@ -145,6 +145,7 @@ fn waiting(why: Waits, words: Option<&str>) -> HeldState {
             words: words.map(str::to_string),
             open_until: None,
             closed: None,
+            cut_off_by: None,
         },
         stalled: false,
     });
@@ -192,6 +193,7 @@ fn a_lost_waits_question_is_keyed_by_its_wait() {
         words: None,
         open_until: None,
         closed: None,
+        cut_off_by: None,
     };
     assert_eq!(
         wait_key(&on).as_deref(),
@@ -321,7 +323,7 @@ fn a_stop_short_waited_on_takes_every_move() {
         moves(&document),
         vec![(
             "stage/code/1/ended-short".to_string(),
-            words(&["answer", "retry", "drop"])
+            words(&["answer", "retry", "drop", "ask"])
         )],
         "the stop-short is the wait's question, and the wait asks none of its own"
     );

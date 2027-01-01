@@ -5,6 +5,7 @@
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The newest commit at a head touching a path, and whether it was made
 /// since a start head.
@@ -31,6 +32,11 @@ pub enum OriginBranch {
     Refused { reason: String },
 }
 
+/// Each ref of one branch that the host's copy holds, the repository's own and
+/// each remote's, by its full name, with the commit that it names, or why that
+/// ref could not be read.
+pub type BranchRefs = BTreeMap<String, Result<Revision, String>>;
+
 /// What the core reads of git's history. Every answer is about the
 /// repository as it stands when asked.
 pub trait History: Send + Sync {
@@ -50,6 +56,18 @@ pub trait History: Send + Sync {
     /// (flumes-reads-start-no-git-process,
     /// a-host-fetches-only-for-an-act-even-under-load).
     fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch;
+
+    /// The refs of each of `branches`, by the branch, from one read of the
+    /// repository, with no call to a remote and no worktree opened: a branch
+    /// that the copy holds no ref of has none, and a ref that could not be read
+    /// says why beside those that could. Or why the repository could not be
+    /// read. What flume host's look compares each minute
+    /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+    fn refs_held(
+        &self,
+        repository: &str,
+        branches: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, BranchRefs>, String>;
 
     /// The repository's `remote.origin.url` as its configuration holds
     /// it, a folder holding a bare repository beside its worktrees read

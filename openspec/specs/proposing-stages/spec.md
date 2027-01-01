@@ -1,18 +1,37 @@
 # proposing-stages Specification
 
 ## Purpose
-A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage whose agent came to its end, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`). A talk that goes on is told of each send back by a message, and no answer ends it (`a-stages-end-takes-the-policy-auto-or-manual`).
+A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage whose agent came to its end, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`). A talk that goes on is told of each send back by a message, and no answer ends it (`a-stages-end-takes-the-policy-auto-or-manual`). In an elaboration, a stage that delivers claims goes on so too: a send back resumes its session, an accept or a drop ends nothing, and the stage stands open until the elaboration is closed (`an-elaboration-stays-open-until-it-is-closed`).
 
 ## Requirements
 
 ### Requirement: A stage that proposes is told its origin
 
-The prompt of a stage that proposes SHALL give, after its own text, the origin its place's claims name and the kinds of claims the stage proposes. It SHALL say that flume then waits on the person's round, and that a send back comes to the same session with the notes. A stage that proposes nothing SHALL get none of these words.
+After its own text, the prompt of a stage that proposes SHALL give what names its place's claims. It SHALL tell a stage that delivers claims that flume then waits on the person's round, and that a send back comes to the same session with the notes, and a talk that a send back reaches it as a message while it goes on. In an elaboration it SHALL tell each that the elaboration goes on after each answer until it is closed. A stage that neither delivers claims nor talks SHALL get none of these words.
 
 #### Scenario: The words of a stage that proposes
 
-- **WHEN** a kind's stage `conclude` proposes `narrative` and `decision`, and its place's origin is `elaboration:acme/study--cache`
-- **THEN** conclude's prompt holds its own text, then the origin `elaboration:acme/study--cache`, the kinds `narrative` and `decision`, and words that flume waits on the person's round; and the prompt of the kind's stage `gather`, which proposes nothing, holds none of them
+- **WHEN** a kind's stage `conclude` delivers claims, and its place runs the elaboration `elb-1`
+- **THEN** conclude's prompt holds its own text, then the id `elb-1`, and words that flume waits on the person's round, that a send back comes to the same session, and that `elb-1` goes on until it is closed; and the prompt of the kind's stage `gather`, which delivers commits, holds none of them
+
+#### Scenario: The words of a talk
+
+- **WHEN** a kind's stage `conclude` is a talk, and its place runs the elaboration `elb-1`
+- **THEN** conclude's prompt holds its own text, then the id `elb-1`, and words that a send back reaches it as a message and that `elb-1` goes on until it is closed; and the prompt of the kind's stage `gather`, which delivers commits, holds none of them
+
+### Requirement: A stage is told what names its claims in its store
+
+Where the store of claims gives a variable for the id of the place's claims, the prompt of a stage that proposes SHALL say that this variable names each claim and that none is given the origin. The words of a send back, and of an accept that resumes, SHALL name the origin only for an agent whose environment holds no such variable. Where the store takes no id, each SHALL name the origin alone (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: A store that takes a correlation id
+
+- **WHEN** the engine scenario `a_store_that_takes_a_correlation_id` begins draft over a store that takes one, and `a@1` is accepted under the place's own id
+- **THEN** draft's agent was given that id in the store's variable and told to give no claim the origin, and draft is delivered
+
+#### Scenario: An older store
+
+- **WHEN** the engine scenario `an_older_store_is_given_no_id` begins draft over a store that takes none, and `a@1` is accepted under the origin that the place's own id makes
+- **THEN** draft's agent was given no such variable and told that origin, and draft is delivered
 
 ### Requirement: A statechart kind's stage waits on its round too
 
@@ -120,7 +139,7 @@ Each settle SHALL read the round of a stage that proposes and stands still: one 
 
 ### Requirement: An accept ends a stage only where its agent came to its end
 
-An agent comes to the stage's end where it ends its own turn with the stage's work proposed. Where it did so at any time since the stage's entry, an accept SHALL end the stage whatever became of the agent after. An accept SHALL NOT end the stage of an agent that was cut off, lost before that. What decides SHALL be the agent's turn alone, with no list of kinds and no count of claims (`flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam`).
+An agent comes to the stage's end where it ends its own turn with the stage's work proposed. Where it did so at any time since the stage's entry, an accept SHALL end the stage whatever became of the agent after, but in an open elaboration. An accept SHALL NOT end the stage of an agent that was cut off, lost before that. What decides SHALL be the agent's turn alone, with no list of kinds and no count of claims (`flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam`).
 
 #### Scenario: Lost after it came to its end
 
@@ -129,12 +148,12 @@ An agent comes to the stage's end where it ends its own turn with the stage's wo
 
 ### Requirement: An accept resumes an agent that was cut off
 
-The accept of what an agent that was cut off had proposed SHALL resume the stage's own session with the acts of the round, asking no person. The agent proposes what is left, and the stage waits on its next round; or it ends its turn, and the same accept SHALL then end the stage.
+The accept of what an agent that was cut off had proposed SHALL resume the stage's own session with the acts of the round, asking no person. The agent proposes what is left, and the stage waits on its next round; or it ends its turn, and the same accept SHALL then end the stage, which in an open elaboration stands idle instead.
 
 #### Scenario: Cut off, with nothing left
 
 - **WHEN** draft's agent was lost in its turn with `a@1` proposed, and ada accepts `a@1`
-- **THEN** draft is not delivered, and `draft:1.1` starts carrying its session, its prompt naming the accept by ada and asking for what is left; and once that agent ends its turn with nothing new, draft ends delivered
+- **THEN** draft is not delivered, and `draft:1.1` starts carrying its session, its prompt naming the accept by ada and asking for what is left; and once that agent ends its turn with nothing new, draft ends delivered, and in a place of the open elaboration `elb-1` stands idle
 
 #### Scenario: Cut off, with more to propose
 
@@ -255,18 +274,9 @@ While a talk goes on, each settle of its place SHALL read the rounds on the plac
 - **WHEN** ada sends back `a@1`, and the fake claim store cannot read at one settle and reads at the next
 - **THEN** the first records no message, and the second records one
 
-### Requirement: An accept or a drop tells a talk that goes on nothing
-
-A round of a talk that goes on that ended with no send back in it SHALL change nothing of the place. It SHALL record no message and wake nobody (`a-stages-end-takes-the-policy-auto-or-manual`).
-
-#### Scenario: An accept and a drop
-
-- **WHEN** conclude hibernates, and ada accepts `a@1`, or in another run drops it
-- **THEN** no message is recorded, conclude hibernates still, and the place goes on
-
 ### Requirement: The begin of a wait on the round names an entry of Boom's log
 
-The `WaitBegan` of a stage's wait on its round SHALL give as `round_start_boom_entry` the newest of the entries that the stage's entry, its agent's last answer and the last round it took hold, and none where none of them was read. It SHALL hold no time. Its reason SHALL say so where the stage's agent was cut off. flume SHALL read a begin that an earlier version wrote with a time in that place, and rewrite none.
+The `WaitStarted` of a stage's wait on its round SHALL give as `review_start_boom_entry` the newest of the entries that the stage's entry, its agent's last answer and the last round it took hold, and none where none of them was read. It SHALL hold no time. Its reason SHALL say so where the stage's agent was cut off. flume SHALL read a begin that an earlier version wrote with a time in that place, and rewrite none.
 
 #### Scenario: Two rounds of one stage
 
@@ -284,7 +294,7 @@ Where the claim store names no file, its files cannot be watched, or the last re
 
 ### Requirement: Accept ends the stage as it would have ended
 
-A round on the stage's origin that ends accepted SHALL end the stage, its agent having come to its end, as it would have ended without proposing: delivered at its deliverable read at that settle's head, or a conversation finished. The place SHALL then go on as its kind says, and the stage's hibernated session SHALL not be resumed.
+In a place of no open elaboration, a round on the stage's origin that ends accepted SHALL end the stage, its agent having come to its end, as it would have ended without proposing: delivered at its deliverable read at that settle's head, or a conversation finished. The place SHALL then go on as its kind says, and the stage's hibernated session SHALL not be resumed.
 
 #### Scenario: An accept moves the place on
 
@@ -317,12 +327,12 @@ A round that ends sent back SHALL resume the stage's own session as a message re
 
 ### Requirement: A send back's words give the person's own words, then the notes
 
-The words that a stage sent back resumes with SHALL be flume's, naming the send back and who made it. The person's own words, where the send back carries any, SHALL follow on lines of their own under "The person's words:", then each note with its claim, version, paragraph, words and selected words. They SHALL end by asking for new versions under the same origin that do what the person asks and answer each note there is.
+The words that a stage sent back resumes with SHALL be flume's, naming the send back and who made it. The person's own words, where the send back carries any, SHALL follow under "The person's words, quoted:", then each note with its claim, version, paragraph, words and selected words, quoted as sent-notes says. They SHALL end by asking for new versions under the same origin that do what the person asks and answer each note there is.
 
 #### Scenario: Words and no note sent back
 
 - **WHEN** draft waits, and ada sends back `a@1` with the words "say it in one page" and no note
-- **THEN** the words draft's session resumes with name the send back by ada, give "say it in one page" on a line of its own under "The person's words:", list no notes, and ask for new versions under the same origin that do what the person asks
+- **THEN** the words draft's session resumes with name the send back by ada, give "say it in one page" quoted on a line of its own under "The person's words, quoted:", list no notes, and ask for new versions under the same origin that do what the person asks
 
 #### Scenario: Words and a note sent back
 
@@ -331,7 +341,7 @@ The words that a stage sent back resumes with SHALL be flume's, naming the send 
 
 ### Requirement: Drop drops the place
 
-A round that ends dropped, by a drop, a reject that says neither or a withdrawal by its author, SHALL drop the place as its caller's drop does, with no agent to end. Its end SHALL be `over/dropped`, and flume's words SHALL name each act that ended the round and who made it.
+In a place of no open elaboration, a round that ends dropped, by a drop, a reject that says neither or a withdrawal by its author, SHALL drop the place as its caller's drop does, with no agent to end. Its end SHALL be `over/dropped`, and flume's words SHALL name each act that ended the round and who made it.
 
 #### Scenario: The person drops the proposal
 
@@ -345,12 +355,12 @@ A round that ends dropped, by a drop, a reject that says neither or a withdrawal
 
 ### Requirement: A drop takes back what nobody answered
 
-Once a place's end by a drop is written, whoever dropped it, flume SHALL withdraw through the claim store each version that waits on the place's origin and that an agent proposed (`a-waiting-proposal-is-a-card-on-the-rail`, `the-author-of-a-proposal-withdraws-it`). A version that was answered, and one that a person proposed, SHALL stay as it is.
+Once a place that its caller or a member dropped is over, flume SHALL withdraw each version that an agent proposed under the place's own id and that waits (`the-author-of-a-proposal-withdraws-it`). The reason SHALL be "The <kind> <name> was dropped.". A version that was answered, or that a person proposed, SHALL stay. The drop's answer SHALL begin with how many are taken back, as in "Its 2 rules that wait are taken back.".
 
 #### Scenario: A drop with versions that wait
 
 - **WHEN** a caller drops the place while `a@1` and `b@1` wait on its origin, with draft's agent at work, and in another run with draft waiting on its round
-- **THEN** each version is withdrawn once on the place's drive, and the place is removed
+- **THEN** each version is withdrawn once on the place's drive with the reason "The paper cache was dropped.", the drop's answer names both, and the place is removed
 
 #### Scenario: A version that a person proposed
 
@@ -362,14 +372,56 @@ Once a place's end by a drop is written, whoever dropped it, flume SHALL withdra
 - **WHEN** ada drops `a@1` while draft waits on its round
 - **THEN** the place is dropped and removed, and the fake claim store is asked no withdrawal
 
+### Requirement: A drop of an open elaboration's place takes back its drafts
+
+Where the elaboration stays open, such a drop SHALL withdraw the place's drafts alone: versions that its agent proposed and that the place never waited with for the person's round, as flume holds that round (`a-waiting-proposal-is-a-card-on-the-rail`). What waited SHALL wait on. One that flume cannot tell, as one from before the stage's entry, SHALL stay. Where another place runs the elaboration or is to run it, nothing SHALL be withdrawn. The answer SHALL say "Its 2 drafts are taken back.".
+
+#### Scenario: Drafts beside a version that waits
+
+- **WHEN** draft of `elb-1` waited with `a@1`, a message woke it, it proposed `b@1` and `c@1`, ada noted `c@1`, `z@1` is from before its stage, and its caller drops the place
+- **THEN** `b@1` alone is withdrawn, and the place is removed
+
+#### Scenario: A drop while the place waits
+
+- **WHEN** a caller drops the place of `elb-1` while draft waits on its round with `a@1`
+- **THEN** nothing is withdrawn, and the place is removed
+
+#### Scenario: A talk with no deliverable
+
+- **WHEN** conclude of `elb-1` went quiet with `a@1`, works again and proposes `b@1`, flume host starts again, and its caller drops the place
+- **THEN** `b@1` alone is withdrawn
+
+### Requirement: A place whose work is over runs no elaboration
+
+A place whose work is over SHALL NOT count as one that runs the elaboration, also where it was removed and its document stands for ends that nobody read. Only one that is being made or is live SHALL hold back what a drop takes back.
+
+#### Scenario: An earlier place with an unread end
+
+- **WHEN** the first place of `elb-1` was dropped and nobody read its end, and a caller drops the second one, whose draft proposed `b@1`
+- **THEN** `b@1` is withdrawn
+
+### Requirement: A drop leaves what a person noted
+
+Where a person wrote a note on a version that waits, sent or not, a drop SHALL leave the version, since their words hang on it, and flume's log SHALL say so once. The place SHALL be removed all the same. While the claim store cannot say whether a version has a note, its withdrawal SHALL be owed.
+
+#### Scenario: Notes sent and not sent
+
+- **WHEN** a caller drops the place while `a@1` with a note that ada did not send, `b@1` with one that was sent, and `c@1` with none wait under its id
+- **THEN** `c@1` alone is withdrawn, and the place is removed
+
 ### Requirement: Any other end, and a newer try, keep the drafts
 
-A place that ends in any way but a drop SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, SHALL withdraw nothing, so the next agent goes on from its drafts.
+A place that ends in any way but a drop by its caller or a member, or the close of its elaboration, SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, or whose kind was launched again for the notes on its versions, SHALL withdraw nothing, so the next agent goes on from its drafts.
 
 #### Scenario: A place that is done
 
 - **WHEN** `a@1` waits, and the caller says that the place is done
 - **THEN** the place is removed, and the fake claim store is asked no withdrawal
+
+#### Scenario: A dropped place kept beside the place for its notes
+
+- **WHEN** a dropped place is kept since its folder can't be read, a note on its version launches its kind again, and the new place's agent proposes `c@1` under the same id
+- **THEN** no settle and no tidy of the dropped place withdraws `c@1`, also once the new place is over
 
 #### Scenario: A newer try goes on from the drafts
 
@@ -397,12 +449,12 @@ The stage SHALL take only a round whose newest act came after the stage's entry,
 #### Scenario: A resumed agent that proposes nothing
 
 - **WHEN** draft was sent back, and its resumed agent goes quiet having proposed nothing, the fake claim store answering the same send back again
-- **THEN** draft is not resumed a second time, and it ends short in flume's words naming the origin
+- **THEN** draft is not resumed a second time, and it ends short at once in flume's words that the agent stopped without an answer
 
 #### Scenario: A round of an earlier place of the same name
 
-- **WHEN** a place is launched after an earlier place of the same kind and name was tidied, whose round on the same origin ended accepted before the new place's stage began, and the new stage goes quiet having proposed nothing
-- **THEN** the new stage ends short naming the origin, and is not read delivered
+- **WHEN** a place of an elaboration is launched after an earlier place of it was tidied, whose round on the same origin ended accepted before the new place's stage began, and the new stage goes quiet having proposed nothing
+- **THEN** the new stage takes no round, is not read delivered, and stands idle
 
 #### Scenario: Two settles read one accept
 
@@ -458,7 +510,7 @@ Status SHALL give a stage that waits on its round with its place's origin, each 
 #### Scenario: Status of a waiting round
 
 - **WHEN** draft waits on its round, the last read giving `a@1` waiting
-- **THEN** status gives draft waiting on the person's round on `elaboration:acme/study--cache`, with `a@1` waiting and since when, and the place's line says it waits on the person's round
+- **THEN** status gives draft waiting on the person's round on the origin that the place keeps, with `a@1` waiting and since when, and the place's line says it waits on the person's round
 
 ### Requirement: Each ask of a stage that proposes holds Boom's last log entry
 
@@ -483,3 +535,292 @@ At the entry of a stage that proposes, and at each answer it takes, flume SHALL 
 
 - **WHEN** the kind's stage `gather`, which proposes nothing, starts and takes an answer
 - **THEN** its count and its last ask hold no entry, and the fake claim store recorded no read of the sends for them
+
+### Requirement: No stage proposes without the words that name its claims
+
+A stage that proposes SHALL NOT start afresh while its store of claims cannot say what names them. Its start SHALL be refused with the store's words, until a retry (`a-prompt-is-filled-whole-and-never-sent-with-a-blank`). A start that goes on with the stage's own session SHALL wait on no store of claims, since its agent was told them.
+
+#### Scenario: A store that cannot be asked
+
+- **WHEN** the engine scenario `a_store_that_cannot_be_asked_starts_no_proposal` launches the place while the fake claim store cannot be read, and settles it
+- **THEN** no agent opens, and draft is refused with the store's words
+
+#### Scenario: A message while the store is away
+
+- **WHEN** draft sleeps on the round of `a@1`, the claim store cannot be read, a message arrives, and flume host starts again
+- **THEN** the message resumes draft's own session, and nothing is refused
+
+### Requirement: An answer leaves an open elaboration open
+
+In a place whose elaboration is open, a round that ends accepted or dropped SHALL end the round alone. Neither the stage nor the place SHALL end by it: the stage SHALL stay as it stands with its session kept, and go on at the next message (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+#### Scenario: An accept of a stage of claims
+
+- **WHEN** the scenario `proposing stages: an answer leaves an elaboration open` has draft, of a place of `elb-1`, wait on its round, and ada accepts `a@1`
+- **THEN** draft has no end, no agent of it starts, the next stage does not start, and a message then resumes draft's session
+
+#### Scenario: A drop
+
+- **WHEN** the same scenario has ada drop `a@1`
+- **THEN** the place goes on, and draft has no end
+
+#### Scenario: A second round
+
+- **WHEN** the resumed draft proposes `b@1` and goes quiet, and ada sends it back
+- **THEN** draft waits on the round of `b@1`, and its session resumes with the notes
+
+### Requirement: A round of an open elaboration is read whatever its agent does
+
+In an open elaboration, each settle SHALL read the rounds of a stage that delivers claims also while its agent works or asks, and a round that ended before a newer version waited. One that ended with a send back SHALL reach the agent once, as one message, and resume it no second time. The words of an accept or a drop SHALL be kept for its next words.
+
+#### Scenario: A send back behind a newer version
+
+- **WHEN** ada sends back `a@1` with two notes, and draft, at work, proposes `b@1` before a settle reads that
+- **THEN** one message gives both notes, also once flume host starts again, and draft then waits on `b@1` with no resume by that send back
+
+#### Scenario: An accept behind a newer version
+
+- **WHEN** ada accepts `a@1`, and draft proposes `b@1` before a settle reads that
+- **THEN** status gives the accept as not told, and the next message begins with it
+
+#### Scenario: A send back while the stage asks
+
+- **WHEN** draft stopped short with a question, and ada sends back `a@1` with two notes
+- **THEN** one message gives both notes, and the question stands with its agent kept open
+
+### Requirement: The agent hears of an answer with its next words
+
+Each act that accepted, rejected, dropped or withdrew a version of an open talk or of an open elaboration SHALL be given to the stage's agent once, before the next words that it gets: a message, a send back, a sent note or an answer. It SHALL be named with its versions and who made it. It SHALL wake nobody.
+
+#### Scenario: An accept and then a message
+
+- **WHEN** the scenario `proposing stages: the next words tell of an answer` has ada accept `a@1` while conclude hibernates, and the caller then sends two messages
+- **THEN** conclude sleeps until the first message, which begins with the accept of `a@1` by ada, and the second does not
+
+#### Scenario: After a restart
+
+- **WHEN** flume host starts again between the accept and the message
+- **THEN** the message begins with the accept still
+
+### Requirement: A stage that answered a message is idle
+
+In an open elaboration, a stage that took a round and whose agent then goes quiet with nothing new proposed SHALL stand idle, and SHALL NOT end short.
+
+#### Scenario: A message that asked for no version
+
+- **WHEN** the scenario `proposing stages: a stage that answered a message is idle` accepts `a@1` of draft, of a place of `elb-1`, and a message resumes draft, which goes quiet with nothing new for longer than its quiet limit
+- **THEN** draft stands idle with its session kept, and nobody gets a notice
+
+### Requirement: A stage of claims is the talk of its open elaboration
+
+A stage that delivers claims in a place of an open elaboration SHALL be that elaboration's talk (`a-conversation-ends-only-on-its-callers-finish`). It SHALL have no quiet limit, no working limit and no stop check, also before it proposed anything. Once its agent is quiet with nothing that waits, it SHALL read as open and idle since then, and SHALL hibernate past its hibernate time, whatever its kind says. The elaboration's close SHALL end it so, and no finish.
+
+#### Scenario: A quiet talk that delivers claims
+
+- **WHEN** the talk of `research--cache`, of `elb-1`, delivers claims, proposed none, asks nothing and has been quiet for 31 minutes, and later past its hibernate time
+- **THEN** it runs still, reads as idle since it went quiet, is not sent back by the stop check and gives no notice, and later it sleeps, reads as idle, and wakes in its session at a message
+
+### Requirement: A talk of an open elaboration sleeps whatever its kind says
+
+flume SHALL hibernate the talk of an open elaboration, also one that delivers claims, as a stage whose kind hibernates it: idle past its hibernate time, at the end of the time that its agent is kept open for an answer, or at its caller's word. Its session SHALL be kept, and its next words SHALL wake it (`an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime`).
+
+#### Scenario: A kind that does not hibernate its talk
+
+- **WHEN** draft, which delivers claims, and in another run conclude, which delivers nothing, each the talk of `elb-1` whose kind does not hibernate it, goes quiet with nothing proposed, and an hour passes
+- **THEN** it stands idle with no notice, then sleeps with its agent ended, and wakes in its session at a message
+
+### Requirement: A question of a talk waits as long as its person needs
+
+A question that the agent of an open elaboration's talk put to a person SHALL never end the talk short by a clock. Past its kept-open time its agent SHALL sleep, holding no room, and status SHALL give since when the talk waits and on whose answer. The answer SHALL go on in the same session, also after a restart of the computer (`an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime`).
+
+#### Scenario: Three questions for a night
+
+- **WHEN** the scenario `waiting talks: three questions out for a night` has the talk of `elb-1` ask a set of three, and 31 minutes and then 9 hours pass
+- **THEN** its question is open at each, its agent sleeps at the second and holds no room, and the answer goes on in the same session after flume host starts again
+
+#### Scenario: The computer starts again
+
+- **WHEN** the scenario `waiting talks: a computer that starts again within the hour` ends the agent that is kept open for its answer, and the answer comes 9 hours later
+- **THEN** it goes on in the same session
+
+#### Scenario: An agent that hangs with no question out
+
+- **WHEN** the scenario `waiting talks: an agent that hangs beside it` has gather, which delivers commits in `elb-1`, quiet for 31 minutes with nothing made and nothing asked
+- **THEN** gather ends short in flume's words
+
+### Requirement: A message wakes a talk that sleeps on its question
+
+A message unread at the address of an open elaboration's talk that sleeps on its question, but an amendment's, SHALL wake it in its session. Its prompt SHALL say that the question is still open, and then give the message. The question SHALL keep its key and take its answer as before, and the message SHALL answer nothing (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: A member's message
+
+- **WHEN** the scenario `waiting talks: a member's message to a talk that sleeps on its question` sends one while conclude sleeps, and in another run while its agent is kept open
+- **THEN** conclude's session wakes once with it, in the second run once its agent slept, the question stays open, and the answer goes on in that session
+
+### Requirement: Words given while a talk wakes start no new agent
+
+While the talk of an open elaboration goes back to its own session with its question open, from its wait for room until its agent has begun, a retry with words SHALL be refused, forced or not. The refusal SHALL say that the question takes its answer once the agent has begun. It SHALL start and record nothing (`a-resume-goes-on-with-the-hibernating-stages-own-session`).
+
+#### Scenario: A retry on a full computer
+
+- **WHEN** the scenario `waiting talks: an answer while a message wakes the talk` retries conclude with words, and then forced, while it waits for room
+- **THEN** each is refused, conclude still waits to go on with its session, and no new agent starts
+
+### Requirement: A question that lost its session is put again
+
+An agent that starts or goes on where its talk's newest question has no answer, and can take none any more, SHALL be told to put it again: once, in the same words or as the same set, after it read what the person said since. It SHALL NOT be told that an answer to the earlier one reaches it. The start's record SHALL NOT keep these words (`a-resume-goes-on-with-the-hibernating-stages-own-session`).
+
+#### Scenario: A message, and the session is gone
+
+- **WHEN** the scenario `waiting talks: a message to a talk whose session is gone` wakes conclude by a message, and in other runs by the caller's resume or by a start that does not begin and then a retry
+- **THEN** the new agent's prompt says so once, with the question or its set, and the question that it puts takes its answer
+
+#### Scenario: The session goes on after all
+
+- **WHEN** the scenario `waiting talks: a carried start that does not begin, and a session that then goes on` retries conclude once flume ended it short
+- **THEN** its own session is told to put the question again
+
+### Requirement: The talk so far is a quote
+
+In what a new agent gets of its talk so far, each line that a person, an agent or a page wrote SHALL be marked as quoted, between one line that begins the talk and one that ends it. flume's own words SHALL stand in no quote. A message SHALL be left out only where it is flume's own and the prompt gives it whole elsewhere.
+
+#### Scenario: Words that copy flume's
+
+- **WHEN** the scenario `waiting talks: what was said so far is quoted` has a message hold the line that ends the talk, and then an order, and another message is `ok`
+- **THEN** each of their lines is marked, and flume's one last line stands after them
+
+### Requirement: A long talk so far keeps its newest
+
+What a prompt gives of a talk so far SHALL hold at most 20,000 characters of its questions and messages, the newest of them, each whole. The newest one SHALL be given whole however long it is. One line SHALL say how many before them are left out, and name the commands that read them.
+
+#### Scenario: Six long messages
+
+- **WHEN** the scenario `waiting talks: a long talk so far is cut` has six messages of 7,500 characters before the question
+- **THEN** the newest are whole, the oldest is not there, and one line gives the count and the two commands
+
+### Requirement: A new agent of a talk gets what was said so far
+
+Where a new agent starts in an open elaboration's talk that started before, its prompt SHALL give what was said in it, in order: each question with its answer, each message that was confirmed, and the versions that wait. It SHALL give nothing twice that its other words hold. The start's record SHALL keep its own words alone (`an-elaboration-stays-open-until-it-is-closed`).
+
+#### Scenario: The session is gone as the answer comes
+
+- **WHEN** the scenario `waiting talks: a session that is gone` has a talk with a message, an answered question and a version that waits take the answer to its second question, its transcript gone
+- **THEN** a new agent's prompt gives each of them once, in order, and then that answer
+
+### Requirement: A send back is owed an answer
+
+The agent that was given a send back SHALL owe it one answer: a new version, a question, or its own withdrawal of a version sent back. A message answered meanwhile SHALL NOT count. In a place of no open elaboration, a stage of claims whose agent ends its turn with none SHALL end short with one notice, its words beginning "The agent stopped without an answer to your notes.". After an accept or a drop nothing is owed (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+#### Scenario: No answer
+
+- **WHEN** ada sends back `a@1` of draft, of a place of no elaboration, flume host starts again, and draft answers a message and ends its turn with nothing proposed or asked
+- **THEN** draft ends short with those words and one notice, and its place goes on
+
+#### Scenario: Each of the three answers
+
+- **WHEN** draft, of `elb-1`, proposes `b@1`, in another run withdraws `a@1` itself, and in a third asks a question that is answered, and then ends its turn
+- **THEN** draft does not end short, and status names nothing as not answered
+
+### Requirement: A version from before the telling answers no notes
+
+A version SHALL answer a send back only where the agent proposed it after it was told of the notes: in an entry above the last one that the claim store held as flume sent them. Where that entry could not be read, the send back's own entry SHALL count (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+#### Scenario: Proposed between the send back and the telling
+
+- **WHEN** ada sends back `a@1` in entry 14, draft of `elb-1` proposes `b@1` in entry 15 and is told after that, and it ends its turn with nothing more
+- **THEN** status names `a@1` as not answered, a retry sends the notes again, and `c@1` of entry 16 answers them
+
+### Requirement: A retry gives the notes that got no answer again
+
+A retry of a stage that ended short with no answer to the notes SHALL go on with its own session, its prompt the same notes and then the retry's words. Each other session of claims that a retry starts while an answer is owed SHALL be given the notes too.
+
+#### Scenario: Try again
+
+- **WHEN** draft ended short with no answer to ada's notes, and its caller retries it with no words
+- **THEN** draft's own session resumes, and its prompt gives both notes
+
+### Requirement: A retry of a crashed talk goes on in its session
+
+A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session: after its agent's crash, a restart of its computer, a refused start, or its agent's end while it asked, as at a spent account. Its prompt SHALL give the person's acts in the round that the agent has not heard of, the notes with no answer, and the retry's words last, each once. An act SHALL count as told once a start is made (`a-lost-stage-waits-for-its-caller`).
+
+#### Scenario: A talk of claims lost in its turn
+
+- **WHEN** draft, which delivers claims in `elb-1`, is lost in its turn on ada's notes, by a crash and in another run by a restart of its computer, and is retried with words
+- **THEN** draft's session goes on, its prompt ada's notes and then the retry's words
+
+#### Scenario: The round moved while it was lost
+
+- **WHEN** draft was lost while `a@1` waited, ada drops `a@1`, and draft is retried with words
+- **THEN** its session goes on, its prompt names the drop and then the retry's words
+
+#### Scenario: Its retry was refused
+
+- **WHEN** the terminal refuses the program at that retry, flume host starts again, and draft is retried with no words
+- **THEN** the same session goes on, with the notes and the first retry's words
+
+#### Scenario: What a refused retry was to tell
+
+- **WHEN** draft was lost, ada drops `a@1`, the terminal refuses the program at its retry with words, and draft is retried once more with words of its own
+- **THEN** status names the drop as not told until a start is made, and that start's prompt gives the drop, the first retry's words and then its own, each once
+
+#### Scenario: An agent brought back in its pane
+
+- **WHEN** the terminal brings draft's agent back bare after a restart, and draft is retried
+- **THEN** that agent is left in its pane, draft waits while it stands, and then goes on in its session
+
+#### Scenario: A talk that was cut off again
+
+- **WHEN** draft was cut off again after the accept that resumed it, and is retried
+- **THEN** its session goes on
+
+#### Scenario: Its account is spent while it asks
+
+- **WHEN** draft waits on its answer, its account is spent and its agent is let go, and its caller retries it with the answer
+- **THEN** its session goes on under the pool's other account, its prompt the question and then the answer
+
+#### Scenario: A stage of claims that is no talk
+
+- **WHEN** draft, of a place of no elaboration, is lost in its turn and retried
+- **THEN** a fresh agent starts, with no session
+
+### Requirement: A crashed talk whose session is gone says so
+
+Where the session of an open elaboration's talk cannot be carried at its retry, or its carried start does not begin, no new agent SHALL start. The talk SHALL end short, its words beginning "The session of this talk does not go on", with why and the command that starts a new agent. The retry SHALL answer those words where it reads it. The next retry SHALL try a session that was not carried once more, and else start the talk anew, with the words and the notes that wait.
+
+#### Scenario: No transcript
+
+- **WHEN** draft, and in another run conclude, which delivers nothing, each of `elb-1`, was lost, its transcript cannot be read, and it is retried with words
+- **THEN** the retry answers so, the talk ends short with those words, a restart and later settles start no agent, and one more retry starts a new agent with the first retry's words
+
+#### Scenario: Its account is usable again
+
+- **WHEN** draft's account is spent, no other account reaches its session, a retry ends draft short so, and draft is retried once more, after the account's reset and in another run before it
+- **THEN** its session goes on under that account after the reset, and a new agent starts before it, each with the words that waited
+
+#### Scenario: A carried start that ends first
+
+- **WHEN** the program finds no such session as draft is retried
+- **THEN** draft ends short with those words, and only one more retry starts a new agent
+
+### Requirement: A talk that did not answer a send back stays open
+
+A send back that a talk of an open elaboration did not answer SHALL end nothing, also where the talk delivers claims. Once its agent is quiet, status and the place's line SHALL say that the notes are not answered, and a retry that is not forced SHALL send its agent the same notes once more, as a message, and end no agent.
+
+#### Scenario: Notes that a talk passed over
+
+- **WHEN** conclude, a talk of `elb-1`, reads ada's notes on `a@1` and goes quiet, and its caller then retries it
+- **THEN** it stays open and idle, status names `a@1` as not answered, one more message gives the same notes under conclude's first start, and status names it no more once `a@2` waits
+
+#### Scenario: Notes that a talk of claims passed over
+
+- **WHEN** draft, which delivers claims in `elb-1`, reads ada's notes on `a@1` and goes quiet, and its caller then retries it
+- **THEN** it stands idle with no end, status names `a@1` as not answered, its session wakes with the same notes, and status names it no more once `b@1` waits
+
+### Requirement: A talk of an elaboration waits on the person once quiet
+
+A talk of an open elaboration whose agent is quiet while a version of it waits SHALL read as waiting on the person's round, and SHALL go on at any message. Its agent SHALL hibernate when it would have without the round.
+
+#### Scenario: A quiet talk with a proposal
+
+- **WHEN** the scenario `proposing stages: a talk of an elaboration waits` has conclude propose `a@1` and go quiet, and a message then comes
+- **THEN** status says that the place waits on the person's round with `a@1`, and conclude takes the message under its first start

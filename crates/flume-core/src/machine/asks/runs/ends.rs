@@ -10,6 +10,7 @@ use crate::machine::decide::{Decides, Step};
 use crate::open_sessions::last_answer;
 use crate::reading::lines_from;
 use crate::start::Starts;
+use crate::talk_round::{sleeps, talks};
 use flume_seams::*;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -437,6 +438,33 @@ impl Decides for SessionReadAgain {
     }
 }
 
+/// The context of the stage at `index`, which waits to start, was asked
+/// again: why it is `unread`, none once each source answered. A source that
+/// fails as it did writes nothing
+/// (each-wait-names-whom-or-what-it-waits-on).
+#[derive(Clone, Debug)]
+pub(crate) struct ContextReadAgain {
+    pub index: usize,
+    pub unread: Option<String>,
+}
+
+impl Decides for ContextReadAgain {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        let live = held.phase == Phase::Live;
+        let stage = &mut held.stages[self.index];
+        let waits = live && stage.state == StageState::WaitingForRoom;
+        match stage.room.as_mut().filter(|_| waits) {
+            Some(room) if room.context != self.unread => {
+                room.context.clone_from(&self.unread);
+                Step::Write(())
+            }
+            _ => Step::Keep(()),
+        }
+    }
+}
+
 /// The command's run under `identity` began.
 #[derive(Clone, Debug)]
 pub(crate) struct RunBegun {
@@ -569,6 +597,182 @@ impl Decides for StartEnded {
     }
 }
 
+/// How long a computer's stop, or a sign-out, can take from the first
+/// process that it ends to the end of flume host, at the most: systemd kills
+/// what still runs 90 seconds after it asked it to end, for the system and
+/// for a user alike, and macOS sooner, since its login window gives an app 45
+/// seconds and launchd a service 20.
+pub(crate) const STOP_TAKES: Seconds = 90;
+
+/// flume host's last run ended at `ended`, and the computer stopped or its
+/// user signed out after it, `by`. So the end of the start under `identity`,
+/// which that run recorded in its last moments, is judged once more
+/// (a-lost-stage-waits-for-its-caller).
+#[derive(Clone, Debug)]
+pub(crate) struct CutOffFound {
+    pub identity: Identity,
+    pub ended: Seconds,
+    /// When the computer had started again, or its user signed in: what was
+    /// recorded from then on is a later run's.
+    pub until: Seconds,
+    pub by: CutOff,
+}
+
+/// Why a start was not opened, where the terminal refused it for `reason`.
+pub(crate) fn open_refused(identity: &Identity, reason: &str) -> String {
+    format!("the terminal did not open {identity}: {reason}")
+}
+
+/// Why a start got no prompt, where the terminal refused it for `reason`.
+pub(crate) fn send_refused(identity: &Identity, reason: &str) -> String {
+    format!("the terminal did not send {identity} its prompt: {reason}")
+}
+
+impl CutOffFound {
+    /// Whether the place waits on its caller for the stage at `index`, and
+    /// nothing but the stop explains how that stage ended: its command's run
+    /// failed as one that a stop ends does, or it is lost or never begun, no end of its own words, no act of somebody's
+    /// and no close of flume's ended its agent, and in the last moments of that
+    /// run its agent's exit was recorded, which does not say why it came, or
+    /// its terminal failed to open it or to give it its prompt.
+    pub(crate) fn explains(&self, held: &HeldState, index: usize) -> bool {
+        let stage = &held.stages[index];
+        let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+            return false;
+        };
+        let waits = held.waiting.as_ref().map(|waiting| &waiting.on);
+        let waited_on = waits.is_some_and(|on| on.stage.as_ref() == Some(&stage.name));
+        if !waited_on || start.stop_asked || end.unsettled.is_some() {
+            return false;
+        }
+        let judged = match stage.state {
+            StageState::Lost | StageState::NeverBegun => terminal_failed(held, stage),
+            // A command tells its exit itself, so its end holds what its
+            // watch would have given.
+            StageState::Failed if run_stopped(stage) => true,
+            _ => return false,
+        };
+        if judged {
+            return stage.since.is_some_and(|at| self.in_the_last_moments(at));
+        }
+        let by_itself =
+            end.words.is_none() && start.ended_quiet_at.is_none() && start.outlives_since.is_none();
+        by_itself
+            && start
+                .observed
+                .as_ref()
+                .is_some_and(|of| stop_can_end(&of.observation) && self.in_the_last_moments(of.at))
+    }
+
+    /// Whether `at` is at most [`STOP_TAKES`] before that run ended, and
+    /// before the next one could begin.
+    fn in_the_last_moments(&self, at: Seconds) -> bool {
+        at.saturating_add(STOP_TAKES) >= self.ended && at < self.until
+    }
+}
+
+/// Whether a stop can give a program the exit `code`: that of a signal that a
+/// stop sends, SIGHUP, SIGKILL or SIGTERM, 128 and the signal's number. A
+/// program that exits with any other code ended by itself.
+pub(crate) fn stop_gives(code: i32) -> bool {
+    matches!(code, 129 | 137 | 143)
+}
+
+/// How a failure begins of a run whose session `session` began otherwise than
+/// its start recorded.
+pub(crate) fn began_otherwise(session: &str) -> String {
+    format!("`{session}` began otherwise than its start recorded")
+}
+
+/// Why a command was not run, where its script was not written for `failure`.
+pub(crate) fn script_unwritten(identity: &Identity, failure: &str) -> String {
+    format!("{identity}'s script was not written: {failure}")
+}
+
+/// Whether the run of the command stage `stage`, which failed, ended as one
+/// that a stop ends does: with no exit told, its terminal's failure to run it
+/// among them, or with a signal's. One that flume did not run, since its script
+/// was not written or it began otherwise than recorded, did not.
+fn run_stopped(stage: &StageHeld) -> bool {
+    let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+        return false;
+    };
+    let Some(ran) = &end.ran else {
+        return false;
+    };
+    let others = [
+        began_otherwise(&stage.name),
+        script_unwritten(&start.identity, ""),
+    ];
+    let words = end.words.as_deref().unwrap_or_default();
+    ran.exit.is_none_or(stop_gives)
+        && CutOff::of_words(words).is_none()
+        && !others.iter().any(|other| words.starts_with(other))
+}
+
+/// Whether a stop can have made the exit `of`: a signal that a stop sends ended
+/// its program, or nothing gives its code.
+fn stop_can_end(of: &Observation) -> bool {
+    match of {
+        Observation::Exited { exit } => match exit {
+            Exit::Code { code } => stop_gives(*code),
+            Exit::Ended | Exit::Gone => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether the terminal failed the start of `stage`, which never began, as one
+/// that is ending does: it refused the open, gave no answer to it, never
+/// brought the agent up, or refused the prompt. A file of the start that was
+/// not written is no failure of the terminal's.
+fn terminal_failed(held: &HeldState, stage: &StageHeld) -> bool {
+    let (Some(start), Some(end)) = (&stage.start, &stage.end) else {
+        return false;
+    };
+    if stage.state != StageState::NeverBegun {
+        return false;
+    }
+    let begins = |words: &str, by: String| words.starts_with(&by);
+    if start.named {
+        let sends = |failure: &String| begins(failure, send_refused(&start.identity, ""));
+        return end.words.is_none() && held.failures.iter().any(sends);
+    }
+    let refused = |words: &String| begins(words, open_refused(&start.identity, ""));
+    start.unanswered.is_some() || end.words.as_ref().is_none_or(refused)
+}
+
+impl Decides for CutOffFound {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        let live = held.phase == Phase::Live;
+        let Some(index) = held.index_of(&self.identity).filter(|_| live) else {
+            return Step::Keep(());
+        };
+        // Its caller may have retried it since it was read.
+        if !self.explains(held, index) {
+            return Step::Keep(());
+        }
+        let stage = &mut held.stages[index];
+        let (work, begun) = match stage.state {
+            StageState::Failed => {
+                let start = stage.start.as_ref();
+                (
+                    StageWork::Command,
+                    start.is_some_and(|start| start.begun_at.is_some()),
+                )
+            }
+            state => (StageWork::Agent, state == StageState::Lost),
+        };
+        if let Some(end) = &mut stage.end {
+            end.words = Some(self.by.words(work, begun).to_string());
+        }
+        Step::Write(())
+    }
+}
+
 impl StartEnds {
     fn close(&self, start: &mut StartHeld, state: &mut StageState) {
         match self {
@@ -642,7 +846,7 @@ impl Decides for StageEnded {
             return Step::Keep(false);
         };
         if let Some(entry) = self.round {
-            if !crate::round::take_at_the_end(held, index, entry) {
+            if !crate::round::take_at_the_end(held, index, entry, now) {
                 return Step::Keep(false);
             }
         }
@@ -705,10 +909,25 @@ impl Decides for StageEnded {
             stage.counts = None;
         }
         // A statechart place is submitted once its run is over, never
-        // at a session's delivery.
-        if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
+        // at a session's delivery. A manual last stage that delivered owes
+        // its caller's word first ([`WordGiven`])
+        // (a-stages-end-takes-the-policy-auto-or-manual).
+        let last = crate::elaborations::next_stage(held, index).is_none();
+        if last && held.place.kind.lands && held.chart.is_none() && !owes_word(held, index) {
             held.submission.due = true;
             held.submission.cut_off = false;
+            held.submission.unanswered = None;
+        }
+        // So is the run that was over already, where its caller had its manual
+        // last stage run again and finished it on its question.
+        let again = held.chart.is_some() && crate::amendments::works_again(held, index);
+        if again
+            && state == StageState::Finished
+            && held.declared(index).waits_for_word()
+            && held.place.kind.lands
+            && owed_before_submission(held).is_none()
+        {
+            submission_due(held);
         }
         Step::Write(true)
     }
@@ -857,13 +1076,49 @@ pub(crate) struct RunOver {
 /// The words of the end of a place that is over by itself at its kind's end.
 pub(crate) const RUN_OVER: &str = "its run reached its kind's end, and its kind lands nothing";
 
+/// How the words of the end of such a place begin where a command's run that
+/// failed took it there: the failure's own words follow, and no word before
+/// them says that the run is done.
+pub(crate) const RUN_FAILED: &str = "its run failed: ";
+
+/// The words of the end of `held` at its kind's end: the failure of the run
+/// that a top region of its statechart ran last, where one failed and its
+/// kind took `failed` to its end, else [`RUN_OVER`].
+fn words_at_the_end(held: &HeldState) -> String {
+    let failed = last_sessions(held)
+        .into_iter()
+        .map(|index| &held.stages[index])
+        .find(|stage| stage.state == StageState::Failed);
+    let Some(stage) = failed else {
+        return RUN_OVER.into();
+    };
+    let words = stage.end.as_ref().and_then(|end| end.words.as_deref());
+    let line = words
+        .and_then(|words| words.lines().find(|line| !line.trim().is_empty()))
+        .map_or_else(
+            || format!("{} failed", stage.name),
+            |line| line.trim().into(),
+        );
+    format!("{RUN_FAILED}{line}")
+}
+
+/// Whether `held` is over at its kind's end by a run that failed, as the
+/// words of its end say.
+pub(crate) fn over_failed(held: &HeldState) -> bool {
+    held.ends.iter().any(|end| {
+        matches!(&end.of, EndOf::Over { over: Over::Done, words: Some(words), .. }
+            if words.starts_with(RUN_FAILED))
+    })
+}
+
 /// Makes the work of `held` over by itself, at `now`, with `head`, that of
 /// the branch that flume keeps of it.
 pub(crate) fn end_run(held: &mut HeldState, head: Option<Revision>, now: Seconds) {
+    let words = words_at_the_end(held);
     held.ends.push(EndHeld {
         of: EndOf::Over {
             over: Over::Done,
-            words: Some(RUN_OVER.into()),
+            words: Some(words),
             head,
         },
         read_at: now,
@@ -890,10 +1145,8 @@ pub(crate) fn at_its_end(held: &HeldState) -> bool {
     if let Some(chart) = &held.chart {
         return chart.over && chart.decisions.is_empty() && !manual_at_the_end(held);
     }
-    held.stages
-        .len()
-        .checked_sub(1)
-        .filter(|last| held.current == Some(*last))
+    held.current
+        .filter(|current| crate::elaborations::next_stage(held, *current).is_none())
         .is_some_and(|last| match held.stages[last].state {
             StageState::Delivered | StageState::Finished => !owes_word(held, last),
             _ => false,
@@ -909,7 +1162,15 @@ pub(super) fn owes_word(held: &HeldState, index: usize) -> bool {
 
 /// Whether the stage that a top region of the statechart of `held` ran last
 /// still owes its caller's word.
-fn manual_at_the_end(held: &HeldState) -> bool {
+pub(crate) fn manual_at_the_end(held: &HeldState) -> bool {
+    last_sessions(held)
+        .into_iter()
+        .any(|index| owes_word(held, index))
+}
+
+/// The session that each top region of the statechart of `held` ran last, by
+/// its index among the stages; none for a simple kind.
+fn last_sessions(held: &HeldState) -> Vec<usize> {
     let mut last: BTreeMap<&str, usize> = BTreeMap::new();
     for (index, stage) in held.stages.iter().enumerate() {
         if let Some(session) = &stage.session {
@@ -917,13 +1178,158 @@ fn manual_at_the_end(held: &HeldState) -> bool {
             last.insert(region, index);
         }
     }
-    last.values().any(|index| owes_word(held, *index))
+    last.into_values().collect()
 }
 
 /// Whether the work of `held` is over by itself now: it stands at its kind's
-/// end ([`at_its_end`]) and no agent of it runs.
+/// end ([`at_its_end`]), no agent of it runs, and an agent has each of its
+/// amendments.
 pub(crate) fn run_over(held: &HeldState) -> bool {
-    at_its_end(held) && held.live_start().is_none()
+    at_its_end(held) && held.live_start().is_none() && !crate::amendments::holds_the_end(held)
+}
+
+/// The stage whose word the live place `held` owes before it is submitted: the
+/// manual last stage of a kind that lands, delivered or at work, that its
+/// caller did not finish. It is the last to run of a simple kind, or the one
+/// that a top region of a statechart whose run is over ran last. None for any
+/// other place
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn owed_before_submission(held: &HeldState) -> Option<usize> {
+    if held.phase != Phase::Live || !held.place.kind.lands {
+        return None;
+    }
+    let last = match &held.chart {
+        Some(chart) if chart.over => last_sessions(held),
+        Some(_) => vec![],
+        None => held
+            .current
+            .filter(|current| crate::elaborations::next_stage(held, *current).is_none())
+            .into_iter()
+            .collect(),
+    };
+    last.into_iter().find(|index| owes_word(held, *index))
+}
+
+/// The stage whose word the place `held` waits for now, delivered with nothing
+/// due: [`owed_before_submission`], once that stage stands so.
+pub(crate) fn waits_for_finish(held: &HeldState) -> Option<usize> {
+    owed_before_submission(held).filter(|index| {
+        held.stages[*index].state == StageState::Delivered
+            && !held.submission.due
+            && !held.submission.submitting
+    })
+}
+
+/// Whether the statechart of `held` stands at the manual stage of the session at
+/// `index`, which delivered, until its caller finishes it. A stage whose pass
+/// ends its region passes first, and the place waits for its word at the run's
+/// end ([`waits_for_finish`], [`at_its_end`])
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn holds_for_word(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let (Some(chart), Some(session)) = (&held.chart, &stage.session) else {
+        return false;
+    };
+    held.phase == Phase::Live
+        && !chart.over
+        && stage.state == StageState::Delivered
+        && owes_word(held, index)
+        && !chart.last.contains(&session.stage)
+        && crate::chart::works(held, index)
+}
+
+/// The stage whose finish the place `held` waits for now, before the stage
+/// after it or before its submission.
+pub(crate) fn waits_for_word(held: &HeldState) -> Option<usize> {
+    (0..held.stages.len())
+        .find(|index| holds_for_word(held, *index))
+        .or_else(|| waits_for_finish(held))
+}
+
+/// Whether the run of `held` is over and waits for its caller's word of the
+/// session at `index`, an agent's, which its caller can have run again in place
+/// of that word.
+pub(crate) fn waits_at_the_end(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let over = held.chart.as_ref().is_some_and(|chart| chart.over);
+    let agents = stage
+        .session
+        .as_ref()
+        .is_some_and(|of| of.command.is_empty());
+    over && agents
+        && held.phase == Phase::Live
+        && stage.state == StageState::Delivered
+        && owes_word(held, index)
+        && last_sessions(held).contains(&index)
+        && !held.submission.due
+        && !held.submission.submitting
+}
+
+/// Gives the word of the stage at `index` of `held`, which its caller finished.
+/// The event of the finish is read back by the same function.
+pub(crate) fn give_word(held: &mut HeldState, index: usize) {
+    held.stages[index].state = StageState::Finished;
+}
+
+/// The caller finishes the manual stage named `stage`, whose deliverable
+/// stands. A statechart's with another stage after it passes, and the run goes
+/// on. After the last one of a kind that lands, the place is submitted, at the
+/// head that its branch then has; a statechart with another such stage waits
+/// for that one's word first. It answers false where the place waits for no such word
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+#[derive(Clone, Debug)]
+pub(crate) struct WordGiven {
+    pub stage: String,
+    pub by: Option<String>,
+    pub forced: bool,
+}
+
+impl Decides for WordGiven {
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let waits = waits_for_word(held);
+        let Some(index) = waits.filter(|index| held.stages[*index].name == self.stage) else {
+            return Step::Keep(false);
+        };
+        held.asks.push(CallerAsk::Finish {
+            stage: Some(index),
+            words: None,
+            by: self.by.clone(),
+            forced: self.forced,
+            close: None,
+        });
+        let at_the_end = waits_for_finish(held).is_some();
+        give_word(held, index);
+        if at_the_end && owed_before_submission(held).is_none() {
+            submission_due(held);
+        }
+        Step::Write(true)
+    }
+}
+
+/// Has the place `held` submitted by its next settle.
+pub(crate) fn submission_due(held: &mut HeldState) {
+    let submission = &mut held.submission;
+    submission.due = true;
+    submission.cut_off = false;
+    submission.unanswered = None;
+    submission.waiting = None;
+    submission.landing_refused = false;
+}
+
+/// The words of the wait for the word of the stage at `index` of `held`, with
+/// the command that gives it.
+pub(crate) fn finish_words(held: &HeldState, index: usize) -> String {
+    let (before, does) = match holds_for_word(held, index) {
+        true => ("the place goes on", "has it go on"),
+        false => ("anything is submitted", "submits it"),
+    };
+    format!(
+        "{} delivered, and its kind has its caller look at it before {before}: flume finish {} {does}",
+        held.stages[index].name,
+        held.place.short()
+    )
 }
 
 impl Decides for RunOver {
@@ -1028,7 +1434,7 @@ fn current_start<'a>(
         .filter(|start| &start.identity == identity)
 }
 
-/// A turn of the place's agent ended: a running conversation that its kind
+/// A turn of the place's agent ended: a running conversation that flume
 /// hibernates has its quiet started again.
 #[derive(Clone, Debug)]
 pub(crate) struct TurnEnded;
@@ -1040,8 +1446,7 @@ impl Decides for TurnEnded {
         let Some(index) = held.current else {
             return Step::Keep(());
         };
-        let declared = held.declared(index);
-        if !(declared.talk() && declared.hibernates) {
+        if !(talks(held, index) && sleeps(held, index)) {
             return Step::Keep(());
         }
         match held.stages[index].start.as_mut() {
@@ -1247,6 +1652,8 @@ impl Decides for RoundWaited {
                 taken,
                 ..RoundHeld::default()
             });
+        } else if let Some(round) = stage.round.as_mut() {
+            round.ended = None;
         }
         if !live {
             stage.state = StageState::Hibernating;

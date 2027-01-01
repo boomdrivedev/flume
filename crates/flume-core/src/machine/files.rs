@@ -90,9 +90,12 @@ pub struct StartFile {
     /// The prompt as it was made for the start, before its first sending.
     pub prompt: String,
     pub carried: bool,
+    /// The amendments that the prompt holds, by their ids.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<String>,
 }
 
-/// `ActStarted.given_file` of a `submit` and of a `take_base`: the newest
+/// `ExternalCallStarted.given_file` of a `submit` and of a `take_base`: the newest
 /// entry of the branch before the merge queue is asked, so a restart tells
 /// the entry that the act makes from it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -104,7 +107,15 @@ pub struct EntryBefore {
     pub own: Option<String>,
 }
 
-/// The file of an `ActEnded` of an `open_agent` whose command passed its
+/// `ExternalCallFinished.result_file` of a `submit` that the merge queue
+/// took: the commit that the submission holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sent {
+    pub sent: Revision,
+}
+
+/// The file of an `ExternalCallFinished` of an `open_agent` whose command passed its
 /// program settings of its own: how it passed them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,7 +123,7 @@ pub struct Passed {
     pub passed: String,
 }
 
-/// `ActStarted.given_file` of a `hand_words` that hands a start its prompt:
+/// `ExternalCallStarted.given_file` of a `hand_words` that hands a start its prompt:
 /// which sending of the prompt it is, from 1.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -120,14 +131,14 @@ pub struct Sending {
     pub sending: usize,
 }
 
-/// `ActStarted.given_file` of a `close_agent` that hibernates its stage: who
+/// `ExternalCallStarted.given_file` of a `close_agent` that hibernates its stage: who
 /// asked for it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hibernates {
     pub why: HibernatedBy,
 }
 
-/// `StageResumed.start_file`: the start that the resume makes, which goes on
+/// `SessionResumed.start_file`: the start that the resume makes, which goes on
 /// with the run's own number, head, group, answers and asks.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -149,7 +160,7 @@ pub struct ResumeFile {
     pub counts: Option<Counted>,
 }
 
-/// `SessionAdded.declaration_file`: one session of a statechart's stage.
+/// `StageSessionAdded.declaration_file`: one session of a statechart's stage.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Declaration {
     /// The stage's name as the place lists it.

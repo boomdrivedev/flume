@@ -101,6 +101,80 @@ fn standing_prompts_hold_their_layers() {
     );
 }
 
+/// What a place keeps of an amendment, run alone as the drive store's
+/// scenarios are
+/// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+#[test]
+fn each_amendment_is_kept_with_its_place() {
+    pass_all("amendments", &engine::amendments::kept(), || ());
+}
+
+/// What a running agent gets of an amendment, run alone.
+#[test]
+fn a_running_agent_gets_each_amendment() {
+    pass_all("amendments", &engine::amendments::running(), || ());
+}
+
+/// When an agent has an amendment, run alone.
+#[test]
+fn an_agent_has_an_amendment_once_it_confirmed() {
+    pass_all("amendments", &engine::amendments::confirmed(), || ());
+}
+
+/// What each agent of a place of several gets, run alone.
+#[test]
+fn each_session_gets_its_own_amendment() {
+    pass_all("amendments", &engine::amendments::sessions(), || ());
+}
+
+/// How long a delivered stage waits for a confirm, run alone.
+#[test]
+fn a_delivered_stage_waits_for_an_amendments_confirm() {
+    pass_all("amendments", &engine::amendments::delivered_waits(), || ());
+}
+
+/// What each agent that starts later gets, run alone.
+#[test]
+fn each_later_agent_starts_with_the_amendments() {
+    pass_all("amendments", &engine::amendments::later(), || ());
+}
+
+/// What a session that goes on gets, run alone.
+#[test]
+fn a_resume_carries_what_its_session_lacks() {
+    pass_all("amendments", &engine::amendments::resumed(), || ());
+}
+
+/// What an amendment neither answers nor resumes, run alone.
+#[test]
+fn an_amendment_answers_and_resumes_nothing() {
+    pass_all("amendments", &engine::amendments::resumes_nothing(), || ());
+}
+
+/// What keeps work from the merge queue, run alone.
+#[test]
+fn work_waits_for_an_agent_to_have_each_amendment() {
+    pass_all("amendments", &engine::amendments::submission(), || ());
+}
+
+/// What becomes of an amendment of queued work, run alone.
+#[test]
+fn queued_work_keeps_an_amendment() {
+    pass_all("amendments", &engine::amendments::queue(), || ());
+}
+
+/// The one retry of a statechart's run that ended, run alone.
+#[test]
+fn a_run_that_ended_takes_one_retry_for_an_amendment() {
+    pass_all("amendments", &engine::amendments::run_over(), || ());
+}
+
+/// What status gives of the amendments, run alone.
+#[test]
+fn status_gives_each_amendment() {
+    pass_all("amendments", &engine::amendments::status_of(), || ());
+}
+
 /// A stage that proposes, run alone as the drive store's scenarios are
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[test]
@@ -110,6 +184,29 @@ fn a_stage_that_proposes_waits_on_the_persons_round() {
         &engine::proposing_stages::scenarios(),
         || (),
     );
+}
+
+/// An elaboration from its launch to its close, run alone as a stage that
+/// proposes is (an-elaboration-stays-open-until-it-is-closed).
+#[test]
+fn an_elaboration_goes_on_until_it_is_closed() {
+    pass_all("elaborations", &engine::elaborations::scenarios(), || ());
+}
+
+/// A person who asks back on an agent's question, and the moves of version
+/// 10, run alone as a stage that proposes is
+/// (a-question-has-one-form-in-each-store-and-on-each-page).
+#[test]
+fn a_person_asks_back() {
+    pass_all("asking back", &engine::asking_back::scenarios(), || ());
+}
+
+/// A talk that waits for its person as long as they need, run alone as a stage
+/// that proposes is
+/// (an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime).
+#[test]
+fn a_talk_waits_for_its_person() {
+    pass_all("waiting talks", &engine::waiting_talks::scenarios(), || ());
 }
 
 /// flume host doing each live control its stores ask, run alone as a stage
@@ -297,6 +394,14 @@ fn a_script_makes_its_change_again_after_a_conflict() {
     );
 }
 
+/// A landing behind the head of its place's branch, run alone as the drive
+/// store's scenarios are
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+#[test]
+fn a_place_is_over_only_once_its_head_landed() {
+    pass_all("landed heads", &engine::landed_heads::scenarios(), || ());
+}
+
 /// A place whose kind lands nothing, run alone as the drive store's scenarios
 /// are
 /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
@@ -305,6 +410,17 @@ fn a_place_that_lands_nothing_is_over_at_its_end() {
     pass_all(
         "a place that lands nothing",
         &engine::lands_nothing::scenarios(),
+        || (),
+    );
+}
+
+/// A place whose kind lands and whose last stage is manual, run alone as the
+/// drive store's scenarios are (a-stages-end-takes-the-policy-auto-or-manual).
+#[test]
+fn a_manual_last_stage_is_submitted_on_its_callers_finish() {
+    pass_all(
+        "a manual last stage that lands",
+        &engine::manual_ends::scenarios(),
         || (),
     );
 }
@@ -496,6 +612,9 @@ fn a_moving_clock_leaves_each_change_said_by_its_events() {
     every.extend(engine::drive_store::scenarios());
     every.extend(engine::submitters::scenarios());
     every.extend(engine::proposing_stages::scenarios());
+    every.extend(engine::elaborations::scenarios());
+    every.extend(engine::asking_back::scenarios());
+    every.extend(engine::waiting_talks::scenarios());
     every.extend(engine::live_controls::scenarios());
     every.extend(engine::merge_requests::scenarios());
     every.extend(engine::agent_processes::scenarios());

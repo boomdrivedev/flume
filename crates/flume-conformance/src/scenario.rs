@@ -192,6 +192,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             params: None,
             claims_origin: None,
             launch_id: None,
+            elaboration: None,
             take_up: None,
             title: None,
             goals: None,
@@ -241,6 +242,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         moves: vec![],
         unsettled: vec![],
         uncarried: vec![],
+        amendments: vec![],
         terminals: vec![],
         waiting: None,
         stall_after: STALL_AFTER,
@@ -279,6 +281,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         answered_controls: Default::default(),
         take: TakeHeld::default(),
         start_holds: vec![],
+        closed: None,
         asks: vec![],
         contested: None,
     }

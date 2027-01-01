@@ -26,11 +26,11 @@
 //! the answer, and flume records it then. Once the question is closed, a line
 //! that turns up changes nothing.
 
-use crate::acts::asked;
+use crate::acts::{asked, ended_by, given_words};
 use crate::agent_acts::keep_open;
 use crate::answer_takes::take_words;
 use crate::machine::asks::requests::{being_taken, AnswerFound, PromptTyped};
-use crate::open_sessions::{open_question, Kept};
+use crate::open_sessions::{handed_words, open_question, Kept};
 use crate::start::Starts;
 use crate::{Answer, Engine};
 use flume_seams::*;
@@ -115,7 +115,8 @@ pub(crate) fn still_open(
     let named = held.ends.iter().find(|end| end.of.end_key() == *key);
     if let Some(answer) = named.and_then(|end| end.answer.as_ref()) {
         return Err(format!(
-            "the question {key} was answered by {} at {}, and one answer counts, the first. That answer: {}",
+            "the question {key} {} {} at {}, and one answer counts, the first. That answer: {}",
+            ended_by(answer),
             answer.giver(),
             answer.at,
             answer.words
@@ -306,7 +307,10 @@ impl Engine {
         };
         let (take, sent_at) = notes.posted.iter().find_map(|take| {
             let sent = take.sent?;
-            let line = asked(question, take.words.as_deref()?);
+            let act = take.act.unwrap_or(Act::Message);
+            let words = given_words(held, &key, act, take.words.as_deref()?);
+            let line = handed_words(held, question, &words, &take.amendments);
+            let line = self.as_sent(id, &key, line);
             let took = agent.took(&folder, &start.identity, &line, sent);
             matches!(took, Received::Received { .. }).then_some((take, sent))
         })?;
@@ -331,6 +335,7 @@ impl Engine {
                 .ask
                 .clone()
                 .unwrap_or_else(|| self.ask_now(held, index)),
+            amendments: take.amendments.clone(),
         })
     }
 
@@ -362,10 +367,17 @@ impl Engine {
             }
             let question = ended.words.as_deref().unwrap_or_default();
             let answer = end.answer.as_ref().filter(|answer| answer.typed.is_none());
-            let answer = answer.map(|answer| answer.words.as_str());
-            let taking = end.claim.as_ref().and_then(|take| take.words.as_deref());
-            for words in answer.into_iter().chain(taking) {
-                keys.extend(agent.prompt_key(&asked(question, words)));
+            let answer = answer.map(|answer| (answer.act, answer.words.as_str()));
+            let taking = end.claim.as_ref().and_then(|take| {
+                let act = take.act.unwrap_or(Act::Retry);
+                Some((act, take.words.as_deref()?))
+            });
+            for (act, words) in answer.into_iter().chain(taking) {
+                let words = given_words(held, &end.of.end_key(), act, words);
+                let line = asked(question, &words);
+                keys.extend(agent.prompt_key(&line));
+                let sent = self.as_sent(&held.place.id, &end.of.end_key(), line);
+                keys.extend(agent.prompt_key(&sent));
             }
         }
         keys
@@ -605,6 +617,7 @@ impl Engine {
             key,
             answer,
             ask,
+            amendments: vec![],
         })
     }
 

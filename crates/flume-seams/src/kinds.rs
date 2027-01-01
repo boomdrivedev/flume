@@ -135,8 +135,8 @@ pub struct ChartStage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Vec<ContextEntry>>,
     /// Who ends the stage (a-stages-end-takes-the-policy-auto-or-manual): a
-    /// place whose kind lands nothing waits for its caller's word where the
-    /// stage that a region ran last is manual.
+    /// manual one passes on its caller's word, and where it is the last that a
+    /// region ran, the place waits for that word at its end.
     #[serde(default, skip_serializing_if = "Policy::is_auto")]
     pub policy: Policy,
 }
@@ -1173,6 +1173,10 @@ pub struct ContextSource {
     /// with, and a stage that does not ask it starts without.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<String>,
+    /// The file that sets it: the repository's declaration by its path there,
+    /// or the host's file by its whole path; none where it is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_in: Option<String>,
 }
 
 /// What gives the text of a source.

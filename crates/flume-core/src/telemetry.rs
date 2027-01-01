@@ -9,8 +9,8 @@ use crate::machine::state::span_id;
 use flume_seams::telemetry::{self as keys, Value};
 use flume_seams::{
     Attributes, HeldState, HostReading, IntentKey, Observation, Over, Phase, PlacesStanding,
-    Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld, WaitParty,
-    Waits,
+    RoomWait, Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld,
+    WaitParty, Waits,
 };
 
 /// The resource attributes an agent of flume's is given: its place's
@@ -229,7 +229,9 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
         });
     }
     for stage in &held.stages {
-        if stage.state == StageState::WaitingForRoom {
+        // One whose context was not read waits on the caller, as said above.
+        let unread = |room: &RoomWait| room.context.is_some();
+        if stage.state == StageState::WaitingForRoom && !stage.room.as_ref().is_some_and(unread) {
             waits.push(WaitRead {
                 on: WaitParty::Host,
                 for_move: "room".into(),
@@ -761,6 +763,7 @@ pub(crate) mod tests {
             moves: vec![],
             unsettled: vec![],
             uncarried: vec![],
+            amendments: vec![],
             terminals: vec![],
             forecast: None,
             fixes: vec![],
@@ -771,6 +774,7 @@ pub(crate) mod tests {
             answered_controls: BTreeMap::new(),
             take: flume_seams::TakeHeld::default(),
             start_holds: vec![],
+            closed: None,
             asks: vec![],
             contested: None,
         }
@@ -867,6 +871,8 @@ pub(crate) mod tests {
             stream: None,
             own: None,
             answered: 0,
+            amendments: vec![],
+            carries: vec![],
             hibernated: None,
             resumes: vec![],
             handing: None,
@@ -912,6 +918,7 @@ pub(crate) mod tests {
                 words: Some(format!("{PHRASE} at /home/someone/r")),
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: false,
         });
@@ -1019,6 +1026,7 @@ pub(crate) mod tests {
         for (why, word) in [
             (Waits::Answer, "answer"),
             (Waits::KindWaits, "kind_waits"),
+            (Waits::Context, "context"),
             (Waits::Lost, "lost"),
             (Waits::NeverBegun, "never_begun"),
             (Waits::Unready, "unready"),
@@ -1029,6 +1037,7 @@ pub(crate) mod tests {
             (Waits::Delivered, "delivered"),
             (Waits::Unsubmitted, "unsubmitted"),
             (Waits::ForgeRefused, "forge_refused"),
+            (Waits::Amendment, "amendment"),
         ] {
             assert_eq!(
                 waits_of(&waiting(held(), why, 10)),

@@ -10,7 +10,7 @@ use super::state::{OpenAct, PlaceState};
 use crate::joined::Changed;
 use crate::start::Starts;
 use crate::Engine;
-use flume_events::v10::{ActKind, ActResult};
+use flume_events::v10::{CallOutcome, CallType};
 use flume_seams::{AgentState, Closed, Identity, PlaceId, PlaceRead, StartHeld};
 
 const CLOSE: &str = "close_agent";
@@ -42,12 +42,12 @@ impl Standing {
         };
         match (closing, open) {
             (Closing::Begins { .. }, None) => Some(self.turned(cause, |turn| {
-                turn.act_started(ActKind::CloseAgent, index, CLOSES);
+                turn.act_started(CallType::CloseAgent, index, CLOSES);
             })),
             (Closing::Came { refused, .. }, Some(act)) => {
                 let result = match refused {
-                    Some(_) => ActResult::Failed,
-                    None => ActResult::Done,
+                    Some(_) => CallOutcome::Failed,
+                    None => CallOutcome::Done,
                 };
                 Some(self.turned(cause, |turn| {
                     turn.act_ended(&act.id, result, refused.as_deref());
@@ -174,9 +174,9 @@ impl Engine {
                     Some(_) => Some((Some(!closes), "its agent runs")),
                 }
             }
-            "create_place" | "remove_place" => {
+            "create_worktree" | "remove_worktree" => {
                 let place = &state.held.place;
-                let makes = act.kind == "create_place";
+                let makes = act.kind == "create_worktree";
                 let bound = self.bound(place).ok();
                 let read = bound.map(|bound| bound.place.read(&place.place_ref()));
                 match read {

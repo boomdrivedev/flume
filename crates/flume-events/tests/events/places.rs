@@ -16,8 +16,14 @@ fn event(name: &str, mut fields: Value) -> Event {
     {
         fields["place"] = json!(PLACE);
     }
-    if fields.get("lease").is_none() {
-        fields["lease"] = Value::Null;
+    let of_a_lease: &[&str] = match name.starts_with("v10.") {
+        true => &["launch_id", "lease_number"],
+        false => &["lease"],
+    };
+    for field in of_a_lease {
+        if fields.get(field).is_none() {
+            fields[field] = Value::Null;
+        }
     }
     Event::read(name, fields).unwrap_or_else(|why| panic!("{why}"))
 }
@@ -918,6 +924,7 @@ fn a_places_facts_past_a_limit_make_their_event() {
         hold: None,
         answer: None,
         set: None,
+        asked_back: None,
     };
     let asked = facts.asked_event(&question);
     assert_eq!(asked.name(), "v1.QuestionAsked");
@@ -1306,6 +1313,249 @@ fn a_signed_move_changes_no_place() {
     assert_eq!(places, before);
 }
 
+/// drive-store-schema's "A launch with an id and no lease": the number alone
+/// says whether a lease gave the place.
+#[test]
+fn a_launch_with_an_id_and_no_lease_has_no_lease() {
+    let mut launched = examples(10, "PlaceLaunched").remove(0).args();
+    launched["launch_id"] = json!("lch-1");
+    for (number, lease) in [(None, None), (Some(3), Some(("lch-1", 3)))] {
+        launched["lease_number"] = json!(number);
+        let places = Places::of([&Event::read("v10.PlaceLaunched", launched.clone()).unwrap()]);
+        let place = &places.places()[0];
+        assert_eq!(place.launch.launch_id.as_deref(), Some("lch-1"));
+        let read = place.lease.as_ref();
+        assert_eq!(read.map(|read| (read.launch.as_str(), read.number)), lease);
+    }
+}
+
+/// drive-store-schema's "A member's events beside a place": the guard passes
+/// each event of version 10 that names a launch or a message and no place, and
+/// none changes a place.
+#[test]
+fn a_members_events_of_version_10_change_no_place() {
+    let mut places = Places::of([
+        &launched("fix/store-drives", "2026-11-30T09:15:00Z"),
+        &asked(
+            "stage/code/1/ended-short",
+            QUESTION,
+            "2026-11-30T09:20:00Z",
+            Some("Which base?"),
+            &["answer"],
+        ),
+    ]);
+    let before = places.clone();
+    for name in [
+        "ElaborationCloseRequested",
+        "MemberMessageAnswered",
+        "MemberMessageSent",
+    ] {
+        let given = examples(10, name);
+        assert!(!given.is_empty(), "no example of {name}");
+        for event in &given {
+            assert_eq!(event.place(), None, "{name}");
+            assert_eq!(
+                Places::admit(std::slice::from_ref(event), &before.places()),
+                Ok(vec![event.clone()]),
+                "{name}"
+            );
+            places.apply(event);
+            assert_eq!(places, before, "{name}");
+        }
+    }
+}
+
+/// `event` of version 10, made of `PLACE`'s launch `lch-1` with `fields`.
+fn of_ten(name: &str, fields: Value) -> Event {
+    let mut args = examples(10, name).remove(0).args();
+    args["place_id"] = json!(PLACE);
+    for (field, value) in fields.as_object().expect("an object") {
+        args[field] = value.clone();
+    }
+    Event::read(&format!("v10.{name}"), args).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// The elaboration of these tests, which their scenarios call `elb-1`.
+const ELABORATION: &str = "5e0c3b1f9a2d47c8b6e1d0a4f7c92b35";
+
+/// drive-store-schema's "Written and folded".
+#[test]
+fn a_places_elaboration_folds() {
+    for elaboration in [Some(ELABORATION), None] {
+        let launched = of_ten("PlaceLaunched", json!({ "elaboration": elaboration }));
+        let place = the_place(&Places::of([&launched]));
+        assert_eq!(place.launch.elaboration.as_deref(), elaboration);
+        assert_eq!(place.launch, launched.launch().expect("its launch"));
+    }
+}
+
+/// drive-store-schema's "Version 10 holds a request to close": the first
+/// request and the first close count, and a finish that is no close closes
+/// nothing.
+#[test]
+fn a_request_to_close_folds() {
+    use flume_events::{close_requests_of, CloseFacts};
+    let request = |by: Option<&str>, entry: i64| {
+        Event::read(
+            "v10.ElaborationCloseRequested",
+            json!({ "launch_id": "lch-1", "runs_later_stages": false, "boom_entry": entry,
+                    "requested_by": by, "at": "2026-12-28T12:00:01Z" }),
+        )
+        .unwrap_or_else(|why| panic!("{why}"))
+    };
+    let requests = close_requests_of(&[request(Some("mbr-ada"), 10612), request(None, 10700)]);
+    let close = CloseFacts {
+        runs_later_stages: false,
+        boom_entry: 10612,
+    };
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        (requests[0].launch.as_str(), requests[0].close),
+        ("lch-1", close)
+    );
+    assert_eq!(requests[0].by.as_deref(), Some("mbr-ada"));
+
+    let finish = |close: Value| {
+        of_ten(
+            "FinishRequested",
+            json!({ "requested_by": "mbr-ada", "close": close }),
+        )
+    };
+    let launched = of_ten("PlaceLaunched", json!({ "elaboration": ELABORATION }));
+    let mut places = Places::of([&launched, &finish(Value::Null)]);
+    assert_eq!(the_place(&places).closed, None);
+    places.apply(&finish(
+        json!({ "runs_later_stages": false, "boom_entry": 10612 }),
+    ));
+    places.apply(&finish(
+        json!({ "runs_later_stages": true, "boom_entry": 10700 }),
+    ));
+    let closed = the_place(&places).closed.expect("it is closed");
+    assert_eq!(
+        (closed.close, closed.by.as_deref()),
+        (close, Some("mbr-ada"))
+    );
+}
+
+/// drive-store-schema's "QuestionAskedBack ends a question with no answer".
+#[test]
+fn a_question_asked_back_ends_with_no_answer() {
+    let key = "stage/code/1/ended-short";
+    let at = "2026-11-30T09:20:00Z";
+    let mut places = Places::of([
+        &launched("fix/store-drives", "2026-11-30T09:15:00Z"),
+        &asked(key, QUESTION, at, Some("Which base?"), &["answer"]),
+    ]);
+    assert!(the_place(&places).questions[0].open());
+    let picked = json!({ "who": { "options": ["second"] } });
+    let back = |words: &str| {
+        let words = json!({ "text": words, "full_text_file": null });
+        of_ten(
+            "QuestionAskedBack",
+            json!({ "question_id": QUESTION, "words": words, "picked": picked, "asked_by": "ada" }),
+        )
+    };
+    places.apply(&back("Does a second person cost us a day?"));
+    places.apply(&back("A second time?"));
+    let question = the_place(&places).questions.remove(0);
+    assert!(!question.open());
+    assert_eq!(question.answer, None);
+    let asked = question.asked_back.expect("it was asked back");
+    assert_eq!(asked.words, "Does a second person cost us a day?");
+    assert_eq!(json!(asked.picked), picked);
+    assert_eq!(asked.by.as_deref(), Some("ada"));
+}
+
+/// drive-store-schema's "A move of version 10".
+#[test]
+fn a_move_of_version_10_folds_beside_version_1s() {
+    let picked = json!({ "who": { "options": ["second"] } });
+    let said = json!([{ "signal": "palette/dlv-1#1", "words": "The shop closes at noon." }]);
+    let ask = of_ten(
+        "MoveMade",
+        json!({ "move_id": MOVE, "question_id": QUESTION, "move": "ask",
+                "words": "What is a refund here?", "answers": null, "picked": picked,
+                "said": said, "by": "member-7f3a" }),
+    );
+    let places = Places::of([
+        &launched("fix/store-drives", "2026-11-30T09:15:00Z"),
+        &ask,
+        &ask,
+        &made(EARLIER_MOVE, OTHER_QUESTION, "retry", None),
+        &move_answered(MOVE, true, None),
+        &move_answered(EARLIER_MOVE, false, Some("it takes none")),
+    ]);
+    let place = the_place(&places);
+    let moves: Vec<_> = place
+        .moves
+        .iter()
+        .map(|of| (of.id.as_str(), of.r#move.as_str()))
+        .collect();
+    assert_eq!(moves, [(EARLIER_MOVE, "retry"), (MOVE, "ask")]);
+    let done: Vec<_> = place
+        .moves
+        .iter()
+        .flat_map(|of| &of.answer)
+        .map(|of| of.done)
+        .collect();
+    assert_eq!(done, [false, true]);
+    assert_eq!(
+        (&place.moves[0].picked, place.moves[0].said.len()),
+        (&None, 0)
+    );
+    assert_eq!(json!(place.moves[1].picked), picked);
+    assert_eq!(json!(place.moves[1].said), said);
+    // The facts write the event back.
+    assert_eq!(place.made_event(&place.moves[1]).args()["said"], said);
+}
+
+/// drive-store-schema's "A message and its answers".
+#[test]
+fn a_members_message_keeps_its_first_answer() {
+    let mut events = examples(10, "MemberMessageSent");
+    let sent: Vec<Value> = events.iter().map(Event::args).collect();
+    let answers = |done: bool| {
+        Event::read(
+            "v10.MemberMessageAnswered",
+            json!({ "message_id": sent[0]["message_id"], "done": done, "words": null,
+                    "host": null, "at": "2026-12-29T14:00:02Z" }),
+        )
+        .unwrap_or_else(|why| panic!("{why}"))
+    };
+    events.extend([answers(true), answers(false)]);
+    let held = flume_events::member_messages_of(&events);
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[0].answer.as_ref().map(|of| of.done), Some(true));
+    assert_eq!(held[1].answer, None);
+    assert_eq!(
+        (json!(held[0].said), json!(held[0].words)),
+        (sent[0]["said"].clone(), sent[0]["words"].clone())
+    );
+    let signed = held[0].signed.as_ref().expect("its signature");
+    assert_eq!(json!(signed.payload), sent[0]["envelope"]["payload"]);
+    assert_eq!(signed.payload_type, "application/vnd.in-toto+json");
+}
+
+/// A lease that the place's own host takes again in the place's id is the
+/// place's, and an older one is not.
+#[test]
+fn a_place_goes_on_under_the_newer_lease_that_it_took() {
+    let launched = of_ten(
+        "PlaceLaunched",
+        json!({ "elaboration": ELABORATION, "launch_id": "lch-1", "lease_number": 1 }),
+    );
+    let taken = |launch: &str, number: i64| {
+        flume_events::lease_taken_event(launch, number, PLACE, None, "2026-12-29T14:00:02Z")
+    };
+    let places = Places::of([
+        &launched,
+        &taken("lch-1", 2),
+        &taken("lch-1", 1),
+        &taken("lch-2", 3),
+    ]);
+    assert_eq!(the_place(&places).lease.map(|of| of.number), Some(2));
+}
+
 const CONTROL: &str = "ctl-0001";
 const SECOND_CONTROL: &str = "ctl-0002";
 
@@ -1635,7 +1885,7 @@ fn asked_v10(set: Option<Value>) -> Event {
         "place_id": PLACE, "question_id": QUESTION,
         "question_key": "stage/code/1/ended-short", "stage": "code", "region_state": null,
         "question_text": { "text": "Who may give a refund?", "full_text_file": null },
-        "answerer_kind": "person", "addressee": null, "allowed_moves": ["answer", "drop"],
+        "addressee": null, "allowed_moves": ["answer", "drop"],
         "cause": SECOND, "at": "2026-12-28T09:30:00Z"
     });
     if let Some(set) = set {
@@ -1788,7 +2038,7 @@ fn a_typed_answer_is_read_and_one_without_it_too() {
 fn an_agents_start_says_whether_its_session_has_an_inbox() {
     for inbox in [Some(true), Some(false), None] {
         let mut fields = json!({
-            "place_id": PLACE, "run_id": SECOND, "resume": 0,
+            "place_id": PLACE, "run_id": SECOND, "resume_number": 0,
             "cause": SECOND, "at": "2026-12-28T09:31:00Z"
         });
         if let Some(inbox) = inbox {
@@ -1802,4 +2052,41 @@ fn an_agents_start_says_whether_its_session_has_an_inbox() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+/// command-line's "flume store gives each place's amendments": the store's
+/// places hold each amendment whole and in the store's order, the first
+/// record of an id alone, and the same after the place ended.
+#[test]
+fn the_fold_keeps_each_amendment_whole_in_order() {
+    let mut kept = examples(10, "AmendmentKept");
+    let mut again = kept[0].clone();
+    if let Event::AmendmentKept(of) = &mut again {
+        of.amendment.words = "Other words under an id that stands.".into();
+    }
+    kept.push(again);
+    let mut events = vec![launched("fix/store-drives", "2026-11-30T09:15:00Z")];
+    events.extend(kept.iter().cloned());
+    events.extend(examples(10, "AmendmentReceived"));
+    let mut places = Places::of(&events);
+    let expected: Vec<Value> = kept[..kept.len() - 1]
+        .iter()
+        .filter(|event| event.place() == Some(PLACE))
+        .map(|event| event.args()["amendment"].clone())
+        .collect();
+    assert!(!expected.is_empty(), "no example amends the place");
+    assert_eq!(
+        serde_json::to_value(&the_place(&places).amendments).unwrap(),
+        json!(expected)
+    );
+    places.apply(&event(
+        "v1.PlaceEnded",
+        json!({ "outcome": "dropped", "commit": null, "ended_at": "2026-11-30T10:00:00Z" }),
+    ));
+    let place = the_place(&places);
+    assert!(place.ended.is_some());
+    assert_eq!(
+        serde_json::to_value(&place.amendments).unwrap(),
+        json!(expected)
+    );
 }

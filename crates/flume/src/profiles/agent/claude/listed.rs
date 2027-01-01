@@ -65,18 +65,66 @@ const SERVERS_KEY: &str = "mcpServers";
 /// flume's own plugin and its server.
 const FLUME: &str = "flume";
 
-/// The program's tools that flume's word `tool` means.
-pub fn tools(tool: Tool) -> &'static [&'static str] {
-    match tool {
-        Tool::Shell => &["Bash"],
-        Tool::Wait => &["Monitor", "TaskStop"],
-        Tool::Skill => &["Skill"],
-        Tool::Read => &["Read"],
-        Tool::Edit => &["Edit"],
-        Tool::Write => &["Write"],
-        Tool::Search => &["WebSearch"],
-        Tool::Fetch => &["WebFetch"],
+/// The release that [`TOOLS`] is made for, the one that the tree pins: a
+/// tool that a later release has is on the list only once the list is made
+/// again.
+pub const TOOLS_OF: &str = "2.1.322";
+
+/// Each tool that a table can name, by flume's word, with the program's
+/// tools that the word means.
+pub const TOOLS: [(Tool, &[&str]); 8] = [
+    (Tool::Shell, &["Bash"]),
+    (Tool::Wait, &["Monitor", "TaskStop"]),
+    (Tool::Skill, &["Skill"]),
+    (Tool::Read, &["Read"]),
+    (Tool::Edit, &["Edit"]),
+    (Tool::Write, &["Write"]),
+    (Tool::Search, &["WebSearch"]),
+    (Tool::Fetch, &["WebFetch"]),
+];
+
+/// What leads the name of a server's tool, `mcp__<server>__<tool>`.
+const SERVERS_TOOL: &str = "mcp__";
+
+/// The program's tools that `word` means, none where the list has no such
+/// word.
+fn tools(word: &str) -> Option<&'static [&'static str]> {
+    TOOLS
+        .iter()
+        .find(|(tool, _)| tool.word() == word)
+        .map(|(_, tools)| *tools)
+}
+
+/// Why a table cannot name the tool `name`, where [`TOOLS`] has no such
+/// word: in words that give the closest one, or the word for a tool that is
+/// named as the program names it, and the release that the list is for. A
+/// server's tool is refused too, since no table lists a server
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+pub fn tool_listed(name: &str) -> Result<(), String> {
+    if tools(name).is_some() {
+        return Ok(());
     }
+    if let Some((server, _)) = name
+        .strip_prefix(SERVERS_TOOL)
+        .and_then(|rest| rest.split_once("__"))
+    {
+        return Err(format!(
+            "`{name}` is a tool of the server `{server}`, which the stage does not list; an agent has each tool of the servers that it is given, with none of them named here"
+        ));
+    }
+    let words = TOOLS.map(|(tool, _)| tool.word());
+    let meant = TOOLS
+        .iter()
+        .find(|(_, tools)| tools.contains(&name))
+        .map(|(tool, _)| tool.word());
+    let closest = meant
+        .or_else(|| weir_policy::closest(name, words))
+        .map(|word| format!("; the closest is `{word}`"))
+        .unwrap_or_default();
+    let words = words.map(|word| format!("`{word}`")).join(", ");
+    Err(format!(
+        "`{name}` is no tool on flume's list for Claude Code {TOOLS_OF}{closest}; the list has {words}"
+    ))
 }
 
 /// flume's own servers, as its plugin gives them for `binary`.
@@ -286,8 +334,8 @@ pub fn given(holds: &Held, location: &Path, dir: &Path, own: &Path, binary: &Pat
     let mut names: Vec<&str> = holds
         .tools
         .iter()
-        .filter_map(|named| Tool::from_word(&named.name).ok())
-        .flat_map(tools)
+        .filter_map(|named| tools(&named.name))
+        .flatten()
         .copied()
         .collect();
     if !holds.subagents.is_empty() {
@@ -414,9 +462,9 @@ pub fn fragments() -> Vec<(String, String)> {
     .into_iter()
     .chain(CONSENTS.iter().map(|(_, key)| *key));
     let variables = [plugins::DIRS, settings::NO_AUTO_MEMORY];
-    let tools = Tool::ALL
-        .into_iter()
-        .flat_map(tools)
+    let tools = TOOLS
+        .iter()
+        .flat_map(|(_, tools)| *tools)
         .copied()
         .chain([SUBAGENTS, FINDER]);
     let parts = [
@@ -442,4 +490,46 @@ pub fn fragments() -> Vec<(String, String)> {
                 .map(|(what, words)| (what.to_string(), words.to_string())),
         )
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// session-contents' "A tool is named by flume's own word": the list has
+    /// each of flume's words and no other.
+    #[test]
+    fn each_of_flumes_words_is_on_the_list_of_tools() {
+        assert_eq!(TOOLS.map(|(tool, _)| tool), Tool::ALL);
+        for tool in Tool::ALL {
+            assert_eq!(tool_listed(tool.word()), Ok(()));
+        }
+    }
+
+    /// session-contents' "A misspelled tool", "No word of flume's", "A tool
+    /// that a later release has" and "A server's tool".
+    #[test]
+    fn a_tool_that_is_not_on_the_list_is_refused() {
+        let list =
+            "; the list has `shell`, `wait`, `skill`, `read`, `edit`, `write`, `search`, `fetch`";
+        for (name, closest) in [
+            ("serch", "; the closest is `search`"),
+            ("Search", "; the closest is `search`"),
+            ("Bash", "; the closest is `shell`"),
+            ("TaskStop", "; the closest is `wait`"),
+            ("NotebookEdit", ""),
+            ("mcp__docs", ""),
+        ] {
+            assert_eq!(
+                tool_listed(name),
+                Err(format!(
+                    "`{name}` is no tool on flume's list for Claude Code {TOOLS_OF}{closest}{list}"
+                )),
+            );
+        }
+        assert_eq!(
+            tool_listed("mcp__docs__find"),
+            Err("`mcp__docs__find` is a tool of the server `docs`, which the stage does not list; an agent has each tool of the servers that it is given, with none of them named here".into()),
+        );
+    }
 }

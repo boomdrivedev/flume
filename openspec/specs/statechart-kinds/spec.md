@@ -207,6 +207,35 @@ stage ended SHALL be ended once quiet (31, 112, 131, 175).
 - **WHEN** a stage's rule matches no file at the settle's head
 - **THEN** the stage ends stopped, and status names the rule and its pattern (175)
 
+### Requirement: A manual stage with another after it waits for a finish
+
+Where a manual stage of a statechart delivered and its pass does not take
+its top region to a final state, the stage SHALL end passed only once its
+caller finished it, whether its kind lands or not, a command stage among
+them. Until then no region SHALL move for it, and a retry with words SHALL
+run it again (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A manual stage before another
+
+- **WHEN** a statechart's manual stage with another after it delivers, flume starts again, its branch gains a commit, and its caller finishes the place, in a kind that lands and in one that does not
+- **THEN** no agent starts before the finish, status gives the place waiting on a finish of that session for `delivered` with `flume finish <place>` in its words, and the finish starts the next stage's session
+
+#### Scenario: Run again in place of the finish
+
+- **WHEN** the caller of such a place retries that session with words
+- **THEN** a fresh agent of it gets the words, and the place waits for a finish again once it delivers
+
+### Requirement: A run that lands and ends in a manual stage waits for a finish
+
+Where the stage that a top region ran last is manual and the kind lands,
+the place SHALL be submitted only once its caller finished that stage
+(`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A run that lands and ends in a manual stage
+
+- **WHEN** a statechart kind that lands, its last stage manual, reaches a final state in each top region
+- **THEN** nothing is submitted and the place waits on its caller's finish, which submits it; where that submission's failure takes the run back, the place waits for a finish again once the stage passed again, and the earlier failure takes the run nowhere meanwhile (111, 130, 176)
+
 ### Requirement: The run's end submits or waits
 
 Once every top region of a statechart holds a final state and no
@@ -215,6 +244,7 @@ submitted as after a last stage's delivery, or end where it holds no
 change against its base, and one whose kind does not
 land SHALL end done with no caller's word, or wait for that word where
 the stage that a top region ran last is manual (111, 114, 130, 176).
+Either SHALL first wait on its caller where an amendment has reached no agent.
 
 #### Scenario: Persona passes and is submitted
 
@@ -240,6 +270,11 @@ the stage that a top region ran last is manual (111, 114, 130, 176).
 
 - **WHEN** a kind that lands reaches a final state in each top region, and its branch holds no commit
 - **THEN** the place's work is over as `done` and the merge queue is asked for no submission
+
+#### Scenario: An amendment that no agent has
+
+- **WHEN** the engine scenario `amendments: a run that ended waits on its caller for one` amends a place of a landing statechart kind, and one of a kind that does not land, as the last session ends
+- **THEN** neither place is submitted or over, and each waits on its caller for the retry of its newest session
 
 ### Requirement: The submission's outcome is evidence
 
@@ -294,7 +329,7 @@ be refused, recording nothing, naming an agent that is not quiet and
 
 ### Requirement: A session of an entry that is over starts no agent
 
-A session whose stage no longer works at its entry SHALL start no agent, and a retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and the retry that runs each, `flume retry <place> --stage <session>`, or, where no entry works, each decision standing and its answer. Before a session starts, flume SHALL end each live agent of such a session as a stop with no force would, and the session SHALL wait, its count not begun, while one works on (30, 31, 49, 175).
+A session whose stage no longer works at its entry SHALL start no agent, but for an amendment or a word owed at the run's end, and any other retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and each one's `flume retry <place> --stage <session>`, or, with none, each standing decision and its answer. Before a session starts, flume SHALL end each live agent of such a one as an unforced stop would, and the session SHALL wait, uncounted, while one works.
 
 #### Scenario: A retry of an entry that is over
 
@@ -336,7 +371,7 @@ Each session SHALL have at most one run, a session that waits for room counting 
 #### Scenario: A waiting session of a passed stage
 
 - **WHEN** over the fakes, on a host of one agent, build's second session waits for room while its first works, and the first delivers so build passes under a join of `any`
-- **THEN** build's second session reads stopped, and the store holds its `RoomWaitEnded` before test's session's `StageStarted` (30, 70, 175)
+- **THEN** build's second session reads stopped, and the store holds its `StageStartDelayEnded` before test's session's `StageStarted` (30, 70, 175)
 
 ### Requirement: A command's exit is evidence
 
@@ -407,3 +442,45 @@ A place of a simple kind SHALL run by flume's own rules whatever statechart kind
 
 - **WHEN** a place of flume's own change@2 is settled by an engine built anew after a restart while its code stage repeats
 - **THEN** its next repetition, its verify stage and its submission run by flume's own rules, and no tick is made for it (21, 140, 177, S77)
+
+### Requirement: A run that waits for a manual stage's word takes a retry of it
+
+Where every top region holds a final state and the place waits for its
+caller's word of its manual last stage, a retry of that stage's session, an
+agent's, SHALL start one fresh agent of it with the retry's words. No region
+SHALL move for it, nothing SHALL be submitted meanwhile, and the place SHALL
+wait for the word again once the session delivers (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: Run again, then finished
+
+- **WHEN** the manual last stage of a kind that lands, of either format, delivers, its caller retries it with words, it delivers again, and its caller finishes the place
+- **THEN** the fresh agent gets the words, nothing is submitted before the finish, and the finish submits the place at the newer head
+
+#### Scenario: Run again, then finished on its question
+
+- **WHEN** that fresh agent commits and stops short needing an answer, and its caller finishes the place
+- **THEN** the place is submitted once
+
+#### Scenario: Run again where nothing lands
+
+- **WHEN** the manual last stage of a statechart that does not land is retried with words while the place waits for its caller's done
+- **THEN** the place waits on nobody while the agent works, and for the done again once it delivers
+
+### Requirement: A run that ended takes one retry for an amendment
+
+Where every top region holds a final state, no agent of the place is live, the place is not in the merge queue and an amendment has reached no agent, a retry of the newest session that ran an agent SHALL start one fresh agent of that session. No region SHALL move for it. Once that session delivers, the run's end SHALL be read again, so that a kind that lands is submitted. Where it ends in another way, the place SHALL wait on its caller.
+
+#### Scenario: A change whose verify is over
+
+- **WHEN** the engine scenario `amendments: a statechart run that ended takes the retry that status names` amends a place of a kind of three agent stages after its run ended, and runs the retry that status names
+- **THEN** the retry names the last stage's session, one fresh agent of it starts with the amendment at the end of its prompt, each region stays in its final state, and the place is submitted one time once the session delivers
+
+#### Scenario: Any other retry of an entry that is over
+
+- **WHEN** the engine scenario `amendments: a retry of an earlier session of a run that ended is refused` retries that place's first session
+- **THEN** it is refused naming the retry of the newest session, and no agent opens
+
+#### Scenario: The retried session stops short
+
+- **WHEN** the engine scenario `amendments: a retried session of a run that ended waits on its caller where it stops short` has that fresh agent stop short with found work
+- **THEN** the place is not submitted, no region moves, and the place waits on its caller with the agent's words

@@ -17,7 +17,7 @@
 use super::{Asked, AHEAD, GOOD_FOR};
 use crate::host::socket::Attached;
 use futures::future::BoxFuture;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 use weir_attach::HeadWords;
@@ -126,6 +126,17 @@ impl Ledgers {
         }
     }
 
+    /// The keys that stand now for each of `members` in the ledger of the
+    /// account `attached`, read anew once for all of them; or why it cannot
+    /// be read.
+    pub(crate) async fn standing(
+        &self,
+        attached: &Attached,
+        members: BTreeSet<String>,
+    ) -> Result<BTreeMap<String, Vec<StandingKey>>, String> {
+        self.copy(attached).await?.standing(members).await
+    }
+
     /// The copy of the ledger of the account `attached`, opened where it is
     /// not open yet.
     async fn copy(&self, attached: &Attached) -> Result<Arc<Copy>, String> {
@@ -180,6 +191,18 @@ impl Copy {
         stands_in(&ledger, asked)
     }
 
+    /// The keys that stand for each of `members` in the ledger, read anew.
+    pub(super) async fn standing(
+        &self,
+        members: BTreeSet<String>,
+    ) -> Result<BTreeMap<String, Vec<StandingKey>>, String> {
+        let ledger = self.read().await?;
+        members
+            .into_iter()
+            .map(|member| Ok((member.clone(), standing_in(&ledger, &member)?)))
+            .collect()
+    }
+
     /// The ledger under the newest head that the copy took. A take that
     /// does not reach the cloud leaves the last head in use; a head that
     /// weir refused, now or before, leaves the ledger unread.
@@ -202,21 +225,27 @@ impl Copy {
 /// Whether the touch of `asked` is by a key that stands for its member at
 /// the head of `ledger`.
 fn stands_in(ledger: &Ledger, asked: &Asked) -> Result<(), Unstanding> {
-    let unread = |why: String| Unstanding::Ledger(why);
     let Some(domain) = ledger.domain() else {
-        return Err(unread("the ledger holds no entry".into()));
+        return Err(Unstanding::Ledger("the ledger holds no entry".into()));
     };
-    let answer = ledger
-        .keys(&Principal::Member(asked.member.clone()), At::Head)
-        .map_err(|behind| unread(behind.to_string()))?;
-    // An event that this reader does not know can be the end of the key.
-    if let Some(stop) = answer.stale {
-        return Err(unread(stop.to_string()));
-    }
-    if touched(domain, &answer.value, asked) {
+    let keys = standing_in(ledger, &asked.member).map_err(Unstanding::Ledger)?;
+    if touched(domain, &keys, asked) {
         Ok(())
     } else {
         Err(Unstanding::Touch)
+    }
+}
+
+/// The keys that stand for `member` at the head of `ledger`, or why it cannot
+/// say.
+fn standing_in(ledger: &Ledger, member: &str) -> Result<Vec<StandingKey>, String> {
+    let answer = ledger
+        .keys(&Principal::Member(member.to_string()), At::Head)
+        .map_err(|behind| behind.to_string())?;
+    // An event that this reader does not know can be the end of the key.
+    match answer.stale {
+        Some(stop) => Err(stop.to_string()),
+        None => Ok(answer.value),
     }
 }
 

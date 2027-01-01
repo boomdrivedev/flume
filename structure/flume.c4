@@ -24,6 +24,7 @@ model {
           'crates/flume/src/served.rs',
           'crates/flume/src/kept_status.rs',
           'crates/flume/src/host/follows.rs',
+          'crates/flume/src/host/member_messages.rs',
           'crates/flume/src/host/relays/**',
           'crates/flume/src/host/repositories.rs',
           'crates/flume/src/host/socket.rs',

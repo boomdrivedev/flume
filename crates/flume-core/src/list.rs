@@ -108,6 +108,13 @@ impl Engine {
         let on_branch = Engine::on_branch_count_in(every, held);
         let state = state_words(held, at, self.asking(held), on_branch);
         let waits_on = waits_on(held, &state, on_branch);
+        let state = match held.phase {
+            Phase::Live => {
+                let of = self.elaboration_status(held, false);
+                crate::elaborations::state_with(state, of.as_ref())
+            }
+            _ => state,
+        };
         (state, waits_on)
     }
 
@@ -223,7 +230,7 @@ pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) 
         .any(|stage| stage.state == StageState::WaitingForRoom)
     {
         Some(WaitsOn::Host)
-    } else if state == "submitted"
+    } else if state.split(crate::line::SEPARATOR).next() == Some("submitted")
         || (base_place(&held.place.kind) && (held.take.open() || held.contested.is_some()))
     {
         Some(WaitsOn::MergeQueue)

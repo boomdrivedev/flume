@@ -6,8 +6,9 @@
 //! asks (status-reads-each-fact-where-it-lives-and-changes-nothing). A
 //! stage's end keeps only what was reported at that moment.
 
+use crate::drive::CloseFacts;
 use crate::{
-    drive::{Answers, QuestionSet},
+    drive::{Amendment, Answers, QuestionSet},
     is_address, Binding, Contester, ControlAnswerFacts, Declared, Forecast, Given, Holds, Identity,
     Kind, KindFrom, KindIdentity, KindSettings, LabelHeld, MergeStatusFacts, MoveAnswerFacts,
     PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness, RepositoryName, Revision,
@@ -83,6 +84,11 @@ pub struct HeldState {
     /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uncarried: Vec<UncarriedStart>,
+    /// Each amendment of the place's unit that flume keeps, in the order of
+    /// the drive's store, with the runs whose agents have it
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<AmendmentHeld>,
     /// Each terminal a start of the place's opened its agent in, each
     /// once, as it was first opened in, so the place is tidied in each
     /// whatever later starts of its stages record
@@ -144,6 +150,11 @@ pub struct HeldState {
     /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     #[serde(default, skip_serializing_if = "TakeHeld::is_empty")]
     pub take: TakeHeld,
+    /// The close of the elaboration that the place runs, none while it is
+    /// open and for a place of no elaboration
+    /// (an-elaboration-stays-open-until-it-is-closed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<ClosedHeld>,
     /// Each start's hold over its processes, an agent's and a run's, in
     /// order, each kept until the host answers its end ended, so an end
     /// survives a restart and a start its stage's next start replaced. An
@@ -192,12 +203,15 @@ pub enum CallerAsk {
         by: Option<String>,
         forced: bool,
     },
-    /// A finish of the conversation of the stage at its index.
+    /// A finish of the conversation of the stage at its index, or, with the
+    /// facts of a `close`, the close of the elaboration that the place runs,
+    /// whose stage is none where nothing of the place started yet.
     Finish {
-        stage: usize,
+        stage: Option<usize>,
         words: Option<String>,
         by: Option<String>,
         forced: bool,
+        close: Option<CloseFacts>,
     },
     /// The run of the stage at its index ended well, and these are its
     /// agent's last words, which the run's end alone says.
@@ -217,6 +231,9 @@ pub enum CallerAsk {
     /// The merge queue names these entries beside the outcome of the place's
     /// submission.
     Entries(Vec<Contester>),
+    /// The earlier submission `submit`, whose end this write tells, held the
+    /// commit `sent`.
+    EarlierSent { submit: u32, sent: Revision },
     /// The member's move `id` is answered, which ends its claim.
     MoveAnswered { id: String, answer: MoveAnswerFacts },
     /// The live control `id` of the place is answered.
@@ -361,6 +378,19 @@ pub struct ChartHeld {
     /// last write, so a wait reads them from held state alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<DecisionHeld>,
+    /// The manual stages at work in `state` whose pass takes their region to a
+    /// final state, by their paths, as the engine read them at its last write.
+    /// Such a stage passes once it delivered, and its place waits for its
+    /// caller's word at the run's end; any other waits for it where it is
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last: Vec<String>,
+    /// The session that a retry took up again after the run's end, by its
+    /// name, so that an agent has each amendment or its caller's words: it
+    /// works though its entry is over, until the place is submitted or a
+    /// region moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<String>,
 }
 
 /// A decision standing: the live region whose state carries it, that
@@ -694,6 +724,41 @@ pub struct UncarriedStart {
     pub words: String,
 }
 
+/// An amendment of the unit's words that the place keeps, whole and as it
+/// came.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmendmentHeld {
+    pub amendment: Amendment,
+    /// When it was kept.
+    pub kept_at: Seconds,
+    /// Whether the work was in the merge queue, or on its way there, when it
+    /// was kept, so that the work can land without it.
+    pub queued: bool,
+    /// Each run whose agent has it, in the order that they got it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<AmendmentReceipt>,
+}
+
+/// A run whose agent has an amendment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmendmentReceipt {
+    pub stage: String,
+    /// The number of its start, which each resume of it keeps.
+    pub start: u32,
+    pub by: AmendmentBy,
+    pub at: Seconds,
+}
+
+/// How an agent got an amendment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AmendmentBy {
+    /// It confirmed the amendment's message.
+    Message,
+    /// It received the prompt, or the answer, that held the amendment.
+    Prompt,
+}
+
 /// How long a place waits on its caller before it is stalled, when its launch sets no bound
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 pub const STALL_AFTER: Seconds = 5 * 60;
@@ -708,6 +773,20 @@ impl HeldState {
     /// (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
     pub fn unready(&self) -> bool {
         self.readiness.failed().is_some() && !self.place.kind.starts_unready
+    }
+
+    /// Whether the stage at `index` is the place's first: a simple kind's
+    /// first, or a session of the first entry of the stage that a
+    /// statechart's place entered first.
+    pub fn first_stage(&self, index: usize) -> bool {
+        let entered = |index: usize| {
+            let session = self.stages.get(index)?.session.as_ref()?;
+            Some((&session.stage, session.entry))
+        };
+        match self.chart {
+            Some(_) => entered(index).is_some_and(|entry| entered(0) == Some(entry)),
+            None => index == 0,
+        }
     }
 
     /// The declaration of the stage at `index`: a session's own, else its
@@ -769,6 +848,70 @@ pub struct WaitingOn {
     /// let go, once a settle recorded it. None for any other move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<SessionClosed>,
+    /// For a retry of a stage whose agent was lost, or never began, or whose
+    /// command's run failed, because the computer stopped or its user signed
+    /// out, which of the two. None
+    /// for every other reason and any other move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_off_by: Option<CutOff>,
+}
+
+/// What cut a stage's agent or its command off, which is no fault of its work:
+/// the computer stopped, or its user signed out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutOff {
+    ComputerStopped,
+    UserSignedOut,
+}
+
+/// The work of a stage that a stop cuts off: its agent's, or its command's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageWork {
+    Agent,
+    Command,
+}
+
+impl CutOff {
+    /// The words that the end of a stage so cut off closes with, and that its
+    /// question says to a person: of `work` that had `begun`, or of one that
+    /// had not.
+    pub fn words(self, work: StageWork, begun: bool) -> &'static str {
+        use StageWork::{Agent, Command};
+        match (self, work, begun) {
+            (CutOff::ComputerStopped, Agent, true) => {
+                "The computer restarted while the agent was at work."
+            }
+            (CutOff::ComputerStopped, Agent, false) => {
+                "The computer restarted before the agent began."
+            }
+            (CutOff::ComputerStopped, Command, true) => {
+                "The computer restarted while the command ran."
+            }
+            (CutOff::ComputerStopped, Command, false) => {
+                "The computer restarted before the command began."
+            }
+            (CutOff::UserSignedOut, Agent, true) => "You signed out while the agent was at work.",
+            (CutOff::UserSignedOut, Agent, false) => "You signed out before the agent began.",
+            (CutOff::UserSignedOut, Command, true) => "You signed out while the command ran.",
+            (CutOff::UserSignedOut, Command, false) => "You signed out before the command began.",
+        }
+    }
+
+    /// What `words`, those that an end closed with, say cut the work off; none
+    /// for any other words.
+    pub fn of_words(words: &str) -> Option<CutOff> {
+        let says = |of: &CutOff| {
+            [StageWork::Agent, StageWork::Command].iter().any(|work| {
+                [true, false]
+                    .iter()
+                    .any(|begun| of.words(*work, *begun) == words)
+            })
+        };
+        [CutOff::ComputerStopped, CutOff::UserSignedOut]
+            .into_iter()
+            .find(says)
+    }
 }
 
 impl WaitingOn {
@@ -781,6 +924,8 @@ impl WaitingOn {
     pub fn move_words(&self) -> String {
         match (self.act, &self.stage) {
             (Act::Done, _) => "done".into(),
+            (Act::Finish, Some(stage)) => format!("a finish of {stage}"),
+            (Act::Finish, None) => "a finish".into(),
             (Act::Answer, _) => "a person's answer to its agent's dialog".into(),
             (Act::Decide, Some(region)) => format!("an answer to the decision at {region}"),
             (Act::Decide, None) => "an answer to a decision".into(),
@@ -817,6 +962,9 @@ pub enum Act {
     /// A caller's ask that a base place take its base in through the
     /// merge queue.
     Take,
+    /// A person's asking back on an agent's question, which ends it with no
+    /// answer.
+    AskBack,
 }
 
 /// Why a place waits on its caller.
@@ -829,6 +977,10 @@ pub enum Waits {
     /// A stage ended short needing an answer, or having found work that
     /// sends the place back to no fix round before it.
     Answer,
+    /// A stage with a source of its context that flume could not read, which
+    /// flume asks again by itself
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    Context,
     /// A stage whose agent was lost (a-lost-stage-waits-for-its-caller).
     Lost,
     /// A stage whose prompt was never begun.
@@ -850,8 +1002,16 @@ pub enum Waits {
     /// refused it, or its records hold nothing of it. The wait's words say
     /// which.
     Submission,
-    /// The last stage delivered, and the kind does not land.
+    /// A manual stage delivered. The last one of a kind that does not land
+    /// waits for its caller's done, and that of one that lands for the finish
+    /// that has it submitted. A statechart's with another after it waits for
+    /// the finish that has the place go on
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
     Delivered,
+    /// The work is done but for an amendment that no agent of the place has:
+    /// a retry of the newest stage that ran an agent gives it to one
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+    Amendment,
     /// A base place with no place on its branch live, whose submission
     /// its caller has not asked for
     /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
@@ -1092,6 +1252,10 @@ pub struct AnswerClaim {
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
+    /// The amendments that the words handed to the agent kept open end with,
+    /// by their ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<String>,
 }
 
 /// An answer to a stop-short: the caller's words, the act they came by,
@@ -1126,6 +1290,12 @@ pub struct AnswerHeld {
 }
 
 impl AnswerHeld {
+    /// Whether it answers nothing: a person asked back, its words what they
+    /// asked and its `answers` what they had picked till then.
+    pub fn asks_back(&self) -> bool {
+        self.act == Act::AskBack
+    }
+
     /// Who gave the answer, in words: its giver's name, the terminal that it
     /// was typed in, or that it has no name.
     pub fn giver(&self) -> String {
@@ -2097,6 +2267,12 @@ pub struct PlaceRecord {
     /// caller gave none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launch_id: Option<String>,
+    /// The id of the elaboration that the place runs, as its offer named it.
+    /// None for a place that no elaboration started, whose own id then is
+    /// the correlation id of what its agents propose
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<String>,
     /// The head of the branch that the launch takes up, so a making that
     /// was cut off goes on from that commit. None for a launch that cuts
     /// its branch from its base.
@@ -2599,13 +2775,28 @@ pub struct Untaken {
     pub words: Option<String>,
 }
 
+/// The close of the elaboration that a place runs, as the first finish of
+/// the place that closed it holds it: whether the later stages of the place
+/// run, the entry of the claim store's log that its close is, who closed it,
+/// none where nobody gave a name, and when
+/// (an-elaboration-stays-open-until-it-is-closed).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClosedHeld {
+    pub later_stages: bool,
+    pub boom_entry: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub at: Seconds,
+}
+
 /// The person's round a stage that proposes waits on: when the start that
 /// proposed began, the resume's start for a resumed session, or 0 where its
 /// agent was lost before it came to the stage's end; since when
 /// the stage waits; the versions the last read gave waiting; the words of
-/// the last read that could not run, none once a read runs; and the entry
+/// the last read that could not run, none once a read runs; the entry
 /// of the newest act of the last round the stage took, none before it
-/// took one, so a round's end is taken once
+/// took one, so a round's end is taken once; and when it took that one,
+/// none while it waits on the next
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 /// every-act-of-flume-is-safe-to-repeat).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2618,6 +2809,8 @@ pub struct RoundHeld {
     pub unread: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Seconds>,
 }
 
 /// The start a stage's deliverable counts from, the first of the stage's
@@ -2725,6 +2918,12 @@ pub struct RoomWait {
     /// None for any other wait.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left: Option<Identity>,
+    /// Which source of the stage's context could not be read, in words, where
+    /// the stage waits for that and not for room: the place then waits on its
+    /// caller. The wait on the caller says it in flume's store
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
 }
 
 /// A stage's wait to carry the conversation of a start whose agent
@@ -2795,7 +2994,9 @@ pub struct LiveProcess {
 pub struct StageEnd {
     pub head: Option<Revision>,
     pub report: Option<String>,
-    /// A stop-short's words, whole.
+    /// A stop-short's words, whole; or, for a lost, never-begun or failed end,
+    /// those of [`CutOff::words`] where the computer's stop or its user's sign-out
+    /// made it.
     pub words: Option<String>,
     /// For a stop-short that asked its question as a set, the set, which
     /// `words` say as one text
@@ -3064,6 +3265,14 @@ pub struct StartHeld {
     /// while it was kept open. Zero is not written.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub answered: u32,
+    /// The amendments that its prompt held, by their ids: its agent has
+    /// them once it received the prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<String>,
+    /// The earlier starts of its stage whose conversation it goes on with,
+    /// by their numbers: what an agent of one of them has, its agent has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<u32>,
     /// Its agent hibernated: since when, why, and the account it ran
     /// under. None while it has not.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -3686,6 +3895,33 @@ pub struct SubmissionHeld {
     /// reads it again only after a time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_read: Option<Seconds>,
+    /// The submits in a row that got no answer, while flume asks again by
+    /// itself: none once one is answered, or once the place waits on its
+    /// caller for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<SubmitUnanswered>,
+    /// The commit that the submission holds: the one that flume sent, or
+    /// that the merge queue's record of the entry gave. None where neither
+    /// is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Revision>,
+    /// The caller retried the place past a landing that the forge refused,
+    /// whose entry the merge queue still holds: its landing ends the work
+    /// while the branch holds nothing more
+    /// (a-held-landing-that-lands-during-a-retry-ends-the-retry).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub past_refusal: bool,
+}
+
+/// The submits of one submission that got no answer, one after another.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmitUnanswered {
+    /// How many there were.
+    pub times: u32,
+    /// When the last one ended, by the host's clock.
+    pub at: Seconds,
+    /// What was said of the last one.
+    pub words: String,
 }
 
 /// One of the place's submissions that a later one followed before flume
@@ -3703,6 +3939,9 @@ pub struct EarlierSubmission {
     /// Its end once read, until that end is recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
+    /// The commit that it holds, as [`SubmissionHeld::sent`] has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Revision>,
 }
 
 impl SubmissionHeld {

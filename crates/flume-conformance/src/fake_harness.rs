@@ -1912,7 +1912,7 @@ impl HistoryHarness for FakeHistoryHarness {
 }
 
 /// The fake claim store, scripted for each claim store scenario as a
-/// store would stand: the origins it names, the rounds it answers and a
+/// store would stand: the repositories it serves, the rounds it answers and a
 /// read it cannot run.
 #[derive(Default)]
 pub struct FakeClaimStoreHarness {
@@ -1920,13 +1920,11 @@ pub struct FakeClaimStoreHarness {
 }
 
 impl FakeClaimStoreHarness {
-    /// `round` answered on the origin of the place `place`, made between
-    /// `between`.
-    fn made(&self, place: &str, round: RoundRead, between: (Seconds, Seconds)) -> Made {
-        let origin = FakeClaimStore::origin_of(place);
-        self.claims.answer(&origin, round.clone());
+    /// `round` answered on `origin`, made between `between`.
+    fn made(&self, origin: &str, round: RoundRead, between: (Seconds, Seconds)) -> Made {
+        self.claims.answer(origin, round.clone());
         Made {
-            origin,
+            origin: origin.into(),
             drive: "local".into(),
             round,
             between,
@@ -1945,36 +1943,30 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
         Served {
             repository: REPOSITORY.into(),
             drive: "local".into(),
-            place: "study--cache".into(),
-            origin: FakeClaimStore::origin_of("study--cache"),
         }
     }
 
     fn unserved(&self) -> Served {
-        self.claims.refuse_origin(
-            "study--elsewhere",
-            "no repository is registered for this folder",
-        );
+        self.claims
+            .refuse("/elsewhere", "no repository is registered for this folder");
         Served {
             repository: "/elsewhere".into(),
             drive: "local".into(),
-            place: "study--elsewhere".into(),
-            origin: String::new(),
         }
     }
 
     fn waiting(&self) -> Made {
-        self.made("study--waits", FakeClaimStore::waiting(&["a@1"]), (0, 0))
+        self.made("elb-waits", FakeClaimStore::waiting(&["a@1"]), (0, 0))
     }
 
     fn persons(&self) -> Made {
         self.claims.propose_by_person("b@1");
-        self.made("study--persons", FakeClaimStore::waiting(&["b@1"]), (0, 0))
+        self.made("elb-persons", FakeClaimStore::waiting(&["b@1"]), (0, 0))
     }
 
     fn accepted(&self) -> Made {
         self.made(
-            "study--accepted",
+            "elb-accepted",
             FakeClaimStore::accepted("ada", 12, 100, &["a@1"]),
             (100, 100),
         )
@@ -1990,7 +1982,7 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
             Some(("each place names ", "a drive", " when it is made")),
         );
         self.made(
-            "study--sent-back",
+            "elb-sent-back",
             FakeClaimStore::sent_back("ada", 14, 200, &["a@1"], vec![note]),
             (200, 200),
         )
@@ -2002,14 +1994,14 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
         let waits = FakeClaimStore::waiting(&["b@1"]);
         let made = Made {
             round,
-            ..self.made("study--behind", waits, (200, 200))
+            ..self.made("elb-behind", waits, (200, 200))
         };
         ("a@1".into(), made, "b@1".into())
     }
 
     fn withdrawn(&self) -> Made {
         self.made(
-            "study--withdrawn",
+            "elb-withdrawn",
             FakeClaimStore::withdrawn(16, 300, &["a@1"], "folded into b"),
             (300, 300),
         )
@@ -2017,11 +2009,11 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
 
     fn unreadable(&self) -> (String, String) {
         self.claims.cannot_read(Some("the store cannot be opened"));
-        (FakeClaimStore::origin_of("study--cache"), "local".into())
+        ("elb-cache".into(), "local".into())
     }
 
     fn sent(&self) -> SendMade {
-        let origin = FakeClaimStore::origin_of("study--cache");
+        let origin = "elb-cache";
         let note = |name: &str, paragraph: u64, words: &str, selected| {
             FakeClaimStore::sent_note(
                 name,
@@ -2031,7 +2023,7 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
                 words,
                 "ada",
                 selected,
-                Some(&origin),
+                Some(origin),
             )
         };
         let first = FakeClaimStore::sent("ada", 3712, 100, vec![note("note-a-1", 1, "why", None)]);

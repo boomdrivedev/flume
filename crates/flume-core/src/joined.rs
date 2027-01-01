@@ -12,7 +12,7 @@ use crate::machine::closing::Closing;
 use crate::machine::computer::{self, Documents};
 use crate::machine::materials::{self, Material};
 use crate::machine::setup::SETUP;
-use crate::machine::state::{OpenAct, PlaceState, Reads};
+use crate::machine::state::{OpenAct, PlaceState, Reads, StandingRead};
 use crate::machine::turn::{Given, Turn};
 use crate::machine::words::{Known, LiveSecrets};
 use crate::unread::UnreadPlace;
@@ -23,10 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// What reads the decisions that stand in a statechart, and whether its run
-/// is over ([`Reads::standing`]).
-pub type Standing =
-    Arc<dyn Fn(&Kind, &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> + Send + Sync>;
+/// What reads what stands in a statechart ([`Reads::standing`]).
+pub type Standing = Arc<dyn Fn(&Kind, &ChartHeld) -> Option<StandingRead> + Send + Sync>;
 
 /// Gives the time now, a new id of what causes a change, and the home folder
 /// of the host's user.
@@ -93,6 +91,11 @@ pub struct Read {
 /// A take that a look at the offers left: its launch, its lease's number and
 /// why.
 type LeftTake = (String, i64, String);
+/// A failure that passes, which stood in the way of an offer at a look: the
+/// offer's launch and the cause, with when the first of the looks that found it
+/// one after the other was. It names no lease, since a failure stands on while
+/// planning offers the launch at its next one.
+pub(crate) type Passing = ((String, Option<crate::Cause>), Seconds);
 
 /// A place that does not read, by its path, or by its id where that does not
 /// read either, and why.
@@ -207,6 +210,8 @@ pub struct HeldStates {
     unmade: Mutex<BTreeSet<String>>,
     /// The takes that the last look at each drive's offers left, and why.
     takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
+    /// The failures that pass which the last look at each drive's offers found.
+    passing: Mutex<BTreeMap<String, Vec<Passing>>>,
     /// What flume launches by itself and waited to, as its log said it.
     waits_told: Mutex<BTreeSet<String>>,
     /// The secrets of the starts of every place.
@@ -429,9 +434,31 @@ pub struct Writes {
 fn over(events: &[Event]) -> bool {
     events.iter().any(|event| match event {
         Event::V10PlaceEnded(ended) => matches!(ended.outcome, v10::Ended::Refused),
-        Event::WorktreeRemoved(_) | Event::PlaceTidied(_) => true,
+        Event::WorktreeRemoved(_) | Event::PlaceCleanedUp(_) => true,
         _ => false,
     })
+}
+
+/// The number of the newest lease of its launch that the place `state` took,
+/// which each event of it names from then on. A place of an elaboration alone
+/// takes a newer one in its own id, and its take is no event of its own, so
+/// the drive's offers say it. Where they cannot be read, the next look at them
+/// says it ([`Joined::goes_on_under`]).
+fn take_up_lease(drive: &dyn DriveStore, state: &mut PlaceState) {
+    let Some(lease) = state.lease.as_mut() else {
+        return;
+    };
+    if state.held.place.elaboration.is_none() {
+        return;
+    }
+    let Ok(Some(offer)) = drive.offer_of(&lease.launch) else {
+        return;
+    };
+    let mut taken = offer.leases.iter().rev();
+    let own = taken.find(|of| of.first_take().is_some_and(|take| take.place == state.id));
+    if let Some(of) = own {
+        lease.number = lease.number.max(of.number);
+    }
 }
 
 /// The materials of one place, which its events name.
@@ -477,7 +504,7 @@ impl Reads for Materials {
         None
     }
 
-    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> {
+    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<StandingRead> {
         (self.standing)(kind, chart)
     }
 }
@@ -778,6 +805,22 @@ impl Joined {
             .collect()
     }
 
+    /// The failures that pass which the last look at the offers of the drive
+    /// `drive` found, with since when each stands.
+    pub(crate) fn passing(&self, drive: &str) -> Vec<Passing> {
+        let passing = self.kept.passing.lock();
+        let passing = passing.unwrap_or_else(PoisonError::into_inner);
+        passing.get(drive).cloned().unwrap_or_default()
+    }
+
+    /// Keeps `found`, the failures that pass which a look at the offers of the
+    /// drive `drive` found, in the place of the look's before it.
+    pub(crate) fn keep_passing(&self, drive: &str, found: Vec<Passing>) {
+        let passing = self.kept.passing.lock();
+        let mut passing = passing.unwrap_or_else(PoisonError::into_inner);
+        passing.insert(drive.to_string(), found);
+    }
+
     /// Whether nobody was told yet that `what`, which flume launches by
     /// itself, waits.
     pub(crate) fn newly_waits(&self, what: &str) -> bool {
@@ -898,6 +941,7 @@ impl Joined {
         let Some(mut state) = built else {
             return Ok(None);
         };
+        take_up_lease(drive.as_ref(), &mut state);
         let seen = before.as_ref().map(|kept| kept.version);
         // What the process remembers of the place, from the turn whose events
         // now stand, or from the last read.
@@ -907,6 +951,15 @@ impl Joined {
             (None, None) => {}
         }
         Ok(Some(self.kept.keep_read(&of.id, version, state, seen)))
+    }
+
+    /// The state of the place `id` as the events of the store of `drive`
+    /// alone give it, whether or not this computer registers it; none where
+    /// that store has no launch of it.
+    pub(crate) fn stored(&self, drive: &str, id: &str) -> Result<Option<HeldState>, String> {
+        let events = self.drives.store(drive).events_of(id)?;
+        let built = PlaceState::build(drive, &events, &[], &self.materials(id));
+        Ok(built.map(|state| state.held))
     }
 
     /// The place's state from its events; none for a place that this
@@ -1172,6 +1225,27 @@ impl Joined {
 
     /// Forgets the place `id`, which its queue let go of, and removes the
     /// folder of its materials.
+    /// The place `id` goes on under the lease `number` of its launch, which it
+    /// took, so each later event of it names that number.
+    pub(crate) fn goes_on_under(&self, id: &str, number: i64) {
+        let mut all = self.kept.lock();
+        let Some(kept) = all.get_mut(id) else {
+            return;
+        };
+        if kept
+            .state
+            .lease
+            .as_ref()
+            .is_some_and(|of| of.number < number)
+        {
+            let mut state = PlaceState::clone(&kept.state);
+            if let Some(lease) = state.lease.as_mut() {
+                lease.number = number;
+            }
+            kept.state = Arc::new(state);
+        }
+    }
+
     pub(crate) fn forget_place(&self, id: &str) {
         self.store.remove(&PlaceId::new(id));
         self.kept.forget(id);

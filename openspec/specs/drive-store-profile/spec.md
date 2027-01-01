@@ -205,16 +205,16 @@ The profile SHALL give each launch's offers, takes and declines from LiveStore's
 #### Scenario: Offers, takes and declines of a store of local
 
 - **WHEN** the test `the_profile_reads_offers_takes_and_declines_in_settled_order` opens a store of `local` speaking every version, brings planning's offer at lease 1, another host's take of it and an offer at lease 2 as its sync would, commits the host's own decline of lease 2, and reads the offers
-- **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the other host's take, and lease 2 holds the host's decline with its lack and words
+- **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the other host's take, and lease 2 holds the host's decline with its reason and words
 
 #### Scenario: Read again after an opening
 
 - **WHEN** the same store is shut, opened again and its offers read
 - **THEN** they are the same
 
-### Requirement: The profile takes version 5's event into no table
+### Requirement: The profile takes a decline into no table
 
-The profile SHALL take `v5.LaunchDeclined` into its event log and into no table, so the places that its tables give are the fold's whatever declines the store holds (`each-event-of-a-place-holds-its-own-facts`).
+The profile SHALL take `v5.LaunchDeclined` and `v10.LaunchDeclined` into its event log and into no table, so the places that its tables give are the fold's whatever declines the store holds (`each-event-of-a-place-holds-its-own-facts`).
 
 #### Scenario: A place beside a decline
 
@@ -256,7 +256,7 @@ The profile SHALL take the name of each event that it selects from the store's l
 #### Scenario: The profile's selections held to the definition
 
 - **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read, with version 9's four events of a delivery and `v9.PlaceLaunched` passed over
-- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v9.MergeRequested` and `v9.MergeCancelRequested`; `v9.MergeStatusChanged`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; `v1.LaunchOffered`, `v7.LaunchOffered`, `v9.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v10.PlaceLaunched`; and the check names nothing of any
+- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v9.MergeRequested` and `v9.MergeCancelRequested`; `v9.MergeStatusChanged`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; `v1.LaunchOffered`, `v7.LaunchOffered`, `v9.LaunchOffered`, `v10.LaunchOffered`, `v1.LeaseTaken`, `v5.LaunchDeclined` and `v10.LaunchDeclined`; and `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v10.PlaceLaunched`; and the check names nothing of any
 
 ### Requirement: The profile's tests search the store's log by generated names
 
@@ -274,7 +274,7 @@ The profile SHALL open each drive's store, flume host's and a test's alike, spea
 #### Scenario: A store as it opens
 
 - **WHEN** the test `the_drive_store_profile_passes_the_drive_store_scenarios` opens a store of `local` through `profiles::drive_store`
-- **THEN** it speaks versions 1 to 10, and takes a `v3.PlaceLaunched`, a `v4.Delivery`, a `v5.LaunchDeclined` and a `v8.StageStarted`
+- **THEN** it speaks versions 1 to 10, and takes a `v3.PlaceLaunched`, a `v4.Delivery`, a `v10.LaunchDeclined` and a `v8.StageStarted`
 
 ### Requirement: The store takes each event of the pinned set
 
@@ -316,6 +316,15 @@ The profile SHALL give a `v9.LaunchOffered` as it gives the two older forms, in 
 
 - **WHEN** the test `an_offer_of_version_9_is_given_with_its_planned_work` commits `v1.LaunchOffered` at lease 1 and `v9.LaunchOffered` of the same launch at lease 2 to a store of `local`, shuts it and opens it again
 - **THEN** the wait on the offers follows one row, of lease 2, and the store gives one launch, at lease 2, with the planned work that the offer names
+
+### Requirement: A store of the older versions reads by their names
+
+An event of versions 1 to 9 SHALL keep the name that it has there, such as `v3.RoomWaitBegan`, and a store that holds such events SHALL give what they mean.
+
+#### Scenario: A store of version 9's names
+
+- **WHEN** the test `a_store_of_version_9_with_the_older_names_still_reads` commits a `v3.PlaceLaunched`, two `v3.RoomWaitBegan`, a `v3.RoomWaitEnded`, a `v9.LaunchOffered` and a `v5.LaunchDeclined` to a store of `local`, shuts it and opens it again
+- **THEN** the store gives the place with one wait ended and one open, and the launch's offer with the decline
 
 ### Requirement: The tables take a place of the older forms through its next acts
 

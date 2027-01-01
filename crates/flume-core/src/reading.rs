@@ -428,6 +428,13 @@ impl Engine {
         if !held.declared(index).proposes() {
             return None;
         }
+        self.last_boom_entry(held)
+    }
+
+    /// Boom's last log entry on the place's drive now, or the words of a read
+    /// that could not run; none where the place's binding names no claims
+    /// profile.
+    pub(crate) fn last_boom_entry(&self, held: &HeldState) -> Option<BoomEntry> {
         let profile = held.place.binding.claims.as_deref()?;
         let drive = crate::drive::drive_of(&held.place);
         let after = self
@@ -638,8 +645,8 @@ impl Engine {
         }
     }
 
-    /// The person's round on the origin that the place `held` holds keeps,
-    /// read once through the claims profile its binding names, or why it
+    /// The person's round on what the place `held` proposed, by the origin
+    /// that it keeps and its correlation id, read once through the claims profile its binding names, or why it
     /// cannot be read.
     pub(crate) fn round_of(&self, held: &HeldState, bound: &Bound) -> RoundRead {
         let place = &held.place;
@@ -647,7 +654,8 @@ impl Engine {
             (None, _) => RoundRead::CouldNotRead {
                 reason: "the place keeps no origin of its claims".into(),
             },
-            (Some(origin), Some(claims)) => claims.round(origin, &place.drive),
+            (Some(_), Some(claims)) => crate::proposed::round_on(claims.as_ref(), held)
+                .unwrap_or(RoundRead::Waiting { versions: vec![] }),
             (Some(_), None) => RoundRead::CouldNotRead {
                 reason: format!(
                     "{} binds no claims profile to read the round through",

@@ -11,7 +11,9 @@
 //! merge queue so no later settle is given it. An outcome a settle could
 //! not act on is left unconfirmed for the next
 //! (flume-confirms-an-outcome-only-once-it-acted-on-it). A landing makes
-//! the work over. A failure or a conflict starts the kind's fix round, as
+//! the work over where the base then holds each change of the branch and no
+//! stage goes on; else the head is submitted too, once the place's stages
+//! are over ([`Engine::work_left`]). A failure or a conflict starts the kind's fix round, as
 //! found work from its last stage does where the fix round is a stage
 //! before it, and every going-back counts together up to the kind's
 //! bound. A withdrawal, and a landing before flume submits, are read from
@@ -77,14 +79,17 @@
 //! place moves
 //! (a-key-the-tree-does-not-bear-out-holds-the-branch).
 
+use crate::amendments::{holds_the_end, refuses_submission};
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
-    After, BackInQueue, BranchHoldRead, Claimed, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
-    LandingHeld, LeftTakeEnded, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith,
-    ReadAfterRefusal, RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn,
-    UnheldEnded, VerdictGiven, WorkFound, WorkOver, GONE,
+    After, BackInQueue, BranchHoldRead, Claimed, EarlierEnd, EarlierEnded, HeadDue, InboxRead,
+    InboxUnread, LandedBehind, LandingHeld, LeftBaseMergeEnded, MadeBeforeTheEnd, NewerFollowed,
+    NoAnswer, NothingHeld, OverWith, ReadAfterRefusal, RequestReadAgain, StaysOpen,
+    SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded, VerdictGiven, WorkFound, WorkOver,
+    GONE,
 };
 use crate::machine::words::{check_name, of_host};
+use crate::sending::may_send;
 use crate::start::Starts;
 use crate::subject::{subject_by, turns_on_default};
 use crate::Engine;
@@ -96,6 +101,20 @@ use std::sync::{Arc, Mutex};
 /// in, from its submit or its last read, before it reads it again
 /// (a-host-fetches-only-for-an-act-even-under-load).
 pub(crate) const REQUEST_AGAIN: Seconds = 5 * 60;
+
+/// How long flume waits after each submit in a row that got no answer before
+/// it asks again, the first a minute. Once one submit more than there are
+/// waits got no answer, the place waits on its caller.
+const SUBMIT_AGAIN: [Seconds; 4] = [60, 5 * 60, 15 * 60, 30 * 60];
+
+/// When flume asks again for the submission that got no answer; none where
+/// none is so.
+pub(crate) fn submits_again_at(ours: &SubmissionHeld) -> Option<Seconds> {
+    let unanswered = ours.unanswered.as_ref()?;
+    let waited = usize::try_from(unanswered.times.saturating_sub(1)).unwrap_or(usize::MAX);
+    let wait = SUBMIT_AGAIN[waited.min(SUBMIT_AGAIN.len() - 1)];
+    Some(unanswered.at + wait)
+}
 
 /// The end of a landing place that holds no change against its base.
 struct NothingLeft {
@@ -162,7 +181,11 @@ impl Engine {
         let across = self.read_branch(held, queue.as_ref());
         let newest = match on_base(&place.base, across.clone()) {
             SubmissionRead::Found { submission } => Some(submission),
-            SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
+            SubmissionRead::None => None,
+            SubmissionRead::CouldNotRead { .. } => {
+                self.queue_unread(id);
+                None
+            }
         };
         if let Some(commit) = newest
             .as_ref()
@@ -174,12 +197,18 @@ impl Engine {
         match own_read(held, across) {
             SubmissionRead::CouldNotRead { .. } => false,
             SubmissionRead::Found { submission } => match &submission.state {
-                SubmissionState::Landed { commit } if submission.target == place.base => self.over(
-                    id,
-                    Over::Landed {
-                        commit: commit.clone(),
-                    },
-                ),
+                SubmissionState::Landed { commit } if submission.target == place.base => {
+                    self.landed(held, queue.as_ref(), &submission, commit)
+                        || (read_all
+                            && !is_ours(ours, &submission)
+                            && self.unheld(held, queue.as_ref(), newest.as_ref()))
+                }
+                // An entry of the place's request at another commit than the
+                // one flume sent stands neither for its submission nor for
+                // its outcome, so the head is sent.
+                _ if of_another_commit(ours, &submission) => {
+                    self.ask(id, HeadDue).unwrap_or(false) || self.due(held, queue.as_ref())
+                }
                 // An entry the refused submit may have made, read while
                 // the place waits on its caller after the refusal, or one
                 // anybody sent, read while it waits because the merge
@@ -269,6 +298,169 @@ impl Engine {
         }
     }
 
+    /// The landing of `entry` on the place's base as `commit`, which makes the
+    /// work over where nothing of it is left ([`Engine::work_left`]). Else the
+    /// place goes on: the landing is its submission's end where the entry is
+    /// its own, and its head is submitted once its stages are over. A landing
+    /// while a stage runs ends nothing, whoever sent the entry, since the
+    /// stage's commits come yet. While the head or the worktree cannot be
+    /// read, nothing is done. True when it changed something
+    /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+    fn landed(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+        entry: &Submission,
+        commit: &Revision,
+    ) -> bool {
+        let (ours, id) = (&held.submission, &held.place.id);
+        let own = is_ours(ours, entry);
+        if !(own && runs_again(held)) {
+            let at = entry.head.as_ref().or(ours.sent.as_ref().filter(|_| own));
+            match self.work_left(held, queue, at) {
+                Err(reason) => {
+                    self.landing_unread(id, &reason);
+                    return false;
+                }
+                Ok(false) => {
+                    let commit = commit.clone();
+                    return self.over(id, Over::Landed { commit });
+                }
+                Ok(true) => {}
+            }
+        }
+        let wrote = match own {
+            true => {
+                self.taken_in(id, entry);
+                let behind = LandedBehind {
+                    was: Some(entry.id.clone()),
+                    commit: commit.clone(),
+                };
+                self.ask(id, behind).unwrap_or(false)
+            }
+            false => false,
+        };
+        wrote || self.ask(id, HeadDue).unwrap_or(false) || self.due(held, queue)
+    }
+
+    /// Says once in flume's log why nothing follows from a landing of the
+    /// place `id`.
+    fn landing_unread(&self, id: &PlaceId, reason: &str) {
+        let words = format!(
+            "whether a landing of the place {id} holds its whole branch is not known: {reason}"
+        );
+        if self.lapses.first(&id.0, &words) {
+            self.log(&words);
+        }
+    }
+
+    /// Whether work of the live place is left once an entry at the commit `at`
+    /// landed: a stage goes on ([`Engine::stage_goes_on`]), or the branch holds more
+    /// ([`Engine::holds_more`]); or why that cannot be read.
+    fn work_left(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+        at: Option<&Revision>,
+    ) -> Result<bool, String> {
+        Ok(self.stage_goes_on(held)? || self.holds_more(held, queue, at)?)
+    }
+
+    /// Whether a stage of the live place goes on, so that no landing ends the
+    /// work, or why its worktree cannot be read. A stage that runs, or that
+    /// comes with no move of the caller's, does: its agent may have written
+    /// what no commit holds yet. One that waits on the caller does only while
+    /// the worktree holds a file that is changed or new. Read at each settle,
+    /// since nothing of it is written.
+    fn stage_goes_on(&self, held: &HeldState) -> Result<bool, String> {
+        if !stages_to_come(held) {
+            return Ok(false);
+        }
+        if crate::status::waiting_on(held, None).is_none() {
+            return Ok(true);
+        }
+        let place = &held.place;
+        match self.bound(place)?.place.read(&place.place_ref()) {
+            PlaceRead::Live { holds, .. } => {
+                Ok(!holds.uncommitted.is_empty() || !holds.untracked.is_empty())
+            }
+            PlaceRead::Gone => Ok(false),
+            PlaceRead::CouldNotRead { reason } => Err(format!(
+                "the worktree of {} could not be read: {reason}",
+                place.id
+            )),
+        }
+    }
+
+    /// The commit that the place's own submission was made at: the one that
+    /// flume sent, else the head that the merge queue's record of the entry
+    /// names, as of a submission that an older flume made. None where the
+    /// record names none, or why it cannot be read.
+    fn made_at(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+    ) -> Result<Option<Revision>, String> {
+        let (ours, place) = (&held.submission, &held.place);
+        if ours.sent.is_some() {
+            return Ok(ours.sent.clone());
+        }
+        let read = match &ours.id {
+            Some(id) => queue.read_entry(&place.repository, &place.base, id),
+            None => own_read(
+                held,
+                queue.read_submission(&place.repository, &place.branch),
+            ),
+        };
+        match read {
+            SubmissionRead::Found { submission } if is_ours(ours, &submission) => {
+                Ok(submission.head)
+            }
+            SubmissionRead::Found { .. } | SubmissionRead::None => Ok(None),
+            SubmissionRead::CouldNotRead { reason } => Err(format!(
+                "the entry of {} could not be read: {reason}",
+                place.branch
+            )),
+        }
+    }
+
+    /// Whether the place's branch holds a change that its base lacks once an
+    /// entry at the commit `at` landed, or why its head cannot be read. A
+    /// merge queue may write the commit anew, so the changes say it and never
+    /// the commit's name alone, as they do when the branch is removed
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it). What the
+    /// entry itself held landed with it, whatever this host's copy of the
+    /// base holds yet. A branch that is gone holds nothing more, and an entry
+    /// whose commit nobody knows is taken as one of the head.
+    pub(crate) fn holds_more(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+        at: Option<&Revision>,
+    ) -> Result<bool, String> {
+        let place = &held.place;
+        let Some(at) = at else {
+            return Ok(false);
+        };
+        let head = self.may_come(held, queue).map_err(|reason| {
+            format!("the head of {} could not be read: {reason}", place.branch)
+        })?;
+        let Some(head) = head.filter(|head| head != at) else {
+            return Ok(false);
+        };
+        let repository = &place.repository;
+        let landed_whole = self.history.same_files(repository, &head, at) == Some(true)
+            || self.history.merge_base(repository, &head, at).as_ref() == Some(&head);
+        if landed_whole || self.nothing_left(held, queue).is_some() {
+            return Ok(false);
+        }
+        // The place seam judges the branch that stands on this host, which a
+        // base place's that lives on a remote may not be.
+        let judged = !base_place(&place.kind)
+            || self.history.head(repository, &place.branch).as_ref() == Some(&head);
+        Ok(!judged || self.kept_head(place).is_some())
+    }
+
     /// The newest submission of the place's branch as a settle reads it:
     /// what flume host heard of it, with at most one ask. Where nothing is
     /// heard, the merge queue is asked for a place with something submitted.
@@ -352,6 +544,7 @@ impl Engine {
             || ours.submitting
             || ours.before.as_ref() != Some(&newest.id)
             || held.live_start().is_some()
+            || self.stage_goes_on(held) != Ok(false)
         {
             return None;
         }
@@ -370,7 +563,8 @@ impl Engine {
     /// The own one's end is told as an earlier submission's by the same
     /// write, and the live one is then one submission more, so each end
     /// keeps its own number; where the own one has no end to tell, its
-    /// number passes to the live one. An own entry landed ends the work.
+    /// number passes to the live one. An own entry landed ends the work
+    /// where the branch holds nothing more.
     /// True when it wrote something
     /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
     fn follow_newer(&self, held: &HeldState, queue: &dyn MergeQueue, newest: &Submission) -> bool {
@@ -387,11 +581,22 @@ impl Engine {
         }
         let end = match (&ours.id, &ours.request) {
             (Some(id), _) => match queue.read_entry(&place.repository, &place.base, id) {
-                SubmissionRead::CouldNotRead { .. } => return false,
+                SubmissionRead::CouldNotRead { .. } => {
+                    self.queue_unread(&place.id);
+                    return false;
+                }
                 SubmissionRead::None => None,
                 SubmissionRead::Found { submission } => {
                     if let Some(commit) = landed_on(&submission, &place.base) {
-                        return self.over(&place.id, Over::Landed { commit });
+                        let at = submission.head.as_ref().or(ours.sent.as_ref());
+                        match self.holds_more(held, queue, at) {
+                            Ok(false) => return self.over(&place.id, Over::Landed { commit }),
+                            Ok(true) => {}
+                            Err(reason) => {
+                                self.landing_unread(&place.id, &reason);
+                                return false;
+                            }
+                        }
                     }
                     match ended_as(queue, place, &submission.state) {
                         Some(verdict) => Some((id.clone(), verdict)),
@@ -436,7 +641,10 @@ impl Engine {
         let entry = match (newest.filter(|newest| is_ours(ours, newest)), &ours.id) {
             (Some(newest), _) => Some(newest.clone()),
             (None, Some(id)) => match queue.read_entry(&place.repository, &place.base, id) {
-                SubmissionRead::CouldNotRead { .. } => return false,
+                SubmissionRead::CouldNotRead { .. } => {
+                    self.queue_unread(&place.id);
+                    return false;
+                }
                 SubmissionRead::None => None,
                 SubmissionRead::Found { submission } => Some(submission),
             },
@@ -562,6 +770,7 @@ impl Engine {
     fn collect(&self, id: &PlaceId, queue: &dyn MergeQueue, place: &PlaceRef) -> Collected {
         match queue.inbox(place) {
             Inbox::CouldNotRead { reason } => {
+                self.queue_unread(id);
                 self.ask(id, InboxUnread { reason });
                 Collected::default()
             }
@@ -586,6 +795,11 @@ impl Engine {
                     let ours = &read.state.submission;
                     let acted = ours.request.is_some() && ours.verdict.is_some();
                     let earlier = ours.earlier.iter().any(|one| one.id == handed.submission);
+                    // Whether a request's entry holds the commit sent.
+                    let holds = match earlier {
+                        true => None,
+                        false => self.request_holds(&read.state, queue, &handed),
+                    };
                     let confirm = || {
                         if let Some(key) = &handed.key {
                             let _ = queue.confirm(place, key);
@@ -609,8 +823,11 @@ impl Engine {
                         if told {
                             confirm();
                         }
+                    } else if holds == Some(Err(())) {
+                        whole = false;
                     } else if !decides(ours, &handed.submission)
                         || acted
+                        || holds == Some(Ok(false))
                         || self.failed_past_a_newer(&read.state, queue, &handed.outcome)
                     {
                         confirm();
@@ -625,6 +842,28 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Whether the entry of an outcome `handed` to the place, whose request no
+    /// settle read taken in, holds the commit that flume sent; an error where
+    /// that cannot be read, and none for any other outcome.
+    fn request_holds(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+        handed: &Owed,
+    ) -> Option<Result<bool, ()>> {
+        let (ours, place) = (&held.submission, &held.place);
+        if ours.id.is_some() || !decides(ours, &handed.submission) {
+            return None;
+        }
+        Some(
+            match queue.read_entry(&place.repository, &place.base, &handed.submission) {
+                SubmissionRead::CouldNotRead { .. } => Err(()),
+                SubmissionRead::None => Ok(true),
+                SubmissionRead::Found { submission } => Ok(sent_as(ours, &submission)),
+            },
+        )
     }
 
     /// Whether `outcome`, the failure or the conflict of the place's own
@@ -663,7 +902,10 @@ impl Engine {
         let mut changed = false;
         for one in &held.submission.earlier {
             let end = match queue.read_entry(&place.repository, &place.base, &one.id) {
-                SubmissionRead::CouldNotRead { .. } => continue,
+                SubmissionRead::CouldNotRead { .. } => {
+                    self.queue_unread(&place.id);
+                    continue;
+                }
                 SubmissionRead::None => EarlierEnd::NoRecord,
                 SubmissionRead::Found { submission } => {
                     match ended_as(queue, place, &submission.state) {
@@ -731,7 +973,7 @@ impl Engine {
             }
         };
         let was = held.take.clone();
-        match self.ask(&place.id, LeftTakeEnded { was, verdict }) {
+        match self.ask(&place.id, LeftBaseMergeEnded { was, verdict }) {
             Some(true) => None,
             _ => Some("the take's end was not written".into()),
         }
@@ -802,7 +1044,10 @@ impl Engine {
             .as_ref()
             .and_then(|entry| landed_on(entry, &place.base))
         {
-            return Ok(Previous::Landed(commit));
+            let named = entry.as_ref().and_then(|entry| entry.head.as_ref());
+            if !self.holds_more(held, queue, named.or(ours.sent.as_ref()))? {
+                return Ok(Previous::Landed(commit));
+            }
         }
         let Some(id) = ours
             .id
@@ -816,6 +1061,7 @@ impl Engine {
             id,
             replaced: false,
             verdict: entry.and_then(|entry| ended_as(queue, place, &entry.state)),
+            sent: ours.sent.clone(),
         }))
     }
 
@@ -894,14 +1140,22 @@ impl Engine {
     /// that flume host's end cut off goes on: it waits on nothing else
     /// (each-wait-names-whom-or-what-it-waits-on). A place that its caller is
     /// dropping is not submitted: the settle that its drop runs first would
-    /// land the work given up (a-drop-or-a-done-makes-the-work-over). A request the merge queue holds for the place, not yet taken
-    /// in, is open and undecided, its base driven one round as an open
-    /// submission's is, so an intake there takes it in.
+    /// land the work given up (a-drop-or-a-done-makes-the-work-over). A
+    /// request the merge queue holds for the place, not yet taken in, is
+    /// open and undecided, its base driven one round as an open submission's
+    /// is, so an intake there takes it in.
     fn due(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
         let ours = &held.submission;
         let place = &held.place;
         let ending = crate::lock(&self.ending).contains(&place.id);
-        if ours.due && !ending && held.live_start().is_none() {
+        // One that waits until an agent has an amendment asks the merge queue
+        // for nothing, but where a submit that was cut off may stand there.
+        let waits = !ours.cut_off && holds_the_end(held);
+        if ours.due && !ending && !waits && held.live_start().is_none() {
+            // One that got no answer is asked again only after a while.
+            if submits_again_at(ours).is_some_and(|at| self.host.now() < at) {
+                return false;
+            }
             return self.submit(&place.id, false).is_ok();
         }
         if ours.request.is_some() && ours.id.is_none() && ours.verdict.is_none() {
@@ -948,10 +1202,10 @@ impl Engine {
     ///
     /// The base's records are read before any submit, the place's own
     /// read as a settle reads it: where they hold the branch landed on
-    /// the base, the place's work is over, landed, and nothing is
-    /// submitted. So a host that restarted, or a caller's retry carried
-    /// again, never submits anew a place whose submission landed while no
-    /// settle read it
+    /// the base, with nothing more on it ([`Engine::holds_more`]), the
+    /// place's work is over, landed, and nothing is submitted. So a host
+    /// that restarted, or a caller's retry carried again, never submits
+    /// anew a place whose submission landed while no settle read it
     /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
     /// A place that holds no change against its base, as
     /// [`Engine::nothing_left`] reads it before the claim, is never
@@ -966,6 +1220,10 @@ impl Engine {
     /// place's open entry was taken in from, that entry stays the place's
     /// submission; and a refusal is read against the base's records
     /// again, as [`Engine::refused_at_submit`] reads it.
+    ///
+    /// A place with an amendment that no agent has is not submitted, and its
+    /// work is not over as done: it waits on its caller's retry of a stage
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
     ///
     /// The same read says what became of the place's submission before this
     /// one, where flume holds no verdict of it: the claim's write tells the
@@ -1066,17 +1324,19 @@ impl Engine {
         let made_at = own.as_ref().and_then(|own| own.head.as_ref());
         let outdated = match made_at.filter(|_| cut_off) {
             Some(made_at) => self
-                .head_held(&held.place, queue.as_ref())
+                .made_of_another(&held, made_at, queue.as_ref())
                 .map_err(|reason| {
                     let branch = &held.place.branch;
                     unread(format!("the head of {branch} could not be read: {reason}"))
-                })?
-                .is_some_and(|now| now != *made_at),
+                })?,
             None => false,
         };
         if let Some(entry) = &own {
             if let Some(commit) = landed_on(entry, &held.place.base) {
-                if !outdated || self.nothing_left(&held, queue.as_ref()).is_some() {
+                let own = is_ours(&held.submission, entry);
+                let sent = held.submission.sent.as_ref().filter(|_| own);
+                let more = self.work_left(&held, queue.as_ref(), entry.head.as_ref().or(sent));
+                if !more.map_err(unread)? {
                     return landed(commit, OverWith::EntryMade(entry.clone()));
                 }
             }
@@ -1089,6 +1349,9 @@ impl Engine {
             if lapsed {
                 return Err(past());
             }
+        }
+        if let Some(why) = refuses_submission(&held).or_else(|| may_send(&held).err()) {
+            return Err(why);
         }
         let earlier = match self
             .previous(&held, queue.as_ref(), newest.as_ref())
@@ -1132,28 +1395,14 @@ impl Engine {
             Err(why) => return written(Err(why)),
         };
         let place = claimed.place.clone();
-        let read_head = || match base_place(&place.kind) {
-            true => {
-                let head = self.base_place_head(&place, queue.as_ref());
-                head.map(|revision| SubmitHead::Branch {
-                    branch: place.branch.clone(),
-                    revision,
-                })
-                .map_err(|reason| {
-                    format!("the head of {} could not be read: {reason}", place.branch)
-                })
-            }
-            false => Ok(SubmitHead::Worktree {
-                head: self
-                    .history
-                    .head(&place.repository, &place.branch)
-                    .unwrap_or_else(|| place.base_revision.clone()),
-            }),
+        let read_head = || {
+            let held = self.store.read(id).ok_or_else(none)?.state;
+            self.commit_to_send(may_send(&held)?, &place, queue.as_ref())
         };
         let mut head = match read_head() {
             Ok(head) => head,
             Err(reason) => {
-                return self.submitted(id, None, None, &claimed, before, Some(reason));
+                return self.submitted(id, Answered::Refused(reason), &claimed, before);
             }
         };
         // The place's own live entry at this head keeps its priority, which
@@ -1189,7 +1438,7 @@ impl Engine {
             head = match read_head() {
                 Ok(head) => head,
                 Err(reason) => {
-                    return self.submitted(id, None, None, &claimed, before, Some(reason));
+                    return self.submitted(id, Answered::Refused(reason), &claimed, before);
                 }
             };
             if submission.head.as_ref() == Some(sent(&head)) {
@@ -1200,7 +1449,7 @@ impl Engine {
                     "the merge queue has other commits under each of the {PASSED_NUMBERS} numbers up to {}, the last one {}, and takes nothing of {}",
                     claimed.number, submission.id, place.branch
                 );
-                return self.submitted(id, None, None, &claimed, before, Some(reason));
+                return self.submitted(id, Answered::Refused(reason), &claimed, before);
             }
             claimed.number += 1;
             of.number = claimed.number;
@@ -1208,14 +1457,23 @@ impl Engine {
         }
         match answered {
             Submitted::Submitted { submission } | Submitted::Another { submission } => {
-                self.submitted(id, Some(&submission), None, &claimed, before, None)
+                let answer = Answered::Entry(&submission, sent(&head));
+                self.submitted(id, answer, &claimed, before)
             }
             // The request the place's open entry was taken in from, opened
             // again: the entry stands in the queue, and stays the place's.
             Submitted::Requested { request } => {
-                match own.filter(|own| own.state.open() && own.request.as_ref() == Some(&request)) {
+                let at_head = |own: &Submission| {
+                    own.state.open()
+                        && own.request.as_ref() == Some(&request)
+                        && own.head.as_ref().is_none_or(|made| made == sent(&head))
+                };
+                match own.filter(at_head) {
                     Some(open) => self.stays_open(id, &open, &claimed),
-                    None => self.submitted(id, None, Some(request), &claimed, before, None),
+                    None => {
+                        let answer = Answered::Request(request, sent(&head));
+                        self.submitted(id, answer, &claimed, before)
+                    }
                 }
             }
             Submitted::Decided {
@@ -1223,7 +1481,8 @@ impl Engine {
                 outcome,
                 key,
             } => {
-                self.submitted(id, Some(&submission), None, &claimed, before, None)?;
+                let answer = Answered::Entry(&submission, sent(&head));
+                self.submitted(id, answer, &claimed, before)?;
                 self.outcome(id, outcome, || {
                     if let Some(key) = &key {
                         let _ = queue.confirm(&place.place_ref(), key);
@@ -1233,6 +1492,9 @@ impl Engine {
             }
             Submitted::Refused { reason } => {
                 self.refused_at_submit(id, queue.as_ref(), &claimed, before, reason)
+            }
+            Submitted::Unanswered { reason } => {
+                self.unanswered_at_submit(id, queue.as_ref(), &claimed, before, reason)
             }
         }
     }
@@ -1244,7 +1506,7 @@ impl Engine {
     /// holds none of it there, that remote is asked. Once no ref of it is
     /// left, the merge queue names no remote, since it reads that from the
     /// branch, and the repository's own branch says whether it is gone.
-    fn head_held(
+    pub(crate) fn head_held(
         &self,
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
@@ -1357,6 +1619,53 @@ impl Engine {
         before: Option<String>,
         reason: String,
     ) -> Result<(), String> {
+        match self.held_by_records(id, queue, claimed) {
+            Some(written) => written,
+            None => self.submitted(id, Answered::Refused(reason), claimed, before),
+        }
+    }
+
+    /// A submit that got no answer, read against the base's records as a
+    /// refusal is. Where they hold nothing of it, the submission stays due
+    /// under its number, uncounted, and a settle asks again once its wait
+    /// is over, reading the records first. Once as many got no answer as
+    /// flume makes on its own, the place waits on its caller with the last
+    /// words, as after a refusal
+    /// (every-act-of-flume-is-safe-to-repeat,
+    /// an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    fn unanswered_at_submit(
+        &self,
+        id: &PlaceId,
+        queue: &dyn MergeQueue,
+        claimed: &Claimed,
+        before: Option<String>,
+        reason: String,
+    ) -> Result<(), String> {
+        if let Some(written) = self.held_by_records(id, queue, claimed) {
+            return written;
+        }
+        let earlier = claimed.prior.unanswered.as_ref();
+        let times = earlier.map_or(0, |earlier| earlier.times) + 1;
+        if usize::try_from(times).is_ok_and(|times| times <= SUBMIT_AGAIN.len()) {
+            return self
+                .ask_or_why(id, NoAnswer { words: reason })
+                .map(drop)
+                .map_err(|why| self.unrecorded(id, why));
+        }
+        let words = format!("it gave no answer to {times} submits, the last one: {reason}");
+        self.submitted(id, Answered::Refused(words), claimed, before)
+    }
+
+    /// What the base's records hold of a submit whose answer names no entry,
+    /// written: the place's work over where its branch landed with nothing
+    /// more on it, or its open entry kept as its submission. None where they
+    /// hold neither, or cannot be read.
+    fn held_by_records(
+        &self,
+        id: &PlaceId,
+        queue: &dyn MergeQueue,
+        claimed: &Claimed,
+    ) -> Option<Result<(), String>> {
         let (place, prior) = (&claimed.place, &claimed.prior);
         let own = match on_base(
             &place.base,
@@ -1369,17 +1678,19 @@ impl Engine {
             }
             _ => None,
         };
-        if let Some(commit) = own.as_ref().and_then(|own| landed_on(own, &place.base)) {
+        let landed = own.as_ref().and_then(|own| {
+            let commit = landed_on(own, &place.base)?;
+            let held = self.store.read(id)?.state;
+            let whole = self.holds_more(&held, queue, own.head.as_ref()) == Ok(false);
+            whole.then_some(commit)
+        });
+        if let Some(commit) = landed {
             let counted = OverWith::SubmitCounted(claimed.number);
-            return self
-                .over_or_why(id, Over::Landed { commit }, None, counted)
-                .map(drop)
-                .map_err(|why| self.unrecorded(id, why));
+            let written = self.over_or_why(id, Over::Landed { commit }, None, counted);
+            return Some(written.map(drop).map_err(|why| self.unrecorded(id, why)));
         }
-        match own.filter(|own| own.state.open()) {
-            Some(open) => self.stays_open(id, &open, claimed),
-            None => self.submitted(id, None, None, claimed, before, Some(reason)),
-        }
+        own.filter(|own| own.state.open())
+            .map(|open| self.stays_open(id, &open, claimed))
     }
 
     /// The entry `made`, which the merge queue made of a submit that flume
@@ -1450,18 +1761,22 @@ impl Engine {
     fn submitted(
         &self,
         id: &PlaceId,
-        submission: Option<&Submission>,
-        request: Option<String>,
+        answer: Answered<'_>,
         claimed: &Claimed,
         before: Option<String>,
-        refused: Option<String>,
     ) -> Result<(), String> {
+        let (submission, request, sent, refused) = match answer {
+            Answered::Entry(entry, sent) => (Some(entry.clone()), None, Some(sent.clone()), None),
+            Answered::Request(request, sent) => (None, Some(request), Some(sent.clone()), None),
+            Answered::Refused(reason) => (None, None, None, Some(reason)),
+        };
         self.ask_or_why(
             id,
             SubmitAnswered {
-                submission: submission.cloned(),
+                submission,
                 number: claimed.number,
                 request,
+                sent,
                 prior: claimed.prior.clone(),
                 before,
                 refused,
@@ -1523,12 +1838,57 @@ impl Engine {
                 }
                 return held;
             }
+            SubmissionOutcome::Landed { commit } => {
+                if let Some(done) = self.landed_behind(id, commit) {
+                    if done {
+                        confirm();
+                    }
+                    return done;
+                }
+                (None, vec![])
+            }
             _ => (None, vec![]),
         };
         let Some(verdict) = verdict_of(outcome) else {
             return false;
         };
         self.verdict_at(id, verdict, onto, with, confirm)
+    }
+
+    /// The landing of the live place's own submission as `commit`, where the
+    /// place's work goes on past it, as [`Engine::landed`] reads it: true once
+    /// the place's state holds it, and false where nothing can be decided yet.
+    /// None where the landing ends the work.
+    fn landed_behind(&self, id: &PlaceId, commit: &Revision) -> Option<bool> {
+        let held = self.store.read(id)?.state;
+        let ours = &held.submission;
+        if held.phase != Phase::Live {
+            return None;
+        }
+        // A landing told already moves the place no more: the records say
+        // whether its work is over.
+        if matches!(ours.verdict, Some(Verdict::Landed { .. })) {
+            return Some(true);
+        }
+        if !runs_again(&held) {
+            let queue = self.bound(&held.place).ok()?.merge_queue?;
+            let left = self
+                .made_at(&held, queue.as_ref())
+                .and_then(|at| self.work_left(&held, queue.as_ref(), at.as_ref()));
+            match left {
+                Ok(false) => return None,
+                Ok(true) => {}
+                Err(reason) => {
+                    self.landing_unread(id, &reason);
+                    return Some(false);
+                }
+            }
+        }
+        let behind = LandedBehind {
+            was: ours.id.clone(),
+            commit: commit.clone(),
+        };
+        Some(self.ask(id, behind).unwrap_or(false))
     }
 
     /// Acts on a verdict, a conflict's at `onto` where it is known, which
@@ -1715,8 +2075,17 @@ impl Engine {
 /// queue has for another commit.
 const PASSED_NUMBERS: u32 = 20;
 
+/// What the merge queue answered a submit with: the entry that it made or the
+/// request that it holds, of the commit that it was asked to take, or why it
+/// took none.
+enum Answered<'a> {
+    Entry(&'a Submission, &'a Revision),
+    Request(String, &'a Revision),
+    Refused(String),
+}
+
 /// The revision that `head` is submitted at.
-fn sent(head: &SubmitHead) -> &Revision {
+pub(crate) fn sent(head: &SubmitHead) -> &Revision {
     match head {
         SubmitHead::Worktree { head } => head,
         SubmitHead::Branch { revision, .. } => revision,
@@ -1831,13 +2200,38 @@ pub(crate) fn waits_on_its_submission(held: &HeldState) -> bool {
         && ours.made()
         && !ours.due
         && ours.verdict.is_none()
+        && stages_over(held)
+}
+
+/// Whether no stage of the live place runs or comes, so that its head may be
+/// sent ([`may_send`]); not where the close of its elaboration left it nothing
+/// more to do.
+pub(crate) fn stages_over(held: &HeldState) -> bool {
+    held.phase == Phase::Live
         && held.live_start().is_none()
-        && match &held.chart {
-            Some(chart) => chart.over,
-            None => held.stages.last().is_none_or(|last| {
-                matches!(last.state, StageState::Delivered | StageState::Finished)
-            }),
-        }
+        && !crate::elaborations::runs_nothing_more(held)
+        && may_send(held).is_ok()
+}
+
+/// Whether a stage of the place runs or comes still, or the run of its
+/// statechart is not over.
+fn stages_to_come(held: &HeldState) -> bool {
+    let runs = held.chart.as_ref().is_some_and(|chart| !chart.over);
+    crate::sending::stage_to_come(held).is_some()
+        || (runs && !crate::elaborations::runs_nothing_more(held))
+}
+
+/// Whether a stage of the place runs again, or comes, since flume submitted
+/// it, so that a landing of that submission ends nothing, also while the stage
+/// waits on the caller: its commits are sent when it ends. A retry past a
+/// landing that the forge refused is none, since that landing is what its
+/// caller asked for: it ends the work once [`Engine::stage_goes_on`] says that
+/// nothing goes on
+/// (a-held-landing-that-lands-during-a-retry-ends-the-retry).
+fn runs_again(held: &HeldState) -> bool {
+    let ours = &held.submission;
+    let landed = matches!(ours.verdict, Some(Verdict::Landed { .. }));
+    (submission_open(held) || landed) && !ours.past_refusal && !stages_over(held)
 }
 
 /// The words of the wait of a place whose submission the merge queue holds
@@ -1879,13 +2273,35 @@ fn decides(ours: &SubmissionHeld, submission: &str) -> bool {
 }
 
 /// Whether the entry read is the place's submission: the one flume's
-/// submit made, or one an intake took in from the request it opened. The
-/// entry before that submit is none, though it came of the same request.
+/// submit made, or one an intake took in from the request it opened, at the
+/// commit that flume sent. The entry before that submit is none, though it
+/// came of the same request.
 fn is_ours(ours: &SubmissionHeld, submission: &Submission) -> bool {
     ours.id.as_ref() == Some(&submission.id)
-        || (ours.request.is_some()
-            && submission.request == ours.request
-            && ours.before.as_ref() != Some(&submission.id))
+        || (of_its_request(ours, submission) && sent_as(ours, submission))
+}
+
+/// Whether `submission` is an entry of the request that flume's last submit
+/// opened, past the entry before that submit.
+fn of_its_request(ours: &SubmissionHeld, submission: &Submission) -> bool {
+    ours.request.is_some()
+        && submission.request == ours.request
+        && ours.before.as_ref() != Some(&submission.id)
+}
+
+/// Whether `submission` holds the commit that flume sent, as far as both are
+/// known.
+pub(crate) fn sent_as(ours: &SubmissionHeld, submission: &Submission) -> bool {
+    match (&submission.head, &ours.sent) {
+        (Some(head), Some(sent)) => head == sent,
+        _ => true,
+    }
+}
+
+/// Whether `submission` was taken in from the place's request at another
+/// commit than the one flume sent, and is no submission of the place.
+fn of_another_commit(ours: &SubmissionHeld, submission: &Submission) -> bool {
+    ours.id.is_none() && of_its_request(ours, submission) && !sent_as(ours, submission)
 }
 
 /// A decided entry's outcome as the merge queue's record gives it; a
@@ -2165,6 +2581,10 @@ mod tests {
         engine.update(&fix, |held| {
             for stage in &mut held.stages {
                 crate::telemetry::tests::delivered(stage);
+            }
+            // And each of its processes with it.
+            for hold in &mut held.start_holds {
+                hold.ended_at = Some(1_000_000);
             }
             Step::Write(())
         });

@@ -1010,13 +1010,15 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
     world.reads("ops");
     world.settle(&id);
     deliver_fix(&world, &id);
+    let second = world.git.branch_head(REPOSITORY, "fix/one");
+    let second = second.ok_or("no fix/one")?;
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place stands");
     let landed = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
     for what in [
         "code delivered".to_string(),
         "submission failed".to_string(),
-        format!("submission landed {landed}"),
+        format!("submission landed {landed}, sent at {second}"),
     ] {
         let sent = world.noticed("ops", &format!("flume: fix--one (mend it) {what} ["));
         let once = if what == "code delivered" { 2 } else { 1 };
@@ -2760,6 +2762,7 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
         format!("Its agent is kept open for the answer until {until}."),
         "- answer it, naming its key: flume retry change--plan --stage construct --answers stage/construct/1/ended-short --words \"<answer>\"".to_string(),
         "  or, while its agent is kept open: flume message change--plan --answers stage/construct/1/ended-short \"<answer>\"".to_string(),
+        "- where what stands is right as it is: flume finish change--plan".to_string(),
         "- leave it: once it stalls, the answerer behind its stream has it.".to_string(),
     ] {
         ensure!(words.contains(&said), "{said:?} not in the words:\n{words}");
@@ -4671,7 +4674,7 @@ fn a_tidy_not_written(_: &()) -> Outcome {
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     let kept = PlaceId::new(format!("{}@{}", id.0, world.host.now()));
-    let tidied = "v10.PlaceTidied";
+    let tidied = "v10.PlaceCleanedUp";
     world
         .drive
         .refuse_holding(tidied, Some("refused by the test"));

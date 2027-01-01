@@ -43,7 +43,7 @@ fn launch(name: &str) -> Launch {
 }
 
 /// drive-store-schema's `WaitChanged`: a claim's name and version stand whole
-/// in the claims of the round, and in no entry of the merge queue.
+/// in the claims of the round.
 #[test]
 fn a_rounds_claims_of_long_names_read_back() {
     let world = World::new();
@@ -60,6 +60,7 @@ fn a_rounds_claims_of_long_names_read_back() {
             waiting: claims.clone(),
             unread: None,
             taken: None,
+            ended: None,
         });
     });
     let round = read.stages[0].round.as_ref().expect("the round");
@@ -71,7 +72,6 @@ fn a_rounds_claims_of_long_names_read_back() {
     });
     let changed = changed.expect("the wait's change");
     assert_eq!(changed.unanswered_claim_count.0, Some(602));
-    assert!(changed.queue_entries.is_empty(), "{changed:?}");
 }
 
 /// A wait on a person's round says the entry of Boom's log that it began at,
@@ -106,7 +106,7 @@ fn a_round_begins_at_an_entry_of_booms_log() {
         let round = read.stages[0].round.as_ref().expect("the round");
         assert_eq!((round.began, round.since), (began, since));
         let (entry, why) = the_one(&world, |event| match event {
-            Event::WaitBegan(of) => Some((of.round_start_boom_entry.0, of.reason.is_some())),
+            Event::WaitStarted(of) => Some((of.review_start_boom_entry.0, of.reason.is_some())),
             _ => None,
         });
         assert_eq!((entry, why), (Some(40), was_cut_off));
@@ -182,7 +182,7 @@ fn a_refusal_of_many_words_reads_back() {
             }
         });
         let missing = the_one(&world, |event| match event {
-            Event::StageRefused(of) => Some(*of.is_setting_missing),
+            Event::StageStartRefused(of) => Some(*of.is_setting_missing),
             _ => None,
         });
         assert_eq!(missing, of_a_setting);
@@ -216,6 +216,7 @@ fn an_earlier_submission_with_no_record_goes() {
             id: "5".into(),
             replaced: false,
             verdict: None,
+            sent: None,
         }];
     });
     submits.expect("the submit after it");
@@ -330,7 +331,7 @@ fn a_failure_of_a_place_is_no_act() {
     });
     assert_eq!(read.failures, [words]);
     let closes = world.drive.events().into_iter().any(|event| {
-        matches!(event, Event::ActStarted(of) if matches!(of.kind, v10::ActKind::CloseAgent))
+        matches!(event, Event::ExternalCallStarted(of) if matches!(of.call_type, v10::CallType::CloseAgent))
     });
     assert!(!closes, "an act that closes an agent");
 }
@@ -375,7 +376,7 @@ fn a_kept_place_says_what_keeps_it() {
     };
     assert_eq!(read, Some(kept));
     let said = the_one(&world, |event| match event {
-        Event::ActEnded(of) if of.result_file.is_some() => Some(of),
+        Event::ExternalCallFinished(of) if of.result_file.is_some() => Some(of),
         _ => None,
     });
     let said = said.external_message.0.expect("the words").text;
@@ -394,12 +395,12 @@ fn a_limit_and_a_wait_for_the_places_on_a_branch_are_named() {
     });
     assert!(read.take.fix_waits);
     let limit = the_one(&world, |event| match event {
-        Event::StageLimitPassed(of) => Some(*of.limit_seconds),
+        Event::StageTimeLimitPassed(of) => Some(*of.limit_seconds),
         _ => None,
     });
     assert_eq!(u64::try_from(limit), Ok(crate::QUIET_LIMIT));
     let on = the_one(&world, |event| match event {
-        Event::WaitBegan(of) => Some(of.waiting_on),
+        Event::WaitStarted(of) => Some(of.waiting_on),
         _ => None,
     });
     assert!(matches!(on, v10::WaitOn::PlacesOnBranch), "{on:?}");
@@ -480,7 +481,7 @@ fn a_head_that_was_not_read_is_named_by_no_event() {
 /// it.
 fn outcomes(world: &World) -> Vec<String> {
     let of = |event: Event| match event {
-        Event::SubmissionEnded(_) | Event::TakeEnded(_) => {
+        Event::SubmissionEnded(_) | Event::BaseMergeEnded(_) => {
             event.args()["outcome"].as_str().map(str::to_string)
         }
         _ => None,
@@ -491,7 +492,9 @@ fn outcomes(world: &World) -> Vec<String> {
 /// The acts of the kind `kind` that began.
 fn begun(world: &World, kind: &str) -> usize {
     let events = world.drive.events();
-    let of = |event: &&Event| matches!(event, Event::ActStarted(_)) && event.args()["kind"] == kind;
+    let of = |event: &&Event| {
+        matches!(event, Event::ExternalCallStarted(_)) && event.args()["call_type"] == kind
+    };
     events.iter().filter(of).count()
 }
 
@@ -511,6 +514,7 @@ fn a_replaced_submission_with_no_record_is_not_withdrawn() {
         id: "5".into(),
         replaced: true,
         verdict: None,
+        sent: None,
     };
     let submits = engine.turned(&id, |next| {
         next.submission.submitting = true;
@@ -604,7 +608,7 @@ fn a_found_take_is_no_act_and_ends_with_its_head() {
     let read = world.store.held(&id).expect("the place");
     assert_eq!(read.take.verdict, Some(gone));
     assert_eq!(outcomes(&world), ["landed", "no_record"]);
-    assert_eq!(begun(&world, "take_base"), 0);
+    assert_eq!(begun(&world, "merge_base_branch"), 0);
 }
 
 /// A retry and a finish name who asked for them, as a stop does.
@@ -613,10 +617,11 @@ fn a_finish_names_who_asked() {
     let world = World::new();
     reads_back(&world, &at_work(&world), |next| {
         next.asks.push(CallerAsk::Finish {
-            stage: 0,
+            stage: Some(0),
             words: None,
             by: Some("ops".into()),
             forced: false,
+            close: None,
         });
         next.asks.push(CallerAsk::Retry {
             stage: None,
@@ -968,7 +973,10 @@ fn a_conflicts_entries_are_named_for_any_place() {
         Event::SubmissionEnded(of) => Some(of),
         _ => None,
     });
-    let named = ended.queue_entries.iter().map(|of| of.id.to_string());
+    let named = ended
+        .conflicting_submissions
+        .iter()
+        .map(|of| of.id.to_string());
     assert_eq!(named.collect::<Vec<_>>(), ["4"]);
 }
 
@@ -987,9 +995,9 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
         (StageState::EndedShort, Some(end))
     };
     for (on, (state, end)) in [
-        ("agent", asks(Some("ops"))),
+        ("answering_agent", asks(Some("ops"))),
         ("person", asks(None)),
-        ("stop", (StageState::Stopped, None)),
+        ("restart_after_stop", (StageState::Stopped, None)),
     ] {
         let world = World::new();
         let id = held().place.id;
@@ -1000,11 +1008,11 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
         });
         assert!(read.waiting.is_some(), "{on}");
         let began = the_one(&world, |event| match event {
-            Event::WaitBegan(of) => Some(of),
+            Event::WaitStarted(of) => Some(of),
             _ => None,
         });
         assert_eq!(serde_json::to_value(&began.waiting_on).expect("a word"), on);
-        assert_eq!(began.question_id.is_none(), on == "stop");
+        assert_eq!(began.question_id.is_none(), on == "restart_after_stop");
 
         world.host.advance(3600);
         let engine = world.engine();
@@ -1013,11 +1021,15 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
             crate::held::read_stall(next, now, Some(0), &|_| None);
         });
         // The look makes a stall of a wait alone that can have one.
-        let none = (on == "stop").then_some("the change changes nothing");
+        let none = (on == "restart_after_stop").then_some("the change changes nothing");
         assert_eq!(late.err().as_deref(), none, "{on}");
         let events = world.drive.events();
-        let stalled = |event: &Event| matches!(event, Event::WaitStalled(_));
-        assert_eq!(events.iter().any(stalled), on != "stop", "{on}");
+        let stalled = |event: &Event| matches!(event, Event::WaitOverdue(_));
+        assert_eq!(
+            events.iter().any(stalled),
+            on != "restart_after_stop",
+            "{on}"
+        );
 
         let over = engine.turned(&id, |next| {
             next.phase = Phase::Over {
@@ -1069,7 +1081,7 @@ fn work_says_what_sent_it_back_and_only_where_it_went_back() {
         stage.made_from = None;
     });
     found.expect("the found work");
-    let said = [("submission", 1), ("found_work", 2)];
+    let said = [("submission", 1), ("later_stage", 2)];
     let said = said.map(|(by, count)| (by.into(), count.into()));
     assert_eq!(backs(&world), said);
 

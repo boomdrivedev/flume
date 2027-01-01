@@ -55,7 +55,7 @@ among them. The devenv shell SHALL refuse to evaluate where
 
 ### Requirement: Three layers and the gate
 
-Each check SHALL carry one layer, `check-fast`, `check-openspec`,
+Each check but `root:pins` SHALL carry one layer, `check-fast`, `check-openspec`,
 `check-tools` or `check-live`, and each that reads only what a change declares, with no
 key and no network, `check-static` beside it.
 `.config/sluice.toml` SHALL require `#check-static` and
@@ -105,6 +105,20 @@ The `check-live` layer's walkthroughs SHALL carry a fix and a change from their 
 
 - **WHEN** the live walkthrough `a_notice_reaches_the_pinned_claude_code_and_asks_no_approval` wakes the standing role `w/ops` under a scratch configuration home whose settings name nothing of an inbox, types words into its talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
 - **THEN** the talk's transcript holds one notice from another session, its pane asks for no approval, the talk reads both messages with `flume inbox` and answers each word, the pane's input still holds the words typed, and status gives both messages confirmed (54, 214, C.4)
+
+### Requirement: A live walkthrough has a real agent answer a send back
+
+The `check-live` layer SHALL have the pinned Claude Code propose one rule to the pinned boom over a scratch store, and a test member send it back with a note and accept the next version. It SHALL fail at once where flume's part is wrong, whatever the agent wrote. Where the agent did something else than asked, it SHALL try again on a fresh place, three places at most, and then fail saying that nothing was shown (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+#### Scenario: A rule sent back with a note
+
+- **WHEN** the live walkthrough `a_send_back_wakes_claude_code_which_proposes_the_next_version` has the agent propose a rule, and ada sends it back with a note and accepts the next version
+- **THEN** status says that the place waits on the person with each version alone, the same session wakes with the note once in its prompt, the next version names the one before it or the note on it, and the accept ends the place, its caller told of each end once and asked nothing
+
+#### Scenario: An agent that does something else
+
+- **WHEN** the agent proposes nothing in its time, proposes another claim or several, asks a question or withdraws its version
+- **THEN** the place is dropped and another is tried, and a version that waits in boom while status gives no wait on it fails the walkthrough instead
 
 ### Requirement: The flake is a project of its own
 
@@ -252,6 +266,44 @@ a Markdown file for its words or its form, a record's number among them
 
 - **WHEN** `root:openspec` runs over an open change whose requirement has no scenario
 - **THEN** it fails naming the change and the requirement
+
+### Requirement: Main holds no commit that a producer's main lacks
+
+`root:pins` SHALL run `headwater check` over `.config/headwater.toml`,
+which names `main` for each repository of the family that a lock of
+Cargo, devenv or the flake records, and `rust-write-cost-for-pins` for
+`livestore-contrib`. The task SHALL carry no layer. `main` alone SHALL
+require it, by its name, and `main`'s list SHALL hold it as a comment
+until the gate can reach GitHub
+(`each-pin-on-main-is-on-its-dependency-channel`).
+
+#### Scenario: A commit of another repository's bolt
+
+- **WHEN** `root:pins` runs over a tree whose `Cargo.lock` names a commit of weir that weir's `main` lacks
+- **THEN** it fails naming the crate, the commit and the branch
+
+#### Scenario: A bolt takes such a commit
+
+- **WHEN** a bolt's gate tests a candidate that takes a commit of weir's bolt
+- **THEN** it runs no `root:pins`
+
+### Requirement: The pins' check reads every lock and names every producer
+
+`root:pins-declared`, tagged `check-static` beside `check-fast`, SHALL
+fail naming each repository of `boomdrivedev` that `Cargo.lock`,
+`devenv.lock` or `flake.lock` records and `.config/headwater.toml` does
+not name. It SHALL fail naming each tracked lock, manifest or workflow
+that is no input of `root:pins`. It SHALL ask nothing outside the tree.
+
+#### Scenario: A repository with no branch
+
+- **WHEN** `root:pins-declared` runs over a tree whose `.config/headwater.toml` does not name weir
+- **THEN** it fails naming weir and `Cargo.lock`
+
+#### Scenario: A lock that is no input
+
+- **WHEN** `root:pins-declared` runs over a tree whose `root:pins` leaves out `Cargo.lock`
+- **THEN** it fails naming `Cargo.lock`
 
 ### Requirement: check-openspec checks the specs and the open changes
 

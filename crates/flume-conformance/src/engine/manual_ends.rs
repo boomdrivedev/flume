@@ -1,0 +1,612 @@
+//! A place whose kind lands and whose last stage is manual, in both kind
+//! formats: its deliverable stands, and nothing is submitted until its
+//! caller's finish, which submits the head that stands then
+//! (a-stages-end-takes-the-policy-auto-or-manual).
+
+use super::command_stages::{command_stage, MOVE};
+use super::lands_nothing::{begun, delivers, kinds, waits};
+use super::question_moves::question;
+use super::statecharts::{at, build_test, landing, settles, stops_short, to_passed, BUILD_TEST};
+use super::world::*;
+use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::{Act, Answer, Retry, Waits};
+use flume_fakes::Plan;
+use flume_seams::*;
+
+/// Every scenario of a manual last stage of a kind that lands.
+pub fn scenarios() -> Vec<Scenario<()>> {
+    vec![
+        Scenario {
+            name: "manual end: a place of either format whose kind lands and whose last stage is manual is submitted at no settle and by no retry of its submission once that stage delivered, also after flume starts again, and its caller's finish submits it once, at the head that stands then",
+            cites: &["66", "130"],
+            run: submitted_on_the_finish,
+        },
+        Scenario {
+            name: "manual end: while such a place waits, its status, its line, its question and its stall say that it waits on its caller's finish of that stage, with the command that gives it, and none of them after the finish",
+            cites: &["130", "43"],
+            run: says_what_it_waits_for,
+        },
+        Scenario {
+            name: "manual end: a simple kind's manual last stage that its failed submission sent back waits for a finish of its own once it delivers again",
+            cites: &["66", "68", "130"],
+            run: sent_back_and_finished_again,
+        },
+        Scenario {
+            name: "manual end: a statechart's manual last stage that delivers again after its submission failed waits for a finish of its own, and the failure it was sent back for takes the run nowhere meanwhile",
+            cites: &["66", "68", "176"],
+            run: a_run_sent_back_and_finished_again,
+        },
+        Scenario {
+            name: "manual stage: a statechart's manual stage with a deliverable and another stage after it, in a kind that lands and in one that does not, starts nothing more once it delivered, also after flume starts again, its status saying that it waits on its caller's finish with the command, and the finish starts the next stage",
+            cites: &["66", "130", "176"],
+            run: a_state_before_another_waits,
+        },
+        Scenario {
+            name: "manual stage: a statechart's manual command stage with another stage after it waits for its caller's finish once its run delivered",
+            cites: &["130", "223"],
+            run: a_command_before_another_waits,
+        },
+        Scenario {
+            name: "manual stage: a simple kind's manual stage with a deliverable and another stage after it, in a kind that lands and in one that does not, starts nothing more once it delivered, also after flume starts again, its status naming the retry of the next stage, which starts it",
+            cites: &["66", "130"],
+            run: a_simple_stage_before_another_waits,
+        },
+        Scenario {
+            name: "manual stage: a statechart's manual stage that waits for its caller's finish, another stage after it, runs again on its caller's retry with words and then waits for a finish again",
+            cites: &["49", "130", "176"],
+            run: a_state_before_another_run_again,
+        },
+        Scenario {
+            name: "manual end: a place of either format that waits for the finish of its manual last stage runs that stage again on its caller's retry with words, submits nothing meanwhile, waits for a finish again, and is submitted on it",
+            cites: &["49", "66", "130"],
+            run: run_again_at_the_end,
+        },
+        Scenario {
+            name: "manual end: a place of either format whose manual last stage, run again at its end, asks a question is submitted once its caller finishes it on that question",
+            cites: &["49", "66", "130"],
+            run: finished_on_a_question_at_the_end,
+        },
+        Scenario {
+            name: "manual end: a landing of an earlier commit of its branch, by a hand or of the submission before its manual last stage ran again, has no place submitted that waits for the finish of that stage, and the finish submits the newer head",
+            cites: &["63", "66", "111"],
+            run: a_landing_behind_a_wait,
+        },
+        Scenario {
+            name: "manual end: a statechart that lands nothing and waits for its caller's done runs its manual last stage again on a retry with words, waits on nobody meanwhile, and waits for the done again",
+            cites: &["49", "114", "130"],
+            run: run_again_where_nothing_lands,
+        },
+    ]
+}
+
+/// The two kinds of [`kinds`], landing, their one stage manual.
+fn for_a_word() -> [(Kind, &'static str); 2] {
+    kinds(true, true).map(|(mut kind, stage)| {
+        for stage in &mut kind.stages {
+            stage.policy = Policy::Manual;
+        }
+        for stage in kind
+            .statechart
+            .iter_mut()
+            .flat_map(|chart| chart.stages.values_mut())
+        {
+            stage.policy = Policy::Manual;
+        }
+        (kind, stage)
+    })
+}
+
+/// The commit that the newest entry of `branch` in the merge queue was
+/// offered at.
+fn submitted_at(world: &World, branch: &str) -> Option<Revision> {
+    let read = world.queue.read_submission(REPOSITORY, branch);
+    match read.read {
+        SubmissionRead::Found { submission } => submission.head,
+        _ => None,
+    }
+}
+
+/// flume starts again over the place `id` of `kind`, whose events alone say
+/// how it stood. Whether a statechart's run is over is read of its kind by the
+/// engine, so the settles after this read such a place.
+fn starts_again(world: &World, id: &PlaceId, kind: &Kind) -> Outcome {
+    if kind.is_statechart() {
+        world.restart();
+        return Ok(());
+    }
+    world.restarts_as_it_stood(id)
+}
+
+/// The caller of `id` says that its manual stage is done.
+fn finishes(world: &World, id: &PlaceId) -> Outcome {
+    let answer = world.engine().finish(id, false);
+    ensure!(
+        matches!(
+            answer,
+            Answer::Acted {
+                act: Act::Finish,
+                ..
+            }
+        ),
+        "the finish of {id} answered {answer:?}"
+    );
+    settles(world, id, 3);
+    Ok(())
+}
+
+fn submitted_on_the_finish(_: &()) -> Outcome {
+    for (kind, stage) in for_a_word() {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = begun(&world, &kind)?;
+        delivers(&world, &id, &kind);
+        ensure_eq!(world.queue.log.count("submit"), 0, "submissions unasked");
+        waits(&world, &id, Waits::Delivered)?;
+        let retried = world.engine.retry(&id, Retry::Submission, None, false);
+        let why = retried.refusal().ok_or("the submission was retried")?;
+        ensure!(why.contains("flume finish"), "the retry's refusal: {why}");
+        starts_again(&world, &id, &kind)?;
+        settles(&world, &id, 2);
+        ensure_eq!(world.queue.log.count("submit"), 0, "after a restart");
+        waits(&world, &id, Waits::Delivered)?;
+
+        let branch = format!("{}/a", kind.name);
+        let head = world.commit(&branch, &["looked-at.md"]);
+        settles(&world, &id, 2);
+        ensure_eq!(world.queue.log.count("submit"), 0, "after a commit");
+        finishes(&world, &id)?;
+        ensure_eq!(world.queue.log.count("submit"), 1, "after the finish");
+        ensure_eq!(submitted_at(&world, &branch), Some(head), "the head sent");
+        ensure_eq!(
+            world.stage_state(&id, stage),
+            Some(StageState::Finished),
+            "the stage"
+        );
+        starts_again(&world, &id, &kind)?;
+        settles(&world, &id, 2);
+        ensure_eq!(world.queue.log.count("submit"), 1, "submissions in all");
+        let again = world.engine().finish(&id, false);
+        ensure!(again.refusal().is_some(), "a second finish: {again:?}");
+    }
+    Ok(())
+}
+
+fn says_what_it_waits_for(_: &()) -> Outcome {
+    for (kind, stage) in for_a_word() {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = begun(&world, &kind)?;
+        delivers(&world, &id, &kind);
+        let on = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+        ensure_eq!(
+            (on.act, on.stage.as_deref(), on.why),
+            (Act::Finish, Some(stage), Waits::Delivered),
+            "the move"
+        );
+        let command = format!("flume finish {}--a", kind.name);
+        ensure!(
+            on.words.as_ref().is_some_and(|of| of.contains(&command)),
+            "the words name no command: {:?}",
+            on.words
+        );
+        let line = |world: &World| world.engine().line(&id, None).map(|line| line.state);
+        ensure_eq!(
+            line(&world),
+            Some("waiting on finish".to_string()),
+            "the line's state"
+        );
+        let asked = question(&world, &id, "wait/delivered/")?;
+        ensure_eq!(asked.moves, vec!["drop".to_string()], "its moves");
+        ensure!(
+            asked.words.as_ref().is_some_and(|of| of.contains(&command)),
+            "the question's words: {:?}",
+            asked.words
+        );
+        world.host.advance(STALL_AFTER);
+        world.settle(&id);
+        ensure!(world.status(&id)?.stalled, "not stalled at five minutes");
+        let stalls = world.held(&id).ok_or("no held state")?.ends;
+        ensure!(
+            stalls.iter().any(|end| matches!(&end.of,
+                EndOf::Stall { waiting, .. } if *waiting == format!("a finish of {stage}"))),
+            "no stall says what it waits for: {stalls:?}"
+        );
+        finishes(&world, &id)?;
+        ensure_eq!(world.status(&id)?.waiting_on, None, "once finished");
+        ensure!(
+            line(&world).as_deref() != Some("waiting on finish"),
+            "its line waits still"
+        );
+    }
+    Ok(())
+}
+
+fn sent_back_and_finished_again(_: &()) -> Outcome {
+    let (kind, stage) = for_a_word()[0].clone();
+    let world = World::new();
+    world
+        .queue
+        .plan_submits(vec![Plan::Fail("a test failed".into()), Plan::Hold]);
+    let id = begun(&world, &kind)?;
+    delivers(&world, &id, &kind);
+    finishes(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    ensure!(
+        world
+            .stage_state(&id, stage)
+            .is_some_and(StageState::running),
+        "the failure did not send the place back"
+    );
+    let head = world.commit("notes/a", &["mended.md"]);
+    settles(&world, &id, 3);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions unasked");
+    waits(&world, &id, Waits::Delivered)?;
+    finishes(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 2, "after the finish");
+    ensure_eq!(submitted_at(&world, "notes/a"), Some(head), "the head sent");
+    Ok(())
+}
+
+/// `bt`, landing and taken back to `build` by a failure, its last stage
+/// `test` manual and `build` before it auto.
+fn build_test_for_a_word() -> Kind {
+    let mut kind = landing(true);
+    for (path, stage) in kind
+        .statechart
+        .iter_mut()
+        .flat_map(|chart| &mut chart.stages)
+    {
+        if path == "main.test" {
+            stage.policy = Policy::Manual;
+        }
+    }
+    kind
+}
+
+fn a_run_sent_back_and_finished_again(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .queue
+        .plan_submits(vec![Plan::Fail("a test failed".into()), Plan::Hold]);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![build_test_for_a_word()]);
+    let id = to_passed(&world)?;
+    settles(&world, &id, 2);
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions unasked");
+    waits(&world, &id, Waits::Delivered)?;
+    finishes(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let state = |world: &World| {
+        let chart = world.held(&id)?.chart?;
+        chart.state.regions.get("main").cloned()
+    };
+    ensure_eq!(state(&world), Some("build".to_string()), "sent back");
+    world.commit("bt/a", &["src/mended.rs"]);
+    settles(&world, &id, 3);
+    ensure_eq!(state(&world), Some("test".to_string()), "build delivered");
+    world.commit("bt/a", &["report.md"]);
+    settles(&world, &id, 4);
+    ensure_eq!(state(&world), Some("passed".to_string()), "test delivered");
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions unasked");
+    waits(&world, &id, Waits::Delivered)?;
+    finishes(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 2, "after the finish");
+    Ok(())
+}
+
+/// `bt`, landing where `lands`, each of its stages of `manual` manual and the
+/// others auto.
+fn build_test_manual(lands: bool, manual: &[&str]) -> Kind {
+    let mut kind = match lands {
+        true => landing(false),
+        false => build_test(BUILD_TEST, 2, false),
+    };
+    let stages = kind.statechart.iter_mut().flat_map(|of| &mut of.stages);
+    for (path, stage) in stages {
+        stage.policy = match manual.contains(&path.as_str()) {
+            true => Policy::Manual,
+            false => Policy::Auto,
+        };
+    }
+    kind
+}
+
+/// The move that the place `id` waits on its caller for: its act, its stage,
+/// why, and its words.
+fn moves(world: &World, id: &PlaceId) -> Result<(Act, Option<String>, Waits, String), String> {
+    let on = world.status(id)?.waiting_on.ok_or("it waits on nobody")?;
+    Ok((on.act, on.stage, on.why, on.words.unwrap_or_default()))
+}
+
+/// The place `id` waits on its caller's finish of `stage`, whose words name
+/// the command.
+fn waits_on_finish(world: &World, id: &PlaceId, stage: &str) -> Outcome {
+    let (act, of, why, words) = moves(world, id)?;
+    ensure_eq!(
+        (act, of.as_deref(), why),
+        (Act::Finish, Some(stage), Waits::Delivered),
+        "the move"
+    );
+    let command = format!("flume finish {}", id.0.rsplit('/').next().unwrap_or(&id.0));
+    ensure!(words.contains(&command), "no command in: {words}");
+    Ok(())
+}
+
+/// The caller of `id` has `stage` run again with `words`, which its fresh
+/// agent is given.
+fn runs_again(world: &World, id: &PlaceId, (kind, stage): (&str, &str), words: &str) -> Outcome {
+    let retried = world
+        .engine()
+        .retry(id, Retry::Stage(stage.into()), Some(words.into()), false);
+    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
+    settles(world, id, 3);
+    ensure!(
+        world
+            .stage_state(id, stage)
+            .is_some_and(StageState::running),
+        "{stage} does not run again: {:?}",
+        world.stage_state(id, stage)
+    );
+    let prompt = world
+        .prompt(id, &World::identity(kind, "a", stage, 2))
+        .ok_or("no second start")?;
+    ensure!(
+        prompt.contains(words),
+        "the prompt lacks the words: {prompt}"
+    );
+    ensure_eq!(world.status(id)?.waiting_on, None, "while it runs again");
+    Ok(())
+}
+
+fn a_state_before_another_waits(_: &()) -> Outcome {
+    for lands in [true, false] {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let kind = build_test_manual(lands, &["main.build", "main.test"]);
+        let id = begun(&world, &kind)?;
+        world.commit("bt/a", &["build.rs"]);
+        settles(&world, &id, 4);
+        let opened = |world: &World| world.terminal.log.count("open");
+        ensure_eq!(opened(&world), 1, "agents opened unasked");
+        waits_on_finish(&world, &id, "main.build#1/1")?;
+        ensure_eq!(
+            world.engine().line(&id, None).map(|line| line.state),
+            Some("waiting on finish".to_string()),
+            "the line's state"
+        );
+        let asked = question(&world, &id, "wait/delivered/")?;
+        ensure_eq!(asked.moves, vec!["drop".to_string()], "its moves");
+        world.restart();
+        world.commit("bt/a", &["more.rs"]);
+        settles(&world, &id, 3);
+        ensure_eq!(opened(&world), 1, "agents opened after a restart");
+        waits_on_finish(&world, &id, "main.build#1/1")?;
+        ensure_eq!(at(&world, &id, "main"), Some("build".into()), "its state");
+
+        finishes(&world, &id)?;
+        ensure_eq!(at(&world, &id, "main"), Some("test".into()), "its state");
+        ensure_eq!(opened(&world), 2, "agents opened after the finish");
+        ensure_eq!(world.status(&id)?.waiting_on, None, "once finished");
+        let again = world.engine().finish(&id, false);
+        ensure!(again.refusal().is_some(), "a second finish: {again:?}");
+        ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
+        world.restart();
+        settles(&world, &id, 2);
+        ensure_eq!(opened(&world), 2, "agents opened in all");
+
+        // Its last stage waits as it did: on the finish that submits it, or on
+        // the done of a kind that lands nothing.
+        world.commit("bt/a", &["report.md"]);
+        settles(&world, &id, 4);
+        ensure_eq!(at(&world, &id, "main"), Some("passed".into()), "its end");
+        if lands {
+            waits_on_finish(&world, &id, "main.test#1/1")?;
+            finishes(&world, &id)?;
+        } else {
+            ensure_eq!(moves(&world, &id)?.0, Act::Done, "the move at its end");
+        }
+        let submits = usize::from(lands);
+        ensure_eq!(world.queue.log.count("submit"), submits, "submissions");
+    }
+    Ok(())
+}
+
+/// `bt` landing, its `main.build` a manual command stage.
+fn command_then_test() -> Kind {
+    let mut kind = build_test_manual(true, &["main.build"]);
+    if let Some(chart) = &mut kind.statechart {
+        chart.text = chart
+            .text
+            .replacen("machine = \"stage\"", "machine = \"command\"", 1);
+        let runs = command_stage(CommandProgram::Repository(MOVE.into()), &[], None);
+        let runs = ChartStage {
+            policy: Policy::Manual,
+            ..runs
+        };
+        chart.stages.insert("main.build".into(), runs);
+    }
+    kind
+}
+
+fn a_command_before_another_waits(_: &()) -> Outcome {
+    let world = World::new();
+    let id = begun(&world, &command_then_test())?;
+    let stage = "main.build#1/1";
+    let run = World::identity("bt", "a", stage, 1);
+    let folder = flume_core::command::run_folder(&world.store.folder(&id), &run);
+    let put = |file: &str, text: &str| world.store.put_file(&id, &format!("{folder}/{file}"), text);
+    put(
+        flume_core::command::LAUNCHED,
+        "{\"at\":1,\"matched\":true}\n",
+    );
+    world.commit("bt/a", &["build.rs"]);
+    put(flume_core::command::EXIT, "{\"exit\":0}\n");
+    world.terminal.kill(&run);
+    settles(&world, &id, 4);
+    ensure_eq!(
+        world.stage_state(&id, stage),
+        Some(StageState::Delivered),
+        "the run"
+    );
+    ensure_eq!(at(&world, &id, "main"), Some("build".into()), "its state");
+    waits_on_finish(&world, &id, stage)?;
+    finishes(&world, &id)?;
+    ensure_eq!(at(&world, &id, "main"), Some("test".into()), "its state");
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+fn a_simple_stage_before_another_waits(_: &()) -> Outcome {
+    for lands in [true, false] {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let build = Stage {
+            policy: Policy::Manual,
+            ..stage("build", Some(Deliverable::Commits), "{{brief}}")
+        };
+        let test = stage("test", Some(Deliverable::Commits), "{{brief}}");
+        let id = begun(&world, &kind("round", lands, vec![build, test]))?;
+        world.commit("round/a", &["build.rs"]);
+        settles(&world, &id, 3);
+        for part in ["once it delivered", "after a restart"] {
+            let (act, stage, why, words) = moves(&world, &id)?;
+            ensure_eq!(
+                (act, stage.as_deref(), why),
+                (Act::Retry, Some("test"), Waits::KindWaits),
+                format!("the move {part}")
+            );
+            ensure!(!words.is_empty(), "no words {part}");
+            ensure_eq!(world.terminal.log.count("open"), 1, "agents opened {part}");
+            world.restart();
+            settles(&world, &id, 2);
+        }
+        let retried = world
+            .engine()
+            .retry(&id, Retry::Stage("test".into()), None, false);
+        ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
+        settles(&world, &id, 2);
+        ensure_eq!(
+            world.stage_state(&id, "test"),
+            Some(StageState::Begun),
+            "the next stage"
+        );
+        ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
+    }
+    Ok(())
+}
+
+fn a_state_before_another_run_again(_: &()) -> Outcome {
+    let world = World::new();
+    let id = begun(&world, &build_test_manual(true, &["main.build"]))?;
+    let stage = "main.build#1/1";
+    world.commit("bt/a", &["build.rs"]);
+    settles(&world, &id, 4);
+    waits_on_finish(&world, &id, stage)?;
+    runs_again(&world, &id, ("bt", stage), "keep the old flag")?;
+    world.commit("bt/a", &["flag.rs"]);
+    settles(&world, &id, 4);
+    waits_on_finish(&world, &id, stage)?;
+    ensure_eq!(at(&world, &id, "main"), Some("build".into()), "its state");
+    finishes(&world, &id)?;
+    ensure_eq!(at(&world, &id, "main"), Some("test".into()), "its state");
+    Ok(())
+}
+
+/// `kind`'s place `a`, its last stage delivered and run again with words.
+fn at_its_end_again(world: &World, kind: &Kind, stage: &str) -> Result<PlaceId, String> {
+    let id = begun(world, kind)?;
+    delivers(world, &id, kind);
+    waits(world, &id, Waits::Delivered)?;
+    runs_again(world, &id, (&kind.name, stage), "do it like this")?;
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions unasked");
+    Ok(id)
+}
+
+fn run_again_at_the_end(_: &()) -> Outcome {
+    for (kind, stage) in for_a_word() {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = at_its_end_again(&world, &kind, stage)?;
+        starts_again(&world, &id, &kind)?;
+        let branch = format!("{}/a", kind.name);
+        let head = world.commit(&branch, &["like-this.md"]);
+        settles(&world, &id, 4);
+        ensure_eq!(world.queue.log.count("submit"), 0, "after it delivered");
+        waits_on_finish(&world, &id, stage)?;
+        finishes(&world, &id)?;
+        ensure_eq!(world.queue.log.count("submit"), 1, "after the finish");
+        ensure_eq!(submitted_at(&world, &branch), Some(head), "the head sent");
+    }
+    Ok(())
+}
+
+fn finished_on_a_question_at_the_end(_: &()) -> Outcome {
+    for (kind, stage) in for_a_word() {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = at_its_end_again(&world, &kind, stage)?;
+        let who = World::identity(&kind.name, "a", stage, 2);
+        world.terminal.set_state(&who, AgentState::Working);
+        world.commit(&format!("{}/a", kind.name), &["like-this.md"]);
+        let of = (kind.name.as_str(), "a");
+        stops_short(&world, of, stage, "Like this?", StopKind::NeedsAnswer)?;
+        world.terminal.set_state(&who, AgentState::Waiting);
+        settles(&world, &id, 3);
+        waits(&world, &id, Waits::Answer)?;
+        ensure_eq!(world.queue.log.count("submit"), 0, "while it asks");
+        finishes(&world, &id)?;
+        ensure_eq!(world.queue.log.count("submit"), 1, "after the finish");
+    }
+    Ok(())
+}
+
+fn run_again_where_nothing_lands(_: &()) -> Outcome {
+    let (kind, stage) = kinds(false, true)[1].clone();
+    let world = World::new();
+    let id = at_its_end_again(&world, &kind, stage)?;
+    delivers(&world, &id, &kind);
+    waits(&world, &id, Waits::Delivered)?;
+    ensure_eq!(moves(&world, &id)?.0, Act::Done, "the move at its end");
+    Ok(())
+}
+
+fn a_landing_behind_a_wait(_: &()) -> Outcome {
+    // By a hand, before anything was submitted.
+    for (kind, stage) in for_a_word() {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = begun(&world, &kind)?;
+        let branch = format!("{}/a", kind.name);
+        world.git.commit(REPOSITORY, &branch, &["early.md"]);
+        world.queue.hand_landing(REPOSITORY, &branch, "main");
+        delivers(&world, &id, &kind);
+        settles(&world, &id, 2);
+        ensure_eq!(world.queue.log.count("submit"), 0, "submissions unasked");
+        waits_on_finish(&world, &id, stage)?;
+        finishes(&world, &id)?;
+        ensure_eq!(world.queue.log.count("submit"), 1, "after the finish");
+    }
+    // Of the submission that stood when the stage ran again.
+    let (kind, stage) = for_a_word()[0].clone();
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    let id = begun(&world, &kind)?;
+    delivers(&world, &id, &kind);
+    finishes(&world, &id)?;
+    let again = world
+        .engine()
+        .retry(&id, Retry::Stage(stage.into()), None, false);
+    ensure!(again.refusal().is_none(), "the retry: {again:?}");
+    settles(&world, &id, 2);
+    let head = world.commit("notes/a", &["later.md"]);
+    settles(&world, &id, 3);
+    world.queue.decide(REPOSITORY, "notes/a", Plan::Land);
+    settles(&world, &id, 3);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions unasked");
+    waits_on_finish(&world, &id, stage)?;
+    finishes(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 2, "after the finish");
+    ensure_eq!(submitted_at(&world, "notes/a"), Some(head), "the head sent");
+    Ok(())
+}

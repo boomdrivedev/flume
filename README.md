@@ -118,6 +118,7 @@ gives them.
 | `flake.nix`, `nix/` | the flake: flume's package for each platform and the `services.flume` module for nix-darwin and NixOS, the project `nix` |
 | `site/` | the project `site`: the site, Astro with Starlight; its diagrams are drawn at build time (`site/README.md`) |
 | `docs/diagrams/` | the README's diagram, generated from the site's |
+| `docs/taking-a-commit-of-weir.md` | how a bolt takes a commit that another repository's bolt has just built |
 | `devenv.nix` | the shell: moon through proto, Vale, bun, and Playwright with its Chromium |
 | `styles/Flume` | the prose rules, the design books' voice in Vale, for the pages' writers to run |
 | `LICENSE-MIT`, `LICENSE-APACHE` | flume's two licenses, of which each user takes one |

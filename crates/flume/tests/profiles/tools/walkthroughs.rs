@@ -33,7 +33,8 @@ fn commits(file: &str, text: &str) -> Value {
     ])
 }
 
-/// Settles the place until it is tidied, its work landed.
+/// Settles the place until it is tidied, its work landed or its kind's end
+/// reached.
 fn until_landed(walk: &Walk, place: &str) {
     walk.until(place, "landed and tidied", Value::is_null);
 }
@@ -2073,4 +2074,90 @@ fn a_fix_runs_through_on_amp() {
     assert!(answer.to_string().contains("amp"), "{answer}");
     assert!(host.status("fix--two").is_null(), "a place was made");
     assert!(!host.has_branch("fix/two"), "a branch was made");
+}
+
+/// The kind `deliver` of one command, which lands nothing, and the
+/// kind `write` of one agent's stage.
+const ALONE: &str = r#"[kinds.deliver]
+title = "A delivery"
+lands = false
+
+[kinds.deliver.regions.main]
+initial = "put"
+
+[kinds.deliver.regions.main.states.put]
+machine = "command"
+params = { command = ["sh", "-c", "exit 0"] }
+transitions = [{ when = { ev = "stage.exit", is = 0 }, to = "done" }]
+
+[kinds.deliver.regions.main.states.done]
+final = true
+
+[kinds.write]
+version = 1
+branch = "write"
+lands = false
+
+[[kinds.write.stages]]
+name = "write"
+prompt = "write.md"
+deliverables = ["commits"]
+agents = [{}]
+"#;
+
+/// A place of commands alone starts and is removed beside a policy whose
+/// toolchain command and release command each write a file, and neither file
+/// is there; a place of an agent has both written
+/// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
+#[test]
+fn a_place_of_commands_alone_runs_no_command_of_the_policy() {
+    let walk = Walk::new("commands-alone");
+    let wrote = |what: &str| walk.repository.scratch.path(what);
+    let touch = |what: &str| format!("[\"touch\", {:?}]", wrote(what).display().to_string());
+    let policy = std::fs::read_to_string(walk.repository.dir.join(".config/sluice.toml"))
+        .expect("the policy");
+    let commands = format!(
+        "[tests]\ntoolchain = {}\nrelease = {}\n",
+        touch("equipped"),
+        touch("released")
+    );
+    let with = policy.replacen("[tests]\n", &commands, 1);
+    assert_ne!(with, policy, "the policy has no [tests]");
+    walk.repository.write(".config/sluice.toml", &with);
+    walk.repository.commit("a toolchain and a release");
+    walk.repository.git(&["push", "--quiet", "origin", "main"]);
+    let kinds = walk.repository.scratch.path("alone");
+    std::fs::create_dir_all(&kinds).expect("the kinds' folder");
+    std::fs::write(kinds.join("write.md"), "Write it.\n").expect("the prompt");
+    let kinds = kinds.join("kinds.toml");
+    std::fs::write(&kinds, ALONE).expect("the kinds");
+    let kinds = kinds.to_string_lossy().into_owned();
+    walk.flume_host();
+    let state = walk.home().join("state");
+    let stores =
+        crate::common::held::stores_of(&state, &crate::common::resident::user_scratch_of(&state));
+    for (kind, set_up) in [("deliver", false), ("write", true)] {
+        let place = walk.launch(kind, "one", &["--kinds", &kinds]);
+        assert_eq!(wrote("equipped").exists(), set_up, "{kind}'s toolchain");
+        let said = &walk.status(&place)["not_set_up"];
+        assert_eq!(said.is_string(), !set_up, "{kind}: {said}");
+        // Its command, or its agent, run as a person runs what flume printed;
+        // the place is over once it ended.
+        let held = crate::common::held::held_in(&state.join("flume"), stores.clone(), &place);
+        let start = held.and_then(|held| held.stages[0].start.clone());
+        let line = start.and_then(|start| start.printed).expect("a line");
+        let acts = walk.repository.scratch.path("acts.json");
+        let writes = commits("written.rs", "fn written() {}\n");
+        std::fs::write(&acts, writes.to_string()).expect("the stand-in's script");
+        let ran = walk
+            .command("sh", &walk.repository.dir)
+            .args(["-c", &line])
+            .env("STAND_IN_SCRIPT", &acts)
+            .output()
+            .expect("the printed line runs");
+        assert!(ran.status.success(), "{kind}: {ran:?}");
+        until_landed(&walk, &place);
+        assert!(!Path::new(&place).exists(), "{kind}'s worktree stands");
+        assert_eq!(wrote("released").exists(), set_up, "{kind}'s release");
+    }
 }

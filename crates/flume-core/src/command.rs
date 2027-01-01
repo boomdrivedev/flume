@@ -11,10 +11,10 @@
 //! run folder as a command's is
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
-use crate::machine::asks::runs::{RunBegun, StartEnds};
+use crate::machine::asks::runs::{began_otherwise, stop_gives, RunBegun, StartEnds};
 use crate::Engine;
 use flume_seams::{
-    History, Identity, PlaceId, Ran, Secret, StageEnd, StageHeld, StageState, StartHeld,
+    History, Identity, PlaceId, Ran, Secret, StageEnd, StageHeld, StageState, StageWork, StartHeld,
     StartRecord,
 };
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,31 @@ pub struct LaunchedWord {
     pub program: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    /// The program that the launcher did not find, so nothing ran; none where
+    /// it found it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<MissingProgram>,
+}
+
+/// A program that flume's launcher did not find, and where it looked: the
+/// folders of the start's `PATH`, or the program's own path where it is one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingProgram {
+    pub program: String,
+    pub looked_in: String,
+}
+
+impl std::fmt::Display for MissingProgram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let MissingProgram { program, looked_in } = self;
+        match program == looked_in {
+            true => write!(f, "its program {program} is not there"),
+            false => write!(
+                f,
+                "its program {program} is in no folder of its PATH, {looked_in}"
+            ),
+        }
+    }
 }
 
 /// The command's exit, `exit.json`, as `flume ack exited` records it.
@@ -136,13 +161,22 @@ fn compared(
         })
         .map(|(name, _)| name.clone())
         .collect();
-    let program = program != find(&record.program).unwrap_or_else(|| record.program.clone());
+    let found = find(&record.program);
+    let missing = found.is_none().then(|| MissingProgram {
+        program: record.program.clone(),
+        looked_in: match record.program.contains('/') {
+            true => record.program.clone(),
+            false => env.get("PATH").cloned().unwrap_or_default(),
+        },
+    });
+    let program = program != found.unwrap_or_else(|| record.program.clone());
     LaunchedWord {
         at,
         matched: differed.is_empty() && !program,
         differed,
         program,
         pid: Some(pid),
+        missing,
     }
 }
 
@@ -422,8 +456,8 @@ impl Engine {
     /// begun; the run read stopped, and no exit recorded at a read after
     /// that, failed. An unknown reading fails nothing. At an end, the
     /// run's exit and its output's path are recorded with words that say
-    /// how it ended and never what its output holds, and its pane or block
-    /// is closed. True when it changed something.
+    /// how it ended, a stop of the computer that cut it off among them, and
+    /// never what its output holds, and its pane or block is closed. True when it changed something.
     pub(crate) fn read_run(&self, id: &PlaceId, index: usize) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -464,10 +498,17 @@ impl Engine {
                 how.push("its program differed".into());
             }
             format!(
-                "`{session}` began otherwise than its start recorded, {}, so its command was not run",
+                "{}, {}, so its command was not run",
+                began_otherwise(&session),
                 how.join(", ")
             )
         });
+        // The computer has not the program that the command names, so what the
+        // run came to is said with its name and where it was looked for.
+        let missing = launched
+            .as_ref()
+            .and_then(|word| word.missing.as_ref())
+            .map_or_else(String::new, |missing| format!("; {missing}"));
         let place = &held.place;
         let head = self.history.head(&place.repository, &place.branch);
         let ended = |words: Option<String>| StageEnd {
@@ -495,7 +536,7 @@ impl Engine {
             };
             let words = ran
                 .taken()
-                .map(|taken| taken_words(&session, &taken, &output));
+                .map(|taken| taken_words(&session, &taken, &output) + &missing);
             let end = StageEnd {
                 words,
                 ran: Some(ran),
@@ -506,6 +547,12 @@ impl Engine {
                 _ => StageState::Exited,
             };
             (state, end)
+        };
+        // What a stop that can have ended the run says of it.
+        let cut_off = |can: bool| {
+            let of = can.then(|| self.cut_off(id, &start)).flatten()?;
+            let begun = stage.state == StageState::Begun || launched.is_some();
+            Some(of.words(StageWork::Command, begun).to_string())
         };
         let (state, end) = match (exit, otherwise) {
             (Some(0), None)
@@ -524,10 +571,17 @@ impl Engine {
                     place.branch
                 ),
             ),
-            (Some(code), None) => judged(
-                code,
-                format!("`{session}` exited with {code}; its output is at {output}"),
-            ),
+            (Some(code), None) => {
+                // A signal's exit that no run of flume host judged before the
+                // stop was told as the computer stopped.
+                let cut_off = cut_off(stop_gives(code));
+                judged(
+                    code,
+                    cut_off.unwrap_or_else(|| {
+                        format!("`{session}` exited with {code}; its output is at {output}{missing}")
+                    }),
+                )
+            }
             (Some(code), Some(otherwise)) => (
                 StageState::Failed,
                 ended(Some(format!(
@@ -548,9 +602,11 @@ impl Engine {
                 }
                 (
                     StageState::Failed,
-                    ended(Some(format!(
-                        "`{session}` stopped with no exit recorded; its output is at {output}"
-                    ))),
+                    ended(Some(cut_off(true).unwrap_or_else(|| {
+                        format!(
+                            "`{session}` stopped with no exit recorded; its output is at {output}"
+                        )
+                    }))),
                 )
             }
         };
@@ -639,6 +695,7 @@ mod tests {
             differed: vec![],
             program: false,
             pid: Some(pid),
+            missing: None,
         };
         let create = |text: &str| store.create_file(&place, &path, text);
         assert_eq!(word_once(identity, &word(41), create), Ok(()));

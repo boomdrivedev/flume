@@ -48,7 +48,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
       windows.json                  the usage windows Claude Code last reported in the session, and when flume hook usage took them
       ended                         the SessionEnd hook's mark, Claude Code's own record, which flume reads nothing of
     ran/<identity>/record.json      an agent's start's record, written before its terminal opens it, which `FLUME_RECORD` names and its acks compare it with: its program, its account's name, its mode, the session it resumes, and each variable by name with a digest keyed by the start's secret, never a value
-    ran/<identity>/launched.json    flume's launcher's word of a start, a command's run or an agent's, written once: `at`, `matched`, `differed`, each variable that differed by name, `program`, whether the program differed, and `pid`, the process it became
+    ran/<identity>/launched.json    flume's launcher's word of a start, a command's run or an agent's, written once: `at`, `matched`, `differed`, each variable that differed by name, `program`, whether the program differed, `pid`, the process it became, and `missing`, the program that was not found and where it was looked for
     printed/<identity>              a mark: this start's command was printed once
     printed/<identity>.lease        the start's lease, which flume ack leased holds while its command runs: renewed, until, renewals, then ended with its code
     herdr/<digest>/                 a start's pane shell, and the link putting its program first on PATH
@@ -173,7 +173,7 @@ caller gave the launch, and when it was launched. A launch that makes no
 place commits its `PlaceEnded`, with the `outcome` `refused`. A
 drop or a done commits `dropped` or `done` before flume ends the place's
 agent. A drop that has something to withdraw from the merge queue
-commits that act, an `ActStarted` of the kind `withdraw`, before it asks,
+commits that act, an `ExternalCallStarted` of the kind `withdraw`, before it asks,
 and a submission that left the queue after the drop has its
 `SubmissionEnded` after the `PlaceEnded`. A landing commits `landed`, with the commit that landed, and a
 role's run that is done commits `done`, each when flume reads it. A
@@ -188,7 +188,7 @@ within its stage, its account and stream, and whether it runs its kind's
 command. `AgentOpened`, `AgentStarted`, `PromptSent` and `PromptReceived`
 follow as each is so. `AgentStarted` gives `inbox`: whether an answer
 reaches the agent's session with nothing typed in its terminal. A resume goes on with its run and
-commits `StageResumed`. An end of a run is a `StageEnded`: the run's id,
+commits `SessionResumed`. An end of a run is a `StageEnded`: the run's id,
 the end's number within its run, its `outcome`, its words and its head. A
 run kept open for an answer ends once for each stop-short. Where the
 store refuses a run, flume opens nothing: the stage stays as it stood,
@@ -199,10 +199,18 @@ each has an event of its own.
 
 A caller's change of a place's priority commits `PlacePriorityChanged`,
 and a live control's move of the place `PlaceStreamChanged`. A stage that
-waits for room commits `RoomWaitBegan`, and `RoomWaitEnded` once it
+waits for room commits `StageStartDelayed`, and `StageStartDelayEnded` once it
 leaves the wait: it started, its place's work is over, or it left in
 another way. A stage that waits again begins a new wait. Where the store
 refuses any of them, flume changes nothing and gives the store's words.
+
+[An amendment](/guides/callers-and-waits/#an-amendment-of-the-unit) of the
+place's unit commits `AmendmentKept`, which holds it whole. Each agent
+that has it commits `AmendmentReceived` once: the amendment's id, the
+run's id, and `by`, `message` where the agent confirmed the amendment's
+message, or `prompt` where the run's prompt or an answer carried it. flume
+works out from these two who lacks an amendment, and stores it nowhere
+else.
 
 Of its submission a place's state holds how many it has had, the last
 one's entry or pull request, its verdict and why the place waits on its
@@ -278,12 +286,14 @@ and go with it.
 
 ### Launches the cloud offers
 
-Version 5 holds a host's decline of a launch the cloud offers,
-`LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, the
-first thing it `lack`s, `repository`, `kind`, `stream` or `room`, flume's
-`words` for why, from 1 to 1,000 characters, and `at`. It names no
-place, and goes into the store's event log and into no table. A host
-declines each offer it cannot take, once for each lack it names.
+Version 10 holds a host's decline of a launch the cloud offers,
+`LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, its
+`reason`, the first thing in the way, `repository`, `kind`, `stream`,
+`blocked` or `room`, flume's `words` for why, from 1 to 1,000 characters,
+and `at`. It names no place, and goes into the store's event log and into
+no table. A host declines each offer it cannot take, once for each thing
+in the way. flume also reads a decline of version 5, which calls the
+reason its `lack` and has no `blocked`.
 
 The cloud's planning offers each launch of a drive in the drive's store
 by `LaunchOffered`: the `launch`, the `lease`'s number and its
@@ -293,11 +303,14 @@ is held. In version 7 it also holds the launch's `parameters`, text or
 null, which flume keeps byte for byte for the kind's command stages and
 never reads. In version 9 it holds no hold, and can hold the
 `planned_work`, the unit or the bolt of the plan that the launch runs, and
-`saved`, a saved commit to go on from. It offers it again at the same number with a later expiry for
-each renewal of a taken lease, and at the next number once a lease
-lapses. flume host reads each launch's offers, takes and declines from
-its store's log, of every writer, planning's and each host's, in the
-store's settled order: those the cloud confirmed, where the store has a
+`saved`, a saved commit to go on from. In version 10 it also names the
+`elaboration` that the launch runs, or null, and the `host` that alone may
+take it, or null. Another host neither takes nor declines such an offer.
+It offers it again at the same number with a later expiry for each renewal
+of a taken lease, and at the next number once a lease lapses.
+flume host reads each launch's offers, takes and declines from its store's
+log, of every writer, planning's and each host's, in the store's settled
+order: those the cloud confirmed, where the store has a
 backend, and every event of its log where it has none, so every host of
 the drive reads one order. A lease's expiry is the newest offered at its
 number, and flume commits no renewal of its own.
@@ -313,19 +326,38 @@ says it once in its log, and `flume status` gives it among the offers
 that wait, until it expires or a later offer of its launch stands in for
 it. Of an open
 offer, flume host makes the launch's own resolution, writing nothing,
-and the first thing it lacks, in this order: `repository`, no bare
+and the first thing in the way, in this order: `repository`, no bare
 repository at `<clones>/<owner>/<name>/<name>.git` under the root
-[`[host] clones`](/reference/configuration/) names, or none named,
-or no binding or base the clone gives; `kind`, a kind flume cannot run
-there or whose input the offer lacks; `stream`, a stream the host does
-not declare or whose multiplexer flume does not carry; and `room`, a
+[`[host] clones`](/reference/configuration/) names, or none named;
+`kind`, a kind flume cannot run there or an offer it cannot run as it is,
+by its input, its name or a hold that it asks for; `stream`, a stream the
+host does not declare or whose multiplexer flume does not carry;
+`blocked`, something else in the way of a host that has the repository
+and the kind, such as a branch or a change of the same name, a commit
+that cannot be fetched or settings that cannot be read; and `room`, a
 stage waiting for room in the stream, or its agents running not under
-the host's bound and the stream's. Where it lacks nothing, it takes the
+the host's bound and the stream's, which an offer of a kind that runs no
+agent is never declined for. Where nothing is in the way, it takes the
 offer by `LeaseTaken`: the `launch`, the `lease`'s number, a new
-`place`'s id, its `host` and `at`, once for each number. Where it lacks
-one, it declines the offer by `LaunchDeclined`, once for each lack it
-names, and takes it once it lacks nothing. flume fetches no saved commit
-yet, so it declines an offer that names one, for its `repository`.
+`place`'s id, its `host` and `at`, once for each number. Where something
+is, it declines the offer by `LaunchDeclined`, once for each thing, and
+takes it once nothing is in the way. flume fetches no saved commit yet,
+so it declines an offer that names one, as `blocked`.
+
+Where the host has the repository and the kind and something else is in
+the way, such as a branch that already stands under the place's name,
+the decline's `words` open with the cause: "a branch is in the way, and
+the repository is here". They end with when flume host looks again:
+about every 60 seconds, and at each change of the drive's offers. Once
+nothing is in the way and the lease still stands, it takes the launch
+with no new offer. So a branch that a person renames or removes frees
+the launch within about a minute.
+
+A failure that can pass by itself, such as a merge queue that cannot be
+read, and an older place of the launch that still stands on the host,
+only show in the log and in `flume status` at first. Once one of them
+stood in the way for ten minutes, the host declines the offer for it, as
+`blocked`.
 
 A launch at a newer lease, and a later launch of the same planned work
 under the same kind and name, goes on from the branch that this computer
@@ -383,11 +415,14 @@ as `not ready: setup: the setup command failed`.
 
 Each question holds its `id`, a UUID version 7 of the time flume first
 read it, its words, its stage, whom it is asked of, and the moves it
-takes, of `answer`, `retry` and `drop`. flume commits `QuestionAsked`
+takes, of `answer`, `retry`, `drop` and `ask`. flume commits `QuestionAsked`
 once for a key, in the commit that begins the wait, and
 `QuestionAnswered`, with the answer and who gave it, once flume took one.
+Where a person asked back, it commits `QuestionAskedBack` in its place,
+with their words and what they had picked: the question is over, and has
+no answer.
 
-An agent's own stop-short that the place waits on takes all three moves.
+An agent's own stop-short that the place waits on takes all four moves.
 A stage that flume ended short itself, for its quiet agent, for finding
 no round of its own or for an agent that was cut off, asked nothing, so its question takes `retry` and
 `drop`. A decision takes
@@ -397,14 +432,20 @@ place's work is over takes none.
 
 A member of the drive moves a question by `MoveMade`: its `id`, its
 place, the question's `id`, the `move`, its `words` and `by`, the
-member. An `answer` to a set can hold `answers` in place of the words,
+member. In version 10 it also holds `picked`, what the member had picked
+before an `ask`, and `said`, the new words of signals that go along. An
+`answer` to a set can hold `answers` in place of the words,
 what the member picked and wrote for each part by its id. flume holds them
 to the set first, and the answer it records has them beside the text that
 flume writes of them. flume host follows the moves with no answer in its store, and
 does each once, in order of its id. It runs the act that its own command
 runs: an `answer` as `flume retry --answers` for a stop-short or as
 `flume answer` for a decision, each given by the member, a `retry` as
-`flume retry`, and a `drop` as `flume drop`. Work has no hold, so a
+`flume retry`, a `drop` as `flume drop`, and an `ask` as `flume retry
+--ask-back`. The words of `said` reach the agent as one message after the
+answer or the asking back, each with its signal. A `retry`, a `drop` and an
+answer to a decision that carry some are answered not done, since no agent
+would hear them. Work has no hold, so a
 `hold` is answered not done, with words that say so. The act claims the
 move first, `MoveClaimed`, and only while the question takes the move as
 that write reads it. The act's first write that changes the place takes
@@ -416,10 +457,29 @@ the act refused after it took the move, its words say so. A claim that
 the act never took changed nothing, and the move is not done, with
 the act's words, as an answer that the terminal does not hand to the
 agent kept open for it. A move the act did not claim is not done, with
-the reason. A claim goes with its move's answer. A move
+the reason. A claim goes with its move's answer. An `answer`, a
+`retry` or an `ask` that comes while a retry that names the question is
+being taken, and each move that flume host did not take as it ends, gets
+no answer yet: flume host does it at its next look, or once it runs
+again, so nobody makes it twice. A move
 of a place the store does not hold is the store's error, and flume host
 says it once while it stands. A tidied place stays registered while it
 holds one, as it does for its pending ends.
+
+### Members' messages
+
+`MemberMessageSent` is a member's message to the agent of an open
+elaboration: its `message_id`, the `launch_id` that runs the elaboration,
+the new words `said`, each with its signal, the member's own `words`, `by`,
+and the `envelope`, DSSE's, of the in-toto statement that the member signed.
+flume host does each that has no answer and whose launch's place is this
+computer's. The statement must name the store's drive, the launch and the
+message, with the digest of `said` and `words`, and its signature must be of
+a key that stands for `by` in the account's ledger. flume host then keeps one
+message at the agent's address and answers `MemberMessageAnswered`: `done`,
+`words`, the `host`'s id for the drive, or null, and `at`. A message that no
+agent will get is answered not done, with why. One whose place is still being
+made, or whose ledger or place cannot be read, has no answer yet.
 
 ### Live controls
 
@@ -497,7 +557,7 @@ it.
 |---|---|
 | an account | its spent time and its reading, from `AccountSpent` and `AccountRead`. While it is spent: `until`, the time it is spent until; `words`, the usage limit's words; `recorded_at`, when flume recorded it; `unread`, `true` where flume read no reset in the words, so `until` is an hour after `recorded_at`, left out otherwise; and `again`, `true` where an agent that started while an earlier pause stood, which a reading had ended, recorded it, so no reading ends it before `until`, left out otherwise. A later time already recorded stands. Once a session flume started has reported its windows: `reading`, with `taken_at`, when flume took it; `agent`, the identity of the agent whose session reported it; `session`, that session, left out where its record named none; and `windows`, each with its `name` as the program gives it, `used`, the share of it used from 0 to 100, and `resets_at` where it names one ([an account's reading](/guides/agent-settings/#an-accounts-reading)). Times are RFC 3339's with their offset, in UTC. A report taken no later than the reading kept changes nothing. Recording the account spent keeps its reading, and taking a reading keeps its spent time |
 | a drive's live controls | `streams`, for each stream that holds a mark, `paused` and `draining`, each with `control`, the id of the live control that set it, and `at`, when flume host did it, from `StreamPaused`, `StreamDrained` and `StreamResumed`. The queue and status read it |
-| the host's watch | `began`, when the newest `flume settle --every` began; `bound`, the bound it stated; and `ended`, when that settle ended, left out while it runs, from `WatchStarted` and `WatchFinished`. The command that runs it stands in flume host's memory. A caller keeps watch while that settle runs, and until twice `bound` has passed since `ended`; where its command died with no end, until twice `bound` has passed since `began`. flume runs attended once it is not kept, or where there is none |
+| the host's watch | `began`, when the newest `flume settle --every` or look of flume host's own began; `bound`, the bound it stated; `own`, `true` where it is flume host's own; and `ended`, when it ended, left out while it runs. `WatchStarted` names the process of a caller's and none of flume host's own. `WatchFinished` is of flume host's own alone, which it writes as it stops, and not after each of its looks. The end of a caller's settle, and the command that runs a watch, stand in flume host's memory. A caller keeps watch while that settle runs, and until twice `bound` has passed since `ended`; where its command died with no end, until twice `bound` has passed since `began`. flume runs attended once it is not kept, or where there is none |
 | a drive's notes | the notes a person sent on a place's work, and the launches flume owes for them |
 | the kept branches | each branch that a tidy kept, its repository, kind, name and head, from `BranchKept` until `BranchReleased` |
 
@@ -805,7 +865,7 @@ stage's are. A simple kind's place keeps no `chart` and no `session`.
 |---|---|
 | `$XDG_CONFIG_HOME/flume/config.toml` | the host's configuration ([configuration](/reference/configuration/#the-hosts-configuration)) |
 | `$XDG_CONFIG_HOME/flume/sources/<source>.toml` | a source of kinds the host declares, which flume reads and never writes ([the host's sources](/reference/configuration/#the-hosts-sources)) |
-| `$XDG_CONFIG_HOME/flume/accounts/<account>/host.toml` | the host's attachment to one account of a cloud, one for each account, which `flume host attach` writes and each tool of the host reads; it holds no secret ([`flume host attach`](/reference/commands/#flume-host-attach)) |
+| `$XDG_CONFIG_HOME/flume/accounts/<account>/host.toml` | the host's attachment to one account of a cloud, one for each account, which `flume host attach` writes and each tool of the host reads; its `host_name` is the name that the computer goes by; it holds no secret ([`flume host attach`](/reference/commands/#flume-host-attach)) |
 | `$XDG_CONFIG_HOME/flume/host.toml` | the host's own `host.toml`, beside the accounts' folder, of the format `weir-host-drives/1`, which weir writes. flume reads its `[workspaces] vscode` alone, `true` asking flume host for each drive's VS Code workspace beside the main checkouts, and writes nothing in it. A file there that does not read, of another format, or whose `vscode` is not `true` or `false`, asks for no workspace, and flume host names it at each keep ([the main checkouts](/reference/commands/#the-main-checkouts)) |
 | `<main_checkouts>/<owner>/<name>/` | the main checkout of a repository a drive keeps, a worktree of the host's clone detached at origin's default branch, which flume host keeps under the root `[host] main_checkouts` names ([the main checkouts](/reference/commands/#the-main-checkouts)) |
 | `<main_checkouts>/<drive>.code-workspace` | a drive's VS Code workspace, where the host's own `host.toml` asks: its `folders` the drive's repositories, each `<owner>/<name>`, every other member kept as it was; written whole to `.<drive>.code-workspace.partial` beside it, then renamed over it |
@@ -879,11 +939,12 @@ Each place:
 | `goals`, `intent_brief` | the goals and the words of its intent, as the place's launch read them, for each stage whose `context` lists them: `text`, `from`, one of `launch`, `repository` and `claims`, and `version`, the intent's version where the claims store gave the words; each left out where nobody gave any. Status gives each with its text's SHA-256, `digest`, in place of the text |
 | `rules` | the rules that its launch named for the work, each as `<name>@<version>`, in the launch's order; left out where it named none |
 | `context_left_out` | each entry of its stages' `context` that nobody gives, by its stage and with why; status alone gives it, left out where there is none |
+| `context_sources` | each source that its stages ask: `name`; `run`, its command, with `program`, the file that the program's name finds in the login environment, left out where it finds none, or `file`, the text file it reads; `from`, `repository` or `host`; `set_in`, the file that sets it; and `over`, the host's file that sets one of the same name, left out where none does; left out where they ask none |
 | `token` | eight hex characters the place's launch took, by which its ends' deliveries are keyed, so two launches of one place never share a key |
 | `lands` | whether the kind lands |
 | `phase` | `live`, or `tidied` with when and why: `landed` with its commit, `dropped` or `done`, and `pending_for`, the recipients an end of it is pending for. A place whose work is over that still stands is `over`, with why and `kept`, what keeps it: among them `session_runs`, kept while its session runs, each process that runs its conversation in `processes`, by its `pid` and `started`, or `unread`, what flume could not read |
 | `readiness` | each readiness step, whether it passed and what it printed |
-| `stages` | each stage: `name`, `state`, `starts`, `end`, `conversation`, and the part or setting it was refused for. A lost conversation's `end` holds `left_in_pane`, `true` where flume left the agent the terminal brought back in its pane, left out otherwise. A stop-short's `end` holds `open_until` and `closed` ([an agent kept open and its answers](#an-agent-kept-open-and-its-answers)). For a stage whose kind hibernates it, `hibernates`, `true`, and `hibernate_after`, its current start's, with its `layer` and `value`; `hibernated`, where its agent hibernated, with `since`, `why` and `account`; and `resumes`, each resume of its current start ([a start hibernated and its resumes](#a-start-hibernated-and-its-resumes)); each left out where it has none. `answers`, each answer the stage's current start took in its session, in order: `question`, the question it answered, `words`, `act`, `at` and `session`, with `sent_at` and `received_at`; left out where there are none. `waits`, for a stage that waits to start, the one reason that holds it, by `on`: `caller`, its caller's retry, as its kind says, with `words`; `readiness`, its place's readiness, which failed and waits on its caller's retry, with `words`, the step that failed and its words, `<step>: <words>`; or `host`, with `wants`, the reason its entry in the host's `queue` gives, the same as that entry; each with `since`, when the stage began to wait; left out for every other stage |
+| `stages` | each stage: `name`, `state`, `starts`, `end`, `conversation`, and the part or setting it was refused for. A lost conversation's `end` holds `left_in_pane`, `true` where flume left the agent the terminal brought back in its pane, left out otherwise. A stop-short's `end` holds `open_until` and `closed` ([an agent kept open and its answers](#an-agent-kept-open-and-its-answers)). For a stage whose kind hibernates it, `hibernates`, `true`, and `hibernate_after`, its current start's, with its `layer` and `value`; `hibernated`, where its agent hibernated, with `since`, `why` and `account`; and `resumes`, each resume of its current start ([a start hibernated and its resumes](#a-start-hibernated-and-its-resumes)); each left out where it has none. `answers`, each answer the stage's current start took in its session, in order: `question`, the question it answered, `words`, `act`, `at` and `session`, with `sent_at` and `received_at`; left out where there are none. `waits`, for a stage that waits to start, the one reason that holds it, by `on`: `caller`, its caller's retry, as its kind says, with `words`; `readiness`, its place's readiness, which failed and waits on its caller's retry, with `words`, the step that failed and its words, `<step>: <words>`; `context`, a source of its context that could not be read, with `words`, which source, the file that sets it, and the program with its own last words; or `host`, with `wants`, the reason its entry in the host's `queue` gives, the same as that entry; each with `since`, when the stage began to wait; left out for every other stage |
 | `current` | the current stage's name |
 | `agent` | the current agent: `identity`, `stage`, `program`, `settings` with `from`, the layer of each, each variable `env.<NAME>` from `account` as `<set>`; in `settings`, `programs` with the agent's program's entry alone, and `keep_open` as its layer wrote it, its layer in `from` as every setting's; in `from` each of its own settings, `programs.<program>.settings.<key>`, with its `layer`, its `value` as written and its `file` where it came from one; `own`, where a layer gave its program own settings, with `passed`, the arguments that named the file its start wrote, `read_back`, `false`, and `files`, each file a layer named with its `layer`, `written`, `read` and `left_out`, each key left out with its `key` and its `owner`; `account`, its `pool`, `name` and `from`, `strategy`, or `conversation`, the account a lost or hibernated conversation's start ran under, which holds it, and `pool_from`, where its pool came from, `stream`, the stream's own `pool`, or `host`, the host's; `mode`, where a layer gave one, with `passed`, the value its program was given, `entry`, the program whose entry of a table it took, and `read_back`, whether its program's word reads the mode back; `effort`, where a layer gave one, with `word`, as its layer wrote it, `layer`, `passed`, the value its program was given, `read_back`, `false`, since no program reads its effort back, and `outranked_by`, the variable its program reads over the effort, by its name, where the agent's account's `env` names it, left out otherwise; `state`, `observation`, the agent's observation now, `recorded`, the start's record of it with when it was written where the two differ, left out otherwise, `since`, when an unknown the record holds was written, `outlives_since`, when a settle first read the agent of a start closed never begun not quiet, while the start's record holds no exit, left out otherwise, `started`, `asking`, `own_work`, `own_tasks`, each task of its own work its profile names, with `id`, `description`, `since` and `running`, how long it had run when status read the place, the last three `null` where the profile gives no time, `past_limit`, `screen`, `dialog`, the words of a dialog it shows before it takes its prompt, `printed`, led by the command's `launcher` words, `<flume> ack launched --`, for a program its profile starts through flume's launcher, `last_words` and `notes`; `degraded`, each part of the agent seam its program's profile does not build, with its `part`, one of `started`, `received`, `asking`, `own_work`, `last_words`, `spent`, `windows`, `send_back`, `guard`, `on_quiet`, `notice`, `mode`, `instructions`, `carry` and `own_settings`, and `read`, how flume reads it, in that order, left out where none is; `session`, the herdr session it opened in, `name`, `null` for the terminal's own, and `from`: `launch`, `stream-stage`, the session its stream names for its kind's stage, `stream-kind`, the one its stream names for its kind, `stream`, `stream-name` or `own`, none where it opened beside a pane; `terminal`, the multiplexer it opened in, `profile` and `from`: `stream`, `host` or `neither`; `stream`, the stream it opened in, left out for a start an earlier release wrote; `left_in_pane`, `true` for an agent the terminal brought back in a lost conversation's pane, which flume left there and sends nothing, left out otherwise; `unscoped`, why the host, which holds its starts in systemd user scopes, could hold the agent's start in no scope of its own, so it runs in its terminal's cgroup, left out where it holds it in one or makes none; and, for the agent of a start after a spent agent or a lost conversation's retry, `conversation`: `from`, the start whose conversation it carries, `cause`, `lost` where that start's conversation was reported lost and left out where its agent was spent, `carried`, and `why` where it was not carried, naming a variable and never a path |
 | `head` | the place's branch head; a base place's as the merge queue reads its branch, nothing read at its location |
@@ -894,7 +955,7 @@ Each place:
 | `cannot_read` | each fact flume could not read when asked; among them, each file in the place's `messages/` that is no hook's message, or that waits for the next look, by its path and why ([the messages of the hooks](#the-messages-of-the-hooks)); and each branch the merge queue could not read, in its words, which flume reads past unless it is the place's base, where the place's own submission is |
 | `failures` | each act that failed, in flume's words |
 | `recipients`, `recipients_from` | the place's recipients, and where its launch took them from: `from` `launch`, `environment`, `$FLUME_RECIPIENT`, `standing`, the address a standing agent holds whose pane it was launched in, with that agent's name, `agent`, and the `source` that declares it, `session`, the session it ran in, or `answerer` with the `source` that declares the answerer behind its stream, or `base-place`, a fix flume launched for a base place, whose recipients are its base place's; `recipients_from` left out for a role's run |
-| `waiting_on`, `stalled` | what the place waits on its caller for, since when and in whose words, or, with `act` `answer` and `why` `dialog`, on a person to answer its agent's dialog, in the dialog's words; for an answer, `open_until`, the time its stage's agent is kept open until, while it is, and `closed`, once a settle let it go, as the stage's `end` gives it; for a base place with no place on its branch live and no take open, `act` `retry` and `why` `unsubmitted`, or `submission` with the merge queue's words where its submission failed, conflicted or was withdrawn, where the merge queue holds nothing of it, or where its take failed with no fix kind; whether it is stalled |
+| `waiting_on`, `stalled` | what the place waits on its caller for, since when and in whose words, or, with `act` `answer` and `why` `dialog`, on a person to answer its agent's dialog, in the dialog's words; for an answer, `open_until`, the time its stage's agent is kept open until, while it is, and `closed`, once a settle let it go, as the stage's `end` gives it; for a base place with no place on its branch live and no take open, `act` `retry` and `why` `unsubmitted`, or `submission` with the merge queue's words where its submission failed, conflicted or was withdrawn, where the merge queue holds nothing of it, or where its take failed with no fix kind; `cut_off_by`, for a stage lost or never begun, or a command that failed, because the computer stopped, `computer_stopped`, or its user signed out, `user_signed_out`, and left out for every other reason ([a stage cut off](/guides/callers-and-waits/#a-stage-cut-off)); whether it is stalled |
 | `answer_take` | while a take on the answer to the stop-short the place waits on holds: `stop_short`, its key, and `take`, the take as the end's `claim` holds it; the place then waits on no move of its caller's, `waiting_on` and `stalled` left out, and its line reads `answer being taken`. Left out otherwise |
 | `waits_on` | whom a live place waits on, as the list gives it: `caller`, `host`, `session`, `merge_queue`, a base place's too while its take is open or it waits on the entries its conflict named, or `places`, a base place's while a place on its branch is live, which is never stalled; left out where it waits on nobody |
 | `worktree` | `false`, for a base place alone, which has no worktree; left out for every other place |
@@ -907,6 +968,7 @@ Each place:
 | `take` | for a base place asked to take its base in, its newest take: `number`, from 1; `submission`, the merge queue's id of its entry, or `request`; `revision`, the base's revision it took; `asked`, when; and `state`, `open`, `held` with the forge's `words`, `landed` with its `commit`, `failed` with the merge queue's `words`, `conflict` with its `files` and `words`, `refused` with its `words`, or `withdrawn`; left out for every other place |
 | `checkouts` | for a standing role's place, whose `branch` is empty, each checkout: `repository`, `address`, `folder`, `base`, `revision`, `moved_at`, when a start last moved it, `base_from`, where its base was read then, `unmoved`, its last move not made with `at`, `tip` and `reason`, and `read`, what flume reads of it when asked, its head and what it holds; left out for every other place |
 | `waits_on_session` | the stage waiting on its session, as its line says `waiting on its session`: `stage`; `processes`, each process that runs the conversation its start would carry, by its `pid` and `started`; or `unread`, what flume could not read, naming a variable or the host's processes and never a path; and `since`, when it began waiting. It is as flume last read the session, which it reads again only once the host has room for the stage. It is never stalled. Left out where no stage waits so |
+| `merge_queue_unreached_since` | for a place whose `waits_on` is `merge_queue`, since when flume host cannot reach the merge queue: the first try that did not. Left out while the merge queue is reached, and for a place that waits on anything else |
 | `priority`, `priority_from` | the place's priority, and where it came from: `from`, `launch`, zero where the launch gave none, `offer`, `origin`, the place it was launched for, a base place's for its fix or the earlier place's for a place for notes, `role`, its role's entry, `caller`, a caller's change, or `control`, a live control's reprioritise, with that control's id in `control` |
 | `stream` | the stream the place runs in, `name` and `from`: `launch`, `host-repository-kind`, `host-repository`, `host-kind`, `drive` or `default`; or `move`, with `control`, the id of the live control whose move gave it |
 | `label` | the place's label as it would resolve at a start now, `name` and `from`: `host-repository-kind`, `host-kind` or `kind`; `null` where nothing gives one |
@@ -914,6 +976,8 @@ Each place:
 | `moves` | each move between accounts, of a stage (`on` `stage` with its `stage`), or of the intent as only an earlier version wrote it (`on` `intent` with its `program`, the program whose account moved, none on a move a version before that recorded): `from`, `to`, `why`, `spent`, `threshold` or `full`, `at`, and `cache`, `lost`; `window` and `until`, where `why` is `threshold`, the window that held the account and until when; and `carried`, whether a stage's conversation went with it, where its agent was spent |
 | `unsettled` | each start whose agent began without its settings: `stage`, `start`, `at`, the variables `missing` and `different` by name, `program`, whether the program differed, `session`, `true` where it came up in another session than the one its start resumes, and `mode`, where the mode did, with `asked` and `began`, and `process`, `true` where its program runs in another process than the one its start's launcher became, left out otherwise |
 | `uncarried` | each start that carried a conversation, a spent agent's or a lost one's, and did not begin: `stage`, `start`, `at` and `words`, what happened; its stage started afresh after it |
+| `amendments` | each amendment of the place's unit, whole and in the order kept, in [the form of `flume amend`](/reference/commands/#flume-amend): `id`, `follows`, `made_by`, `claims`, `words` and `change` |
+| `amendments_held` | for each of `amendments`, in the same order: `amendment_id`; `kept_at`; `queued`, whether the work was in the merge queue as it was kept; `agents`, each agent that has it, by its `stage` and `run`, `by`, `message` or `prompt`, and `at`; and, where none has it and the work is not over, `waits_for`: `confirm`, a running agent's; `next_agent`, whose prompt holds it; `resume`, of a stage that hibernates; `answer`, which goes to the agent with it; `merge_queue`, which has the work and can land it without this; or `retry`, the caller's |
 | `ends` | each end, with its `key` as callers name it, `stage/<stage>/<start>/<state>[/<answered>]`, `submission/<n>/<outcome>`, `take/<n>`, `unread/<stage>/<start>`, `own-work/<stage>/<start>`, `outlives/<stage>/<start>`, `branch-held/<branch>/<since>`, `stall/<since>` or `over/<dropped\|done\|nothing>`; `deliveries`, each hand-over of it, to whom, when and by what, `notice`, `wait`, `inbox` or `session_start`, none of which delivers it; `delivery`, its delivery's key, which [`flume confirm`](/reference/commands/#flume-confirm) takes, given only once the store of its place's drive holds it, left out for an end with no recipient and one whose store holds no delivery of it; `drive`, the drive whose store holds its delivery, beside `delivery`; `number`, its delivery's number in that store's settled order; `expires_at`, when its delivery expires, the host's span after it was read; `owed`, each recipient that has not confirmed it, with `noticed_at`, when its last notice was posted, left out where none was, `expired`, whether its span has passed, and `known`, whether anything was ever confirmed under that name, `false` for a name never confirmed under, as a misspelt one; `confirmed`, each recipient's confirmation and `at`; and `pending_for`, each recipient of `owed`. A drop's or a done's end, `of` `over` with its `over`, `dropped` or `done`, is sent as no notice: it is pending for each recipient of the place that is no role's address until each confirms it, and for none where every recipient is one. The end of a place that held no change to submit, `of` `nothing` with its `words` and its `head`, the full id of the commit at the branch's head that flume compared, left out where an older flume recorded the end, stands in place of a done's, and is sent as a notice to every recipient. A stop-short's gives `open_until`, the time its agent was kept open until when the end was read, `answer`, once one answered it, with `by` and `key`, and in its `end` the `addressee` it named. A stall's gives its `answerer` and `stop_short` ([the question and the stall](#the-question-and-the-stall)) |
 | `clues` | the display hints: the stage, the state, the pane's title and name, and where herdr shows them. The settles that change them show the terminal these with the line's `short` beside them, which herdr gives the agent's pane as its `flume` token, the sidebar's row |
 | `line` | the place's one line: `name`, `<kind>--<name>`; `kind`, `<kind>@<version>`; `stage`, the current stage with a repeating stage's group, as `code 1/2`; `run`, how many times that stage started; `tasks`, the change's tasks ticked at the head, as `2/5`; `state`, the place's state in words; `full`, the parts joined by ` · `; and `short`, `full` less `name` and `kind`, as the herdr sidebar shows it. A base place's `state` is `<n> on its branch · open` while places on its branch are live, then `waiting on its caller`, `submitted` and the rest as any place's. `stage`, `run` and `tasks` are `null` where the place has none, and `full` and `short` leave them out. It is the line `flume status --line` gives, read from the place's state, its change and its agent's own record alone ([the status line](/guides/claude-code/#the-status-line) lists the states) |
@@ -941,9 +1005,9 @@ The host:
 | `running` | agents running on the host, every caller's |
 | `holding` | each start behind `running`, from the one reading of the host's starts that every count is read from: `place`, `stage`, `identity`, `state`, its stage's state, `delivered` and `never_begun` among them, since a start holds its room until its agent exits whatever its close, `stream`, `label` and `account`, its `pool` and `name`, each `null` where it runs under none, and `observation`, the whole one its place's `agent` gives where status gives the start so, and whether it lives otherwise. Each stream, label and account gives its own `holding`, the starts behind its `running` |
 | `bound`, `room` | the host's bound, and how many more may start; `null` with no bound |
-| `queue` | the stages waiting for room, in the order they start, each with its stream, its `label`, its priority, `since`, and `wants`, the one reason that holds it, the first of these, by `room`: `conversation`, a process that runs the conversation its start would carry, each in `processes` by its `pid` and `started`, or `unread`, what flume could not read of whether one does; `context`, a source of its stage's context that flume could not ask, by its `source`, with `why` ([a stage that waits on its context](/guides/callers-and-waits/#a-stage-that-waits-on-its-context)); `paused`, its stream, which the live control `control` paused for the `drive`'s places; `stream`, no room under its stream's `bound`; `kept-free`, no room past what its stream's other labels hold reserved and do not use, naming those `labels`; `host`, no room under the host's `bound`; `pool`, no usable account of its pool, with `until`, the soonest time an account of the pool is neither spent nor past its threshold, `null` where each is only at its bound; else `turn`, its turn, with `ahead`, how many stages ahead of it in that order can start now, `0` where the next settle starts it. A stage whose pool holds no account of its program waits for none: it is refused ([a pool that cannot run a stage](/guides/agent-settings/#a-pool-that-cannot-run-a-stage)). |
+| `queue` | the stages waiting for room, in the order they start, each with its stream, its `label`, its priority, `since`, and `wants`, the one reason that holds it, the first of these, by `room`: `conversation`, a process that runs the conversation its start would carry, each in `processes` by its `pid` and `started`, or `unread`, what flume could not read of whether one does; `context`, a source of its stage's context that flume could not ask, by its `source`, with `why` and `set_in`, the file that sets it ([a stage that waits on its context](/guides/callers-and-waits/#a-stage-that-waits-on-its-context)); `paused`, its stream, which the live control `control` paused for the `drive`'s places; `stream`, no room under its stream's `bound`; `kept-free`, no room past what its stream's other labels hold reserved and do not use, naming those `labels`; `host`, no room under the host's `bound`; `pool`, no usable account of its pool, with `until`, the soonest time an account of the pool is neither spent nor past its threshold, `null` where each is only at its bound; else `turn`, its turn, with `ahead`, how many stages ahead of it in that order can start now, `0` where the next settle starts it. A stage whose pool holds no account of its program waits for none: it is refused ([a pool that cannot run a stage](/guides/agent-settings/#a-pool-that-cannot-run-a-stage)). |
 | `queue` | the stages waiting for room, in the order they start, each with its stream, its `label`, its priority, `since`, and `wants`, the one reason that holds it, the first of these, by `room`: `conversation`, a process that runs the conversation its start would carry, each in `processes` by its `pid` and `started`, or `unread`, what flume could not read of whether one does; `rule`, a rule of its place's launch that could not be read, its `rule`, `<name>@<version>`, and `why`; `paused`, its stream, which the live control `control` paused for the `drive`'s places; `stream`, no room under its stream's `bound`; `kept-free`, no room past what its stream's other labels hold reserved and do not use, naming those `labels`; `host`, no room under the host's `bound`; `pool`, no usable account of its pool, with `until`, the soonest time an account of the pool is neither spent nor past its threshold, `null` where each is only at its bound; else `turn`, its turn, with `ahead`, how many stages ahead of it in that order can start now, `0` where the next settle starts it. A stage whose pool holds no account of its program waits for none: it is refused ([a pool that cannot run a stage](/guides/agent-settings/#a-pool-that-cannot-run-a-stage)). |
-| `streams` | each stream: `name`, `session`, the herdr session its agents open in with `from`, `stream`, `stream-name` or `own`; `multiplexer` and `terminal_app`, each its `profile` and `from`, `stream`, `host` or `neither`; `view`, its `view`, `terminal` or `app`, and `from`; `title`, its `title` and `from`, `stream` or `stream-name`; `priority`, `running`, `holding`, the starts behind `running` as the host's `holding` gives them, `bound`, `room` and `queue`, `bound` and `room` `null` where the stream has no bound of its own; `starts`, each live start that `running` counts, from the same read, with its `place`, `stage`, `start`, its number, and `label`, the label it started under, left out where it started under none, so `running` is their number; `labels`, each with its `name`, `owed`, what of the stream's agents it is owed, `reserved`, those it holds reserved, `running`, `holding`, the starts under it behind `running`, and `waiting`, and `reserve` and `keep_free`, the same numbers as `owed` and `reserved` under the names a label's table gave before them; `answerer`, the role standing behind it as the sources declare it, `{"stands":{"address":…,"source":…}}`, or `{"contested":{"roles":[…]}}` where two or more each declare to, so none does, left out where no role stands behind it; `sessions`, each session it names for its kinds and their stages, `name`, `kinds` and `stages`, each `name`, the kind or `<kind>.<stage>`, and `layer`, `managed` or `local`, `kinds` or `stages` left out where it names the session for none; `faults`, each of its tables for a kind or a stage that refuses the starts that read it, `table`, its dotted key, and `refused`, the refusal's words; `reserves`, whether what its labels are owed is held: `held`, `passed-over` where the stream states no bound, or `none` where it gives no label a share; `refused`, why its labels, its multiplexer or its terminal app refuse it, `null` where none does; `view_refused`, the terminal app's refusal alone, which refuses its `flume open` and none of its stages, left out where it holds none; `pool`, the pool its agents take their accounts from, its own or the host's, and `pool_from`, `stream` or `host`, where it came from, each left out where neither names one; `threshold`, the whole percentage it states on its pool's accounts, left out where it states none; and `past`, each account of its pool that the stream's threshold holds past, read at the stream's threshold alone, with its `account`, the `window` that holds it and `until`, when that window stops holding it, left out where none is; and `waiting_on_caller`, each stage of its live places that waits to start on its caller's word or on its place's failed readiness, the earliest first, with its `place`, `stage`, `label`, `priority` and `waits`, as the stage's own gives it; its `queue` keeps the stages waiting for room alone |
+| `streams` | each stream: `name`, `session`, the session its agents open in with `from`, `stream`, `stream-name` or `own`; `known_as`, the name its terminal knows that session by, left out where it is the session's own; `multiplexer` and `terminal_app`, each its `profile` and `from`, `stream`, `host` or `neither`; `view`, its `view`, `terminal` or `app`, and `from`; `title`, its `title` and `from`, `stream` or `stream-name`; `priority`, `running`, `holding`, the starts behind `running` as the host's `holding` gives them, `bound`, `room` and `queue`, `bound` and `room` `null` where the stream has no bound of its own; `starts`, each live start that `running` counts, from the same read, with its `place`, `stage`, `start`, its number, and `label`, the label it started under, left out where it started under none, so `running` is their number; `labels`, each with its `name`, `owed`, what of the stream's agents it is owed, `reserved`, those it holds reserved, `running`, `holding`, the starts under it behind `running`, and `waiting`, and `reserve` and `keep_free`, the same numbers as `owed` and `reserved` under the names a label's table gave before them; `answerer`, the role standing behind it as the sources declare it, `{"stands":{"address":…,"source":…}}`, or `{"contested":{"roles":[…]}}` where two or more each declare to, so none does, left out where no role stands behind it; `sessions`, each session it names for its kinds and their stages, `name`, `kinds` and `stages`, each `name`, the kind or `<kind>.<stage>`, and `layer`, `managed` or `local`, `kinds` or `stages` left out where it names the session for none; `faults`, each of its tables for a kind or a stage that refuses the starts that read it, `table`, its dotted key, and `refused`, the refusal's words; `reserves`, whether what its labels are owed is held: `held`, `passed-over` where the stream states no bound, or `none` where it gives no label a share; `refused`, why its labels, its multiplexer or its terminal app refuse it, `null` where none does; `view_refused`, the terminal app's refusal alone, which refuses its `flume open` and none of its stages, left out where it holds none; `pool`, the pool its agents take their accounts from, its own or the host's, and `pool_from`, `stream` or `host`, where it came from, each left out where neither names one; `threshold`, the whole percentage it states on its pool's accounts, left out where it states none; and `past`, each account of its pool that the stream's threshold holds past, read at the stream's threshold alone, with its `account`, the `window` that holds it and `until`, when that window stops holding it, left out where none is; and `waiting_on_caller`, each stage of its live places that waits to start on its caller's word or on its place's failed readiness, the earliest first, with its `place`, `stage`, `label`, `priority` and `waits`, as the stage's own gives it; its `queue` keeps the stages waiting for room alone |
 | `pools` | each pool: `name`, `strategy`, `threshold`, `100` where the pool states none, and `accounts`, each account's `name`, `program`, `running`, `holding`, the starts on it behind `running`, `bound` and `spent_until`, `null` where it is not spent or a reading ended its pause, the account taking no start before it; `spent_unread`, while it is spent for an hour because flume read no reset in its agent's words or its reading, those words; `spent_window`, left out while none, while it is spent until its reading's reset because flume read none in its agent's words, `window`, that window, and `words`, those words; `reading`; `usage_unread`, left out while none, why the host's reading in the file its `usage` names was not read, naming no path; `past`, while it is past its threshold by its reading, or by the older of its two readings where the newer gives no window of that reset under the threshold, `window`, the window that holds it, and `until`, when that window resets, or, for a window that names no reset, when its reading stops being fresh, the account taking no start before it; `home`, the account's configuration home: the value its `env` gives the variable its program's profile names, Claude Code's `CLAUDE_CONFIG_DIR`, with its `~` and each `$VAR` read against the host user's login environment as a start reads it, and `null` where its `env` gives none or an empty one, or its program's profile names no variable, its agents then running their program's own default home; and `home_unread`, left out while none, why it has no home where the login environment lacks a variable the value names, naming the variable and the one lacking and no value. The home is the one value of an account's variables status gives. A `reading` is `read_at`, when it was read, `age`, how many seconds ago at the host's clock, `agent`, the identity of the agent whose session reported it, `session`, that session, left out where its record named none, `host`, `true` where it is the host's reading in the file the account's `usage` names, newer than its sessions', with no `agent` or `session`, left out otherwise, `fresh`, whether it was read less than fifteen minutes ago, and `windows`, each with its `name`, `used`, the percentage used now, which is the reading's, or `0` once its reset has passed, `resets_at` where the reading gives one, `reset`, `true` where that reset has passed and no reading has come since, left out otherwise, and `past`, whether that window holds the account past its threshold now; or `unread`, why there is none: `no session flume started has reported its windows`, or `its program's profile gives no windows` |
 | `watch` | the watch a caller keeps over the host, `{"bound":{"seconds":…}}`, the bound its newest `flume settle --every` stated, whose settles settle the places where something is pending; or `none` where no caller keeps watch, and every command of flume's that acts settles the places where something is pending first |
 | `watch_settled` | when the newest `flume settle --every` began, by the host's clock; left out where the host holds no watch |
@@ -966,6 +1030,7 @@ Each repository the ask named:
 | `repository` | the repository's folder |
 | `binding` | `{"read":{…}}`, the binding at the default branch as the repository holds it: `branch`, `revision`, `from`, `origin` where read as `origin` was last fetched or `local` for the repository's own branch, `declaration`, `.config/flume.toml` where that revision holds it and `null` where not, and `binding`, the profile its `[profiles]` names for `place`, `change` and `merge_queue`, each `null` where none; or `{"could_not_read":{"reason":…}}` |
 | `merge_queue` | `profile`, the merge queue the binding names, `null` where none; `ready`, whether flume has that profile and it lands the default branch; and `words`, what is missing where it is not ready, left out where it is: the declaration or its `merge_queue` missing, a profile flume does not have, or the merge queue's own words, such as its policy file missing |
+| `context`, `context_unread` | each source of context there, the repository's and the host's, as a place's `context_sources` gives one, or why the repository's could not be read; each left out where there is none |
 | `kinds` | each kind flume can run there, flume's own, the repository's, and each its lock records from a source of the host: `kind`, its identity; `lands`, `null` where flume could not read it; and `refused`, the words a launch of it is refused with by the binding, left out where none: a kind that lands while the merge queue is not ready, or one that reads a change where no change profile is bound |
 
 ## The answer of flume prompt --json

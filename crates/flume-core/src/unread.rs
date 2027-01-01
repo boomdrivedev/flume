@@ -93,12 +93,7 @@ impl Engine {
             launch_id: launch_id
                 .or_else(|| lease.map(|lease| lease.launch.clone()))
                 .into(),
-            lease: lease
-                .map(|lease| v10::LeaseOrNoneInner {
-                    launch_id: lease.launch.clone().into(),
-                    lease_number: lease.number.into(),
-                })
-                .into(),
+            lease_number: lease.map(|lease| lease.number).into(),
             outcome: v10::Ended::Dropped,
             place_id: unread.facts.id.clone().into(),
             reason: Some(v10::TextOrNoneInner {
@@ -136,6 +131,7 @@ impl Engine {
                 ..Tidied::default()
             }),
             key: None,
+            left: None,
         }
     }
 }

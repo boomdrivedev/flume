@@ -13,6 +13,7 @@ use crate::base::queue_has;
 use crate::clues::word;
 use crate::held::waiting_now;
 use crate::joined::SharedState;
+use crate::machine::asks::runs::over_failed;
 use crate::reading::reads_change;
 use crate::start::Starts;
 use crate::status::{group_status, session_wait};
@@ -35,6 +36,7 @@ pub fn wait_word(why: Waits) -> &'static str {
         Waits::KindWaits => "waiting for a retry",
         Waits::Answer => "waiting on an answer",
         Waits::Dialog => "asking",
+        Waits::Context => "context not read",
         Waits::Lost => "lost",
         Waits::NeverBegun => "never begun",
         Waits::Unready => "not ready",
@@ -47,6 +49,17 @@ pub fn wait_word(why: Waits) -> &'static str {
         Waits::Unsubmitted => "waiting on its caller",
         Waits::Decision => "waiting on a decision",
         Waits::Failed => "command failed",
+        Waits::Amendment => "waiting for an agent to take an amendment",
+    }
+}
+
+/// The word a place's line gives the move `on` that it waits on its caller
+/// for: [`wait_word`]'s, but a delivered stage that waits for its caller's
+/// finish says that.
+pub(crate) fn move_word(on: &WaitingOn) -> &'static str {
+    match (on.act, on.why) {
+        (Act::Finish, Waits::Delivered) => "waiting on finish",
+        (_, why) => wait_word(why),
     }
 }
 
@@ -113,6 +126,7 @@ impl Engine {
             self.asking(held),
             on_branch,
             identity,
+            self.elaboration_status(held, false).as_ref(),
         )
     }
 
@@ -170,8 +184,8 @@ impl Engine {
     /// The place's line from facts already read: its held state, the
     /// change at its head where it was read, whether the live agent's
     /// profile reads it asking a person, for a base place how many places
-    /// are live on its branch, and the identity of the session asking
-    /// where one asks. It reads nothing itself, so status and the line
+    /// are live on its branch, the identity of the session asking
+    /// where one asks, and how the elaboration that it runs stands. It reads nothing itself, so status and the line
     /// asked alone give one line from one place's facts.
     pub fn place_line(
         held: &HeldState,
@@ -179,6 +193,7 @@ impl Engine {
         asking: bool,
         on_branch: Option<usize>,
         identity: Option<&Identity>,
+        elaboration: Option<&crate::ElaborationStatus>,
     ) -> PlaceLine {
         let place = &held.place;
         let live = held.phase == Phase::Live;
@@ -207,6 +222,10 @@ impl Engine {
             format!("{ticked}/{}", facts.tasks.len())
         });
         let state = state_words(held, at, asking, on_branch);
+        let state = match live {
+            true => crate::elaborations::state_with(state, elaboration),
+            false => state,
+        };
         let short = [
             stage.clone(),
             run.map(|run| format!("run {run}")),
@@ -302,7 +321,8 @@ fn its_agent(held: &HeldState, identity: &Identity) -> bool {
 /// merge queue: `submitted` is said only while the merge queue has the
 /// place's submission, as the last settle left it, and `landed` is
 /// flume's own record of the work over, which the merge queue's
-/// record moves at the next settle; a stage waiting for room while a
+/// record moves at the next settle; `failed` is said in place of `done`
+/// where a run that failed took the place to its kind's end; a stage waiting for room while a
 /// process runs the conversation its start would carry reads `waiting on
 /// its session`, as the last settle left its wait; the list gives a place
 /// the same words. A place whose stop-short's answer is being taken reads
@@ -326,6 +346,7 @@ pub(crate) fn state_words(
             return match over {
                 Over::Landed { .. } => "landed",
                 Over::Dropped => "dropped",
+                Over::Done if over_failed(held) => "failed",
                 Over::Done => "done",
             }
             .into();
@@ -373,7 +394,7 @@ pub(crate) fn state_words(
         return "cut off".into();
     }
     if let Some(waiting) = &waiting {
-        return wait_word(waiting.on.why).into();
+        return move_word(&waiting.on).into();
     }
     if session_wait(held).is_some() {
         return "waiting on its session".into();
@@ -393,7 +414,9 @@ pub(crate) fn state_words(
             "asking"
         } else if state == StageState::Stuck {
             "stuck"
-        } else if held.declared(index).talk() {
+        } else if held.declared(index).talk()
+            || start.first_quiet.is_some() && crate::talk_round::open_claims(held, index)
+        {
             "in conversation"
         } else if start.unread_since.is_some() {
             // The last settle could not read the agent, which is then not
@@ -434,6 +457,7 @@ mod tests {
             params: None,
             claims_origin: None,
             launch_id: None,
+            elaboration: None,
             take_up: None,
             title: None,
             goals: None,
@@ -506,7 +530,7 @@ mod tests {
 
     /// The base place's line with `on_branch` places live on its branch.
     fn line(held: &HeldState, on_branch: usize) -> PlaceLine {
-        Engine::place_line(held, None, false, Some(on_branch), None)
+        Engine::place_line(held, None, false, Some(on_branch), None, None)
     }
 
     #[test]
@@ -523,6 +547,7 @@ mod tests {
                 words: None,
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: true,
         });
@@ -548,6 +573,7 @@ mod tests {
                 words: None,
                 open_until: None,
                 closed: None,
+                cut_off_by: None,
             },
             stalled: true,
         });

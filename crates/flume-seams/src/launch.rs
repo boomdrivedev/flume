@@ -111,4 +111,10 @@ pub struct Launch {
     /// or reads it (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(skip)]
     pub priority_from: PriorityFrom,
+    /// The id of the elaboration that the launch runs, which an offer gives,
+    /// or a tool that starts elaborations with no cloud; none for a launch of
+    /// no elaboration
+    /// (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<String>,
 }

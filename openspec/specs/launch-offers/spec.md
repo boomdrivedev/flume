@@ -1,7 +1,7 @@
 # launch-offers Specification
 
 ## Purpose
-What flume host does with each launch that the cloud's planning offers in a drive's store: which offers are open, the take and its settled order, the place it launches, the decline and its lack, the lease's renewal, its expiry by the host's clock, and its replacement.
+What flume host does with each launch that the cloud's planning offers in a drive's store: which offers are open, the take and its settled order, the place it launches, the decline and its reason, the lease's renewal, its expiry by the host's clock, and its replacement.
 
 ## Requirements
 
@@ -127,6 +127,15 @@ flume host SHALL decide, take, decline and renew a `v9.LaunchOffered` as it does
 - **WHEN** the engine scenario `an_offer_withdrawn_or_tried_again_starts_nothing` brings an offer of version 9 that nobody renews until it expired, and then an offer whose work a later launch tries again, both live
 - **THEN** the first is neither taken nor launched, and of the two the later launch alone is
 
+### Requirement: An offer that names a computer is that computer's alone
+
+flume host SHALL neither take nor decline an offer of version 10 whose `host` names another computer, whatever it lacks for it, and SHALL decide one that names itself as any other.
+
+#### Scenario: Another computer's offer, and this one's
+
+- **WHEN** the engine scenario `an_offer_of_another_computer_is_left` brings two offers that name another computer, one of a repository the fake host has no clone of, and one that names this host
+- **THEN** the store holds a take of the last alone, and no decline
+
 ### Requirement: An event that does not read holds up no other launch
 
 An offer, a take or a decline in the store that its version's schema refuses SHALL change no launch, and every other launch SHALL be decided as it is without it. While it can be an offer of its launch at a newer lease, or another host's take of the launch's newest lease, flume host SHALL take and launch nothing of that launch.
@@ -152,12 +161,12 @@ flume host SHALL say in its log, once while it stays so, each offer, take or dec
 
 ### Requirement: An offer that names a saved commit is never begun anew in silence
 
-flume host SHALL decline an offer that names a saved commit, naming `repository` and, in its words, the commit, since flume fetches no saved commit yet. It SHALL start no place for it (`a-launch-granted-again-starts-from-its-base`).
+flume host SHALL decline an offer that names a saved commit, naming `blocked` and, in its words, the commit, since flume fetches no saved commit yet. It SHALL start no place for it (`a-launch-granted-again-starts-from-its-base`).
 
 #### Scenario: An offer that names a saved commit
 
 - **WHEN** the engine scenario `an_offer_of_a_saved_commit_is_declined` brings an offer of version 9 whose `saved` names a commit, on a host that keeps a branch of the same work
-- **THEN** the host declines it naming `repository` and the commit, launches nothing, and the kept branch stands as it stood
+- **THEN** the host declines it naming `blocked` and the commit, launches nothing, and the kept branch stands as it stood
 
 ### Requirement: A launch from a won take that flume refuses ends refused
 
@@ -188,12 +197,44 @@ flume host SHALL find an offer's repository only at the host's one clone of it, 
 
 ### Requirement: A host declines an offer naming the first thing it lacks
 
-flume host SHALL decline an open offer it cannot take by committing `v5.LaunchDeclined` with the launch, the lease's number, the host's id, the first lack the launch's own resolution finds, words that say why, and the time: `repository`, no clone it can launch in; `kind`, a kind flume cannot run there or whose input the offer lacks; `stream`, no stream it can run; `room`, no room (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+flume host SHALL decline an open offer it cannot take by committing `v10.LaunchDeclined` with the first thing in the way as its `reason`, and words that say why: `repository`, no clone it can launch in; `kind`, a kind flume cannot run there, or an offer it cannot run as it is; `stream`, no stream it can run; `blocked`, something else in the way of a host that has the repository and the kind; `room`, no room (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
 
 #### Scenario: Each lack
 
 - **WHEN** the engine scenario `a_host_declines_naming_the_first_thing_it_lacks` brings an offer of a repository the fake host has no clone of, one of a kind that no lock records, one naming a stream the host does not declare, one whose stream has no room, and one of no clone naming no declared stream
 - **THEN** the store holds one decline of each, naming `repository`, `kind`, `stream`, `room` and `repository` in turn, the kind's naming the lock
+
+### Requirement: An offer of a kind that the host's settings do not take is declined
+
+An offer of a kind that `[host] kinds` does not take SHALL be declined as `kind`, its words opening with "this computer's settings take", and flume host's log SHALL call it no lack. A name that gives its source SHALL be judged before the clone is looked for, and any other once it is resolved (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: A kind not taken
+
+- **WHEN** the engine scenario `an_offer_of_a_kind_the_settings_do_not_take_is_declined` brings an offer of `timber/apply` whose repository has no clone, under `except`, then one of `fix` under `only`, and then has the settings take every kind
+- **THEN** each is declined once as `kind` in the settings' words, and the second's lease is then taken with no new offer
+
+#### Scenario: Two hosts of one drive on one computer
+
+- **WHEN** the end-to-end test `two_users_of_one_computer_share_a_drive_by_their_kinds` gives two hosts, each with its own state, settings, data and clone of one bare origin, the stores of one drive, the settings of one `only` a publish and a deploy, those of the other `except` the two, and offers a chore, a talk, a publish and a deploy
+- **THEN** each launch is taken by the host whose settings take its kind and declined once by the other, as `kind` in the words of its settings, and the host that declined asked no merge queue to equip anything and made no branch, worktree or place of it
+
+### Requirement: A decline says its cause apart from its reason
+
+Where something other than a lack is in the way, a decline's words SHALL open with it. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue, a change of the name or an older place that stands; `kind` for the name, a hold, or a kind that cannot run or settings do not take; and `stream` for one that is here and runs no agent. flume host's log SHALL call a thing lacking only where it is (`a-wait-or-a-failure-shows-where-the-person-acted`).
+
+#### Scenario: Each cause of a decline
+
+- **WHEN** the engine scenario `a_decline_says_each_cause_apart` brings an offer for each cause of its table: no clone, a kept branch, a branch flume did not make, a saved commit, a base and a binding that do not read, no such kind, a kind that the settings do not take, a change of the name on the base, a name that makes no place, a hold, no such stream, a full stream and a stage that waits before it
+- **THEN** each is declined once for the reason its row names, its words open with its cause and say when flume looks again, and the log says "lacking" only of a clone, a kind, a stream and room that are not there
+
+### Requirement: An offer that waits says when it is looked at again
+
+Each decline's words, the log's line of an offer that is left and status SHALL say when flume host looks at the offer again: 60 seconds after the last run of its lead over every store, and at each change of the store's offers. Once nothing is in the way and its lease stands, flume host SHALL take the launch with no new offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: A kept branch taken away
+
+- **WHEN** the engine scenario `a_kept_branch_taken_away_frees_its_offer` has an offer declined for a branch that flume kept, removes the branch while the lease stands, and decides the offers again
+- **THEN** the host takes the same lease and launches its place from the base, with no new offer and no second decline
 
 ### Requirement: A stream has room for an offer while a stage would start in it now
 
@@ -204,14 +245,52 @@ A stream SHALL have room for an offer where no stage waits for room in it, and t
 - **WHEN** the engine scenario `a_stream_with_a_stage_waiting_has_no_room` gives the stream `work` a bound of one agent, launches two places there so one stage waits for room, and brings an offer naming `work`
 - **THEN** the host declines it naming `room`
 
-### Requirement: A host declines a lease again only where its lack changes
+### Requirement: An offer of a kind with no agent waits for no agent's room
 
-flume host SHALL commit a decline of a lease only where its newest decline of that lease names another lack, or it holds none. Once it lacks nothing, it SHALL take the offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+An offer of a kind that runs no agent, each of whose stages runs a command or that is a base place's, SHALL be decided with no look at the room of the host or the stream, and no stage that waits there SHALL hold it. A kind with one stage of an agent SHALL need room (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`).
 
-#### Scenario: The same lack, then room
+#### Scenario: A kind with no agent on a full host
+
+- **WHEN** the engine scenario `a_kind_with_no_agent_waits_for_no_agents_room` brings offers of a kind of one command, of a base place and of a kind of a command and an agent, to a host and a stream each at its bound of one agent, where a stage waits
+- **THEN** the first two are taken, the command runs and no agent opens, and the third is declined naming `room`
+
+### Requirement: A host declines a lease once for each thing in the way
+
+flume host SHALL commit a decline of a lease only where no decline of its own of that lease names the same thing, also where two things come and go in turn. No room SHALL be one thing, whatever its words, and other details in the words SHALL make no new decline. Once nothing is in the way, it SHALL take the offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: The same thing, then room
 
 - **WHEN** the engine scenario `a_declined_offer_is_taken_once_it_can_be` declines an offer for `room`, decides the offers again with the stream still full, then ends the stream's running agent and decides them again
 - **THEN** the store holds one decline of the lease and then the host's take of it
+
+#### Scenario: Two things in turn
+
+- **WHEN** the engine scenario `a_lease_is_declined_once_for_each_thing` has a kept branch and a base that does not read stand in an offer's way in turn, twice, with a restart between, and in another run a change of the name on the base and then one that does not read
+- **THEN** the store holds two declines in each run, both `blocked`, one opening with each thing
+
+### Requirement: A failure that stays is declined
+
+A failure that says nothing of the launch, a merge queue or a branch that cannot be read, and an older place that still stands, SHALL be declined as `blocked` once it stood in an offer's way at each look for ten minutes, by flume host's memory, also over the launch's next lease (`a-host-declines-an-offer-once-for-each-lack-it-names`). Until then flume host SHALL leave the offer.
+
+#### Scenario: A merge queue that stays away
+
+- **WHEN** the engine scenario `a_failure_that_stays_is_declined` looks at an offer each minute while the merge queue cannot be read, then while its stream is full, then while the queue is away again, and then with nothing in the way
+- **THEN** the store holds no decline before ten minutes, then one of the queue and one for `room`, and then the host's take of the lease
+
+#### Scenario: A merge queue that read in between
+
+- **WHEN** the engine scenario `a_failure_that_went_stands_anew` has the queue away for nine minutes, back for one look with the stream full, and away again
+- **THEN** it is declined once it was away for ten minutes the second time
+
+#### Scenario: A failure over two leases
+
+- **WHEN** the engine scenario `a_failure_stands_over_two_leases` has the lease run out while the queue is away, and the launch offered at its next lease two minutes later
+- **THEN** the next lease is declined ten minutes after the queue was first found away
+
+#### Scenario: An old place that stays
+
+- **WHEN** the engine scenario `an_old_place_that_stays_is_declined` offers a launch at lease 2 while its place holds a file that is not committed, for twelve minutes, and then the file goes
+- **THEN** lease 2 is declined once, naming the file, and its place is launched once the file is gone
 
 ### Requirement: A lease's expiry is the newest offered at its number
 
@@ -238,7 +317,7 @@ While its lease's expiry is at or before the host's clock, a place SHALL start n
 
 ### Requirement: A replaced lease drops its place
 
-Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, flume host SHALL leave the newer lease, and SHALL say in its log and in status what it waits on.
+Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, flume host SHALL leave the newer lease, saying what it waits on in its log and in status.
 
 #### Scenario: An offer at the next number
 
@@ -417,7 +496,7 @@ An offer's decision SHALL record no default branch. Where the offer names no bas
 
 ### Requirement: An offer waits while the merge queue cannot be read
 
-While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken and undeclined, and SHALL leave a settled take with no place and no end. A settled take SHALL be left so too while the host's fetcher refuses the head of its base or the record of the repository's default branch; a base that its remote lacks SHALL end it refused. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
+While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken, and undeclined for its first ten minutes, and SHALL leave a settled take with no place and no end. A settled take SHALL be left so too while the host's fetcher refuses the head of its base or the record of the repository's default branch; a base that its remote lacks SHALL end it refused. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
 
 #### Scenario: The merge queue away for some minutes
 
@@ -436,3 +515,40 @@ flume SHALL refuse an offer whose `hold_submission` is true, with the words that
 #### Scenario: An offer that asks for a hold
 - **WHEN** the test `no_command_takes_a_hold` brings an offer whose `hold_submission` is true
 - **THEN** no place is made, and the refusal says that work has no hold
+
+### Requirement: An offer of version 10 names its elaboration
+
+flume host SHALL decide, take, decline and renew a `v10.LaunchOffered` as it does the older forms, which are one launch with it. The place of its launch SHALL keep the offer's `elaboration`, or none where that is null.
+
+#### Scenario: An offer of an elaboration
+
+- **WHEN** the engine scenario `an_offer_of_version_10_names_its_elaboration` launches a place from a settled take of an offer of version 10 that names `elb-1`, and another whose `elaboration` is null
+- **THEN** the first place keeps `elb-1` in status and in its `PlaceLaunched`, and the second keeps none
+
+#### Scenario: A renewal in version 10
+
+- **WHEN** the unit test `a_renewal_in_version_10_is_the_offer_that_version_9_made` offers a launch in version 9, and again in version 10 at the same number with a later expiry
+- **THEN** they are one offer with one take and one place
+
+### Requirement: An open elaboration goes on under its host's newer lease
+
+Where the drive offers a launch of an elaboration again at a newer number, and its place stands open on this host, flume host SHALL take the lease in that place's id and SHALL drop nothing. The place SHALL go on in its session, and each later event of it SHALL name the newer number (`a-lease-replaced-drops-its-old-place`, `an-open-elaboration-stays-with-its-computer`).
+
+#### Scenario: Back after a weekend
+
+- **WHEN** the engine scenario `an_elaboration_goes_on_under_a_newer_lease` offers the launch of a place of `elb-1` at lease 2 to its own host, and flume host then starts again
+- **THEN** the store holds the take of lease 2 by the same place, its talk takes a message in its own session, and its next event names lease 2
+
+#### Scenario: A place of no elaboration
+
+- **WHEN** the same scenario offers a launch of no elaboration at lease 2
+- **THEN** its old place is dropped, and a new one is launched
+
+### Requirement: An elaboration that goes on elsewhere leaves its old place
+
+Where the drive offers a later launch of an elaboration, flume host SHALL drop its own place of the earlier launch and SHALL withdraw nothing. The place of the later launch SHALL start with a brief that holds what the store has of the elaboration.
+
+#### Scenario: Another computer
+
+- **WHEN** the engine scenario `an_elaboration_goes_on_on_another_computer` offers a second launch of `elb-1` to `hst-two`, while `a@1` waits and its first place stands on `hst-one`
+- **THEN** the place on `hst-one` is dropped and `a@1` waits still, and the brief of the place on `hst-two` holds the first launch's words, its question with the answer, and `a@1`

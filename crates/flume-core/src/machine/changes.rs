@@ -124,7 +124,7 @@ pub fn launch<'a>(
         turn.checkout_added(at, checkout, from);
         turn.checkout_registered(at, &checkout.repository, &checkout.folder);
     }
-    turn.act_started(v10::ActKind::CreatePlace, None, MAKES);
+    turn.act_started(v10::CallType::CreateWorktree, None, MAKES);
     if let Some(chart) = &next.chart {
         turn.transition("start", &chart.state);
     }
@@ -147,7 +147,7 @@ fn first(next: &HeldState) -> &'static str {
     }
 }
 
-/// The place's own record: its priority, its stream, and the revisions that
+/// The place's own record: its priority, its amendments, its stream, and the revisions that
 /// it and its checkouts stand at.
 fn record(turn: &mut Turn, next: &HeldState) {
     if turn.place.id != next.place.id {
@@ -156,6 +156,10 @@ fn record(turn: &mut Turn, next: &HeldState) {
     }
     if (turn.priority, &turn.priority_from) != (next.priority, &next.priority_from) {
         turn.priority_changed(next.priority, &next.priority_from);
+    }
+    let known = turn.amendments.len();
+    for of in next.amendments.iter().skip(known) {
+        turn.amendment_kept(&of.amendment);
     }
     if turn.place.stream != next.place.stream {
         turn.stream_changed(&next.place.stream);
@@ -203,8 +207,8 @@ fn made(turn: &mut Turn, next: &HeldState) {
             turn.readiness_step(&act, step);
         }
         let result = match next.readiness.failed() {
-            Some(_) => v10::ActResult::Failed,
-            None => v10::ActResult::Done,
+            Some(_) => v10::CallOutcome::Failed,
+            None => v10::CallOutcome::Done,
         };
         turn.act_ended(&act, result, None);
     }
@@ -230,6 +234,17 @@ fn asked(turn: &mut Turn, next: &HeldState) {
             for index in 0..turn.stages.len() {
                 let starts_over = turn.chart.is_none() || index == *retried;
                 if starts_over && turn.stages[index].wait_recorded.is_some() {
+                    turn.room_wait_ended(index);
+                }
+            }
+        }
+        // So does the close of an elaboration where a stage that waits is
+        // passed over.
+        if let CallerAsk::Finish { close: Some(_), .. } = ask {
+            for (index, stage) in next.stages.iter().enumerate() {
+                let waited = turn.stages.get(index);
+                let waited = waited.is_some_and(|was| was.wait_recorded.is_some());
+                if waited && stage.state != StageState::WaitingForRoom {
                     turn.room_wait_ended(index);
                 }
             }
@@ -285,7 +300,7 @@ fn chart(turn: &mut Turn, next: &HeldState) {
         let held = was.stages.get(path).cloned().unwrap_or_default();
         if stage.send_backs != held.send_backs {
             let words = chart.words.clone().or_else(|| taken_words(next));
-            let source = v10::SentBackSource::FoundWork;
+            let source = v10::SentBackSource::LaterStage;
             let to = goes_to(Some(path));
             count += 1;
             turn.sent_back(source, to.as_deref(), count, words.as_deref());
@@ -372,7 +387,10 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
         if let Some(answer) = &end.answer {
             let given = answer.session.is_some() || start.asked != held.asked;
             let ask = start.asked.as_ref().filter(|_| given);
-            turn.answer_taken(index, &end.of, answer, ask);
+            match answer.asks_back() {
+                true => turn.asked_back(&end.of, answer),
+                false => turn.answer_taken(index, &end.of, answer, ask),
+            }
         }
     }
     if start.identity.resume > held.identity.resume {
@@ -383,7 +401,7 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
     let claimed = held.hibernated.is_none() && stage.state != StageState::Hibernating;
     if let Some(of) = start.hibernated.as_ref().filter(|_| claimed) {
         let given = Hibernates { why: of.why };
-        turn.act_given(v10::ActKind::CloseAgent, Some(index), CLOSES, Some(&given));
+        turn.act_given(v10::CallType::CloseAgent, Some(index), CLOSES, Some(&given));
     }
     stands(turn, next, index);
 }
@@ -418,11 +436,11 @@ fn claims(turn: &mut Turn, next: &HeldState) {
         }
         // One whose words were taken ends after its answer.
         let let_go = was.is_some() && end.answer.is_none();
-        if let Some(act) = turn.open_given(&run_id, "hand_words").filter(|_| let_go) {
-            turn.act_ended(&act, v10::ActResult::Failed, None);
+        if let Some(act) = turn.open_given(&run_id, "send_message").filter(|_| let_go) {
+            turn.act_ended(&act, v10::CallOutcome::Failed, None);
         }
         if let Some(claim) = &end.claim {
-            turn.act_given(v10::ActKind::HandWords, Some(index), HANDS, Some(claim));
+            turn.act_given(v10::CallType::SendMessage, Some(index), HANDS, Some(claim));
         }
     }
 }
@@ -445,9 +463,9 @@ fn answers_over(turn: &mut Turn, next: &HeldState) {
         }
         let index = next.stages.iter().position(|held| held.name == *stage);
         let run_id = index.and_then(|index| turn.run_id(index, *start).map(str::to_string));
-        let act = run_id.and_then(|run_id| turn.open_given(&run_id, "hand_words"));
+        let act = run_id.and_then(|run_id| turn.open_given(&run_id, "send_message"));
         if let Some(act) = act {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
     }
 }
@@ -466,17 +484,17 @@ fn prompts_over(turn: &mut Turn) {
         let start = stage.and_then(|stage| stage.start.as_ref());
         match (stage, start) {
             (_, Some(start)) if start.prompt.received_at.or(start.begun_at).is_some() => {
-                Some(v10::ActResult::Done)
+                Some(v10::CallOutcome::Done)
             }
             (Some(stage), Some(_)) if stage.state.running() => None,
-            _ => Some(v10::ActResult::Failed),
+            _ => Some(v10::CallOutcome::Failed),
         }
     });
 }
 
 /// Ends each act that hands a start its prompt with what `ends` gives for its
 /// run; one for which it gives none goes on.
-fn end_prompts(turn: &mut Turn, ends: impl Fn(Option<&str>) -> Option<v10::ActResult>) {
+fn end_prompts(turn: &mut Turn, ends: impl Fn(Option<&str>) -> Option<v10::CallOutcome>) {
     for (act, run_id) in turn.prompts_open() {
         if let Some(result) = ends(run_id.as_deref()) {
             turn.act_ended(&act, result, None);
@@ -502,9 +520,9 @@ fn closed(turn: &mut Turn, next: &HeldState, index: usize) {
         || end.is_some_and(|closed| closed.ended_at.is_some());
     if !hibernated {
         let words = next.failures.get(turn.failures.len()).map(String::as_str);
-        turn.act_ended(&act, v10::ActResult::Failed, words);
+        turn.act_ended(&act, v10::CallOutcome::Failed, words);
     } else if over {
-        turn.act_ended(&act, v10::ActResult::Done, None);
+        turn.act_ended(&act, v10::CallOutcome::Done, None);
     }
 }
 
@@ -522,6 +540,10 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
     let anew = stage.state == StageState::Hibernating && why(held) != why(start);
     let same = was.state == stage.state && held.answered == start.answered && !anew;
     if same && end_core(&was) == end_core(stage) {
+        return;
+    }
+    if same && found_cut_off(&was, stage) {
+        question_reworded(turn, next);
         return;
     }
     // A run that began and ended since the last write says both.
@@ -597,16 +619,41 @@ fn end_core(stage: &StageHeld) -> Option<EndCore<'_>> {
     })
 }
 
+/// Whether flume found only after the stage ended what cut its work off:
+/// the run ended once, and its question alone has new words, in place of none
+/// or of how its terminal failed.
+fn found_cut_off(was: &StageHeld, stage: &StageHeld) -> bool {
+    let words = |of: &StageHeld| of.end.as_ref().and_then(|end| end.words.clone());
+    let says = |of: &StageHeld| words(of).is_some_and(|words| CutOff::of_words(&words).is_some());
+    let ended = matches!(
+        stage.state,
+        StageState::Lost | StageState::NeverBegun | StageState::Failed
+    );
+    ended && was.end.is_some() && !says(was) && says(stage)
+}
+
+/// The new words of the question of the move that the place waits on its
+/// caller for (each-wait-of-a-place-on-its-caller-is-one-question).
+fn question_reworded(turn: &mut Turn, next: &HeldState) {
+    let Some(on) = next.waiting.as_ref().map(|waiting| &waiting.on) else {
+        return;
+    };
+    let question = crate::drive::wait_key(on).and_then(|key| turn.questions.get(&key));
+    if let Some(id) = question.map(|question| question.id.clone()) {
+        turn.question_words_changed(&id, &crate::drive::wait_words(on));
+    }
+}
+
 /// What the run itself went through, from `was` to `start`.
 fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld) {
     if was.opening.is_none() && start.opening.is_some() {
-        turn.act_started(v10::ActKind::OpenAgent, Some(index), OPENS);
+        turn.act_started(v10::CallType::OpenAgent, Some(index), OPENS);
     }
     let opens = was.opening.is_some() && start.opening.is_none();
     if let Some(act) = turn.open(index, "open_agent").filter(|_| opens) {
         let result = match start.named {
-            true => v10::ActResult::Done,
-            false => v10::ActResult::Failed,
+            true => v10::CallOutcome::Done,
+            false => v10::CallOutcome::Failed,
         };
         if start.named {
             turn.agent_opened(&act, index);
@@ -639,27 +686,29 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
     let own = turn.current_run(index).map(str::to_string);
     let own = |run_id: Option<&str>| run_id == own.as_deref();
     for attempt in sent..start.prompt.sendings.len() {
-        end_prompts(turn, |run_id| own(run_id).then_some(v10::ActResult::Failed));
+        end_prompts(turn, |run_id| {
+            own(run_id).then_some(v10::CallOutcome::Failed)
+        });
         turn.prompt_sent(index, &start.prompt.text, attempt + 1, start.prompt.carried);
         let given = Sending {
             sending: attempt + 1,
         };
-        turn.act_given(v10::ActKind::HandWords, Some(index), HANDS, Some(&given));
+        turn.act_given(v10::CallType::SendMessage, Some(index), HANDS, Some(&given));
     }
     let taken = sent == start.prompt.sendings.len()
         && was.prompt.sendings.last() != start.prompt.sendings.last();
     if taken {
-        end_prompts(turn, |run_id| own(run_id).then_some(v10::ActResult::Done));
+        end_prompts(turn, |run_id| own(run_id).then_some(v10::CallOutcome::Done));
     }
     if was.prompt.received_at.is_none() && start.prompt.received_at.is_some() {
         turn.prompt_received(index);
     }
     if was.handing.is_none() && start.handing.is_some() {
-        turn.act_started(v10::ActKind::HandWords, Some(index), HANDS);
+        turn.act_started(v10::CallType::SendMessage, Some(index), HANDS);
     }
     if was.handing.is_some() && start.handing.is_none() {
-        if let Some(act) = turn.open(index, "hand_words") {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+        if let Some(act) = turn.open(index, "send_message") {
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
     }
     if was.last_head != start.last_head || was.last_head_move != start.last_head_move {
@@ -747,9 +796,9 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         _ => None,
     };
     if turn.submission.submitting && !ours.submitting {
-        let act = turn.act_of("submit", None, v10::ActKind::Submit, SUBMITS);
+        let act = turn.act_of("submit", None, v10::CallType::Submit, SUBMITS);
         if refused.is_some() {
-            turn.act_ended(&act, v10::ActResult::Failed, refused);
+            turn.act_ended(&act, v10::CallOutcome::Failed, refused);
         } else if counted {
             turn.submission_queued(
                 &act,
@@ -758,9 +807,15 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
                 ours.request.clone(),
                 ours.before.clone(),
             );
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.submit_taken(&act, ours.sent.as_ref());
+        } else if let Some(unanswered) = ours
+            .unanswered
+            .as_ref()
+            .filter(|_| ours.unanswered != turn.submission.unanswered)
+        {
+            turn.act_ended(&act, v10::CallOutcome::TimedOut, Some(&unanswered.words));
         } else {
-            turn.act_ended(&act, v10::ActResult::Failed, None);
+            turn.act_ended(&act, v10::CallOutcome::Failed, None);
         }
     } else if !ours.submitting && refused.is_none() {
         let held = &turn.submission;
@@ -769,7 +824,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             || (ours.request != held.request && ours.request.is_some())
             || (held.verdict.is_some() && ours.verdict.is_none() && ours.submits == held.submits);
         if moved {
-            let act = turn.act_started(v10::ActKind::Submit, None, SUBMITS);
+            let act = turn.act_started(v10::CallType::Submit, None, SUBMITS);
             // The end of the one that it takes the place of was read first.
             earlier_told(turn, next);
             turn.submission_queued(
@@ -779,7 +834,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
                 ours.request.clone(),
                 ours.before.clone(),
             );
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.submit_taken(&act, ours.sent.as_ref());
         }
     }
     if let Some(verdict) = ours
@@ -806,18 +861,17 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         }
         _ => None,
     };
-    let asked = turn.open_act("take_base", None).map(|act| act.id.clone());
+    let asked = turn
+        .open_act("merge_base_branch", None)
+        .map(|act| act.id.clone());
     if refused.is_some() {
         if let Some(act) = asked {
-            turn.act_ended(&act, v10::ActResult::Failed, refused);
+            turn.act_ended(&act, v10::CallOutcome::Failed, refused);
         }
     } else if counted || (take.id != turn.take.id && take.id.is_some()) {
         // A take that flume found in the merge queue was asked by no act of
         // flume's, and its id names none.
         let act = asked.clone().unwrap_or_else(|| turn.new_id());
-        if turn.take.asked.is_none() || turn.take.asked != take.asked {
-            turn.take_asked(take.takes);
-        }
         turn.take_queued(
             &act,
             take.takes,
@@ -827,11 +881,11 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             take.revision.as_ref(),
         );
         if let Some(act) = asked {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
     } else if take.cut_off && !turn.take.cut_off {
         if let Some(act) = asked {
-            turn.act_ended(&act, v10::ActResult::Failed, None);
+            turn.act_ended(&act, v10::CallOutcome::Failed, None);
         }
     }
     if let Some(verdict) = take
@@ -854,7 +908,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         );
     }
     if let Some(words) = take.held.as_ref().filter(|_| turn.take.held != take.held) {
-        turn.landing_refused(v10::LandingOf::Take, words);
+        turn.landing_refused(v10::LandingOf::BaseMerge, words);
     }
 }
 
@@ -869,7 +923,7 @@ fn sent_back(turn: &mut Turn, next: &HeldState, failed: bool) {
     }
     let source = match failed {
         true => v10::SentBackSource::Submission,
-        false => v10::SentBackSource::FoundWork,
+        false => v10::SentBackSource::LaterStage,
     };
     let back = fix_round_of(next).map(|index| &next.stages[index]);
     let named = back.map(|stage| stage.name.clone());
@@ -892,7 +946,7 @@ fn acts(turn: &mut Turn, next: &HeldState) {
             before: ours.before.clone(),
             own: taken_in.filter(|_| unnamed).map(|one| one.id.clone()),
         };
-        turn.act_given(v10::ActKind::Submit, None, SUBMITS, Some(&given));
+        turn.act_given(v10::CallType::Submit, None, SUBMITS, Some(&given));
         // The submission that this one takes the place of may have ended.
         earlier_ended(turn, next);
     }
@@ -901,7 +955,7 @@ fn acts(turn: &mut Turn, next: &HeldState) {
             before: next.take.before.clone(),
             own: None,
         };
-        turn.act_given(v10::ActKind::TakeBase, None, TAKES, Some(&given));
+        turn.act_given(v10::CallType::MergeBaseBranch, None, TAKES, Some(&given));
     }
     if let Some(words) = &ours.waiting {
         let refused = ours.landing_refused && !turn.submission.landing_refused;
@@ -1040,6 +1094,7 @@ fn start_file(start: &StartHeld) -> StartFile {
         boom: start.boom.clone(),
         prompt: start.prompt.text.clone(),
         carried: start.prompt.carried,
+        amendments: start.amendments.clone(),
     }
 }
 
@@ -1136,7 +1191,7 @@ fn reported(turn: &mut Turn, next: &HeldState) {
                 since,
                 unread,
             } => Wait {
-                on: "agent",
+                on: "unreadable_agent",
                 stage: Some(stage.clone()),
                 run_id: run(stage, *start),
                 since: *since,
@@ -1161,7 +1216,7 @@ fn reported(turn: &mut Turn, next: &HeldState) {
                 start,
                 since,
             } => Wait {
-                on: "agent",
+                on: "agent_still_running",
                 stage: Some(stage.clone()),
                 run_id: run(stage, *start),
                 since: *since,
@@ -1181,12 +1236,13 @@ fn reported(turn: &mut Turn, next: &HeldState) {
             _ => continue,
         };
         let id = turn.wait(wait);
-        turn.wait_limit_passed(&id);
+        turn.wait_overdue(&id, None, None, None);
     }
 }
 
 /// The facts beside the stages: the fixes and the forecast of a base place,
-/// the accounts, the roles, the moves of members, and what this computer
+/// the accounts, the roles, the moves of members, the runs whose agents have
+/// an amendment, and what this computer
 /// alone keeps.
 fn beside(turn: &mut Turn, next: &HeldState) {
     if let Some(forecast) = &next.forecast {
@@ -1222,6 +1278,14 @@ fn beside(turn: &mut Turn, next: &HeldState) {
     for of in next.unsettled.iter().skip(known) {
         if let Some(index) = at_run(next, &of.stage, of.start) {
             turn.settings_differed(index, &of.unsettled);
+        }
+    }
+    for (at, of) in next.amendments.iter().enumerate() {
+        let known = turn.amendments.get(at).map_or(0, |of| of.receipts.len());
+        for receipt in of.receipts.iter().skip(known) {
+            if let Some(index) = at_run(next, &receipt.stage, receipt.start) {
+                turn.amendment_received(index, receipt.start, &of.amendment.id, receipt.by);
+            }
         }
     }
     let known = turn.uncarried.len();
@@ -1330,7 +1394,7 @@ fn over(turn: &mut Turn, next: &HeldState) {
         // The withdrawal that the drop began is over: what the merge queue
         // did not take out, the place's open submission or take says.
         if let Some(act) = turn.open_act("withdraw", None).map(|act| act.id.clone()) {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
         let said = next.ends.iter().rev().find_map(|end| match &end.of {
             EndOf::Nothing { words, head } => Some((words, head, true)),
@@ -1369,7 +1433,7 @@ fn over(turn: &mut Turn, next: &HeldState) {
     // A tidied place that still owes an outcome stands on, its removal over.
     if matches!(next.phase, Phase::Tidied { .. }) && !matches!(turn.phase, Phase::Tidied { .. }) {
         let act = turn.place_act(PlaceAct::Remove);
-        turn.act_ended(&act, v10::ActResult::Done, None);
+        turn.act_ended(&act, v10::CallOutcome::Done, None);
         turn.tidied();
     }
 }
@@ -1422,7 +1486,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
     if let Some(on) = waiting.filter(|_| live && !person) {
         let mut asked = crate::drive::held_questions(next).into_iter().rev();
         let asked = asked
-            .find(|asked| asked.facts.answer.is_none())
+            .find(|asked| asked.facts.open())
             .filter(|_| on.why != Waits::Stopped);
         let role = asked.as_ref().and_then(|of| of.facts.addressee.clone());
         let question = asked
@@ -1431,19 +1495,21 @@ fn waits(turn: &mut Turn, next: &HeldState) {
         turn.wait(Wait {
             question,
             on: match (on.why, role) {
-                (Waits::Stopped, _) => "stop",
-                (_, Some(_)) => "agent",
+                (Waits::Stopped, _) => "restart_after_stop",
+                (_, Some(_)) => "answering_agent",
                 (_, None) => "person",
             },
             stage: on
                 .stage
                 .clone()
                 .filter(|stage| next.stages.iter().any(|held| held.name == *stage)),
-            on_move: Some(match on.act {
-                Act::Retry => "retry",
-                Act::Done => "drop",
-                _ => "answer",
-            }),
+            // No move of the store's is a finish.
+            on_move: match on.act {
+                Act::Retry => Some("retry"),
+                Act::Done => Some("drop"),
+                Act::Finish => None,
+                _ => Some("answer"),
+            },
             // One with no time begins in this turn.
             since: on.since.unwrap_or(turn.now()),
             words: on.words.clone(),
@@ -1467,7 +1533,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
                 (!read).then_some("the roles that the host's sources declare were not read");
             let asked = turn.waits.iter().find(|wait| wait.id == id);
             let question = asked.and_then(|wait| wait.question.clone());
-            turn.wait_stalled(&id, question, answerer, unread);
+            turn.wait_overdue(&id, question, answerer, unread);
         }
     }
 }
@@ -1501,6 +1567,7 @@ fn questions(turn: &mut Turn, next: &HeldState) {
                 "answer" => Some(v10::Move::Answer),
                 "retry" => Some(v10::Move::Retry),
                 "drop" => Some(v10::Move::Drop),
+                "ask" => Some(v10::Move::Ask),
                 _ => None,
             });
             // A decision is asked by its region, in the state that carries it.
@@ -1544,7 +1611,7 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
         let id = turn
             .waits
             .iter()
-            .find(|wait| wait.on == "round" && wait.stage.as_deref() == Some(&name))
+            .find(|wait| wait.on == "claims_review" && wait.stage.as_deref() == Some(&name))
             .map(|wait| wait.id.clone());
         if was == stage.round {
             // The accept that resumed an agent cut off ends its stage too, and
@@ -1574,7 +1641,7 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
         let id = match stood {
             Some(id) => id,
             None => turn.wait(Wait {
-                on: "round",
+                on: "claims_review",
                 stage: Some(name),
                 since: round.since,
                 words: crate::round::why_it_waits(round),
@@ -1592,7 +1659,8 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
             turn.wait_changed(&id, round.unread.as_deref(), claims);
         }
         // What the last round took ends no wait on this one.
-        if round.taken.is_some() && (again || round.taken != before) {
+        let ended = was.as_ref().and_then(|was| was.ended);
+        if round.ended.is_some() && (again || round.ended != ended || round.taken != before) {
             turn.wait_ended(&id, round.taken);
         }
     }
@@ -1721,6 +1789,9 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
     // The agent in the pane that a start waits beside: the terminal.
     if let (Some(room), Some(told)) = (&stage.room, &mut told.room) {
         told.left.clone_from(&room.left);
+        // The source of its context that was not read, whose words the wait
+        // on the caller has as first read: the source, asked again.
+        told.context.clone_from(&room.context);
     }
     if let (Some(end), Some(told)) = (&stage.end, &mut told.end) {
         if let (Some(closed), Some(told)) = (&end.closed, &mut told.closed) {

@@ -48,6 +48,18 @@ pub(crate) fn refused_title(title: &str) -> Option<String> {
     ))
 }
 
+/// Why `elaboration` is no id of an elaboration, naming it; none where it is
+/// one (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+pub(crate) fn refused_elaboration(elaboration: &str) -> Option<String> {
+    let hex = |of: u8| of.is_ascii_digit() || (b'a'..=b'f').contains(&of);
+    let fits = elaboration.len() == 32 && elaboration.bytes().all(hex);
+    (!fits).then(|| {
+        format!(
+            "the launch's elaboration {elaboration:?} is no id of one: an id is 32 lowercase hexadecimal digits"
+        )
+    })
+}
+
 /// Whether `title` starts with a Conventional type of its own: lowercase
 /// letters, a scope in parentheses or none, `!` or none, a colon, a space
 /// and a description. Another case is no type, as in a kind's own.

@@ -45,6 +45,38 @@ fn offer(world: &World, store: &FakeDriveStore, lease: i64) {
     store.commit_as_another_host(&[offered.expect("an offer")]);
 }
 
+/// Planning offers `LAUNCH` at `lease` as [`offer`] does, in the form of
+/// `version`, 9 or 10, expiring at `expires_at`.
+fn offer_in(store: &FakeDriveStore, version: u32, lease: i64, expires_at: Seconds) {
+    let mut args = json!({
+        "expires_at": rfc3339_of(expires_at),
+        "repository": "acme/atlas",
+        "kind": "fix",
+        "name": "one",
+        "brief": "Mend it.",
+        "base": "main",
+        "stream": null,
+        "priority": 0,
+        "intent": null,
+        "parameters": "",
+    });
+    let more = match version {
+        9 => json!({ "launch": LAUNCH, "lease": lease }),
+        _ => json!({
+            "launch_id": LAUNCH,
+            "lease_number": lease,
+            "planned_work": null,
+            "saved": null,
+            "elaboration": null,
+            "host": null,
+        }),
+    };
+    let more = more.as_object().expect("an object").clone();
+    args.as_object_mut().expect("an object").extend(more);
+    let offered = Event::read(&format!("v{version}.LaunchOffered"), args);
+    store.commit_as_another_host(&[offered.expect("an offer")]);
+}
+
 fn decide(world: &World) -> OffersDecided {
     let decided = world.engine().decide_offers(DRIVE, HOST);
     decided.expect("the offers are read")
@@ -68,10 +100,37 @@ fn ends(store: &FakeDriveStore, id: &str) -> Vec<(&'static str, String, i64)> {
     let of_place = events.iter().filter(|event| event.place() == Some(id));
     of_place
         .filter_map(|event| {
-            let number = event.args()["lease"]["lease_number"].as_i64();
+            let number = event.args()["lease_number"].as_i64();
             Some((event.name(), event.end()?.outcome, number.unwrap_or(0)))
         })
         .collect()
+}
+
+/// launch-offers' "A renewal in version 10".
+#[test]
+fn a_renewal_in_version_10_is_the_offer_that_version_9_made() {
+    let (world, store) = world();
+    let expires_at = world.host.now() + HALF_AN_HOUR;
+    offer_in(&store, 9, 1, expires_at);
+    assert_eq!(decide(&world).taken.len(), 1, "the take");
+    offer_in(&store, 10, 1, expires_at + HALF_AN_HOUR);
+    let decided = decide(&world);
+    assert_eq!(
+        (decided.taken.len(), decided.launched.len()),
+        (0, 1),
+        "{decided:?}"
+    );
+    let offers = store.offers().expect("the offers");
+    assert_eq!(offers.len(), 1, "the launches offered");
+    assert_eq!(
+        offers[0].expires_at(1),
+        Some(rfc3339_of(expires_at + HALF_AN_HOUR).as_str()),
+        "the lease's newest expiry"
+    );
+    assert_eq!(offers[0].leases[0].takes.len(), 1, "the takes");
+    let again = decide(&world);
+    assert_eq!((again.taken.len(), again.launched.len()), (0, 0));
+    assert_eq!(store.places().expect("the places").len(), 1, "the places");
 }
 
 #[test]

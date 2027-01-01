@@ -345,8 +345,8 @@ impl Host {
 impl Agent {
     /// The environment Claude Code gives the agent's hooks, as the agent's
     /// command gives it: the four FLUME_* words, the plugin's root, its
-    /// `PATH`, `FLUME_RECORD`, `FLUME_RECIPIENT`, and `FLUME_BRANCH` where
-    /// the command names the place's branch.
+    /// `PATH`, `FLUME_RECORD`, `FLUME_RECIPIENT`, and
+    /// `FLUME_BRANCH` where the command names the place's branch.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = vec![
             ("FLUME_AGENT".into(), self.identity.clone()),

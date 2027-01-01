@@ -32,8 +32,8 @@ and has sluice make each place ready and release it:
 | In `.config/sluice.toml` | What happens in a place |
 |---|---|
 | `[branches."<base>"] remote` | flume reads the base on that remote through the host's fetcher ([`[host] fetcher`](/reference/configuration/#host)), sluice host's refresh or flume's own fetch at a launch, cuts each place's branch from that remote's copy of the base, and judges a branch's commits against it at the tidy; sluice fetches nothing for it |
-| `[tests] toolchain`, `[tests] runner` | flume runs `sluice equip <base> --at <revision> --json` in each new place, at the revision its launch read, and sluice equips it as it equips its own runs' working copies: the toolchain, then the runner's install of what the place pins, its version check and its setup ([making a place ready](/guides/places-and-herdr/#making-a-place-ready)) |
-| always | flume runs `sluice release` in the place before removing it |
+| `[tests] toolchain`, `[tests] runner` | flume runs `sluice equip <base> --at <revision> --json` in each new place whose kind has a stage of an agent, at the revision its launch read, and sluice equips it as it equips its own runs' working copies: the toolchain, then the runner's install of what the place pins, its version check and its setup ([making a place ready](/guides/places-and-herdr/#making-a-place-ready)) |
+| always | flume runs `sluice release` in the place before removing it, or, where the repository never made the place ready, as for a kind with no stage of an agent, `sluice release --accept-failure`, which frees what sluice holds and runs no release command of the policy |
 
 flume reads no `[tests]` key itself. Which steps a place's readiness
 runs, and what they install, is sluice's to read from the policy and
@@ -304,10 +304,17 @@ pull request is taken in.
 
 ## What each outcome does
 
-- **Landed.** The work is over. flume records the landing commit,
-  delivers `submission landed <commit>` to each recipient, and tidies
-  the place: the worktree goes, and the branch with it, since the base
-  now holds its commits.
+- **Landed.** flume records the landing commit and delivers
+  `submission landed <commit>, sent at <commit>` to each recipient,
+  since sluice may write the commit anew. Where the base now holds each
+  change of the branch and no stage goes on, the work is over and flume
+  tidies the place: the worktree goes, and the branch with it. Where the
+  branch holds a later change, a stage runs, or a stage that waits on you
+  left files it hasn't committed, the place goes on, and flume submits
+  its head once its stages are over. That holds for a landing by hand
+  too. A base place waits for your `flume retry <place> --submission`
+  instead. `flume status <place>` names the commit sent, the commit
+  landed and what comes yet.
 - **Failed.** flume starts the kind's fix round: the stage the kind's
   last stage names for a failure, `code` for the built-in kinds, with
   sluice's words, naming the failed check, in its prompt. The stages
@@ -328,8 +335,12 @@ pull request is taken in.
   its branch at each settle, a watch's among them. A landing there ends
   the work. An entry there that is newer than the submit becomes the
   place's submission: an open one ends the wait, and a decided one is
-  acted on. So a submit whose answer flume could not read is followed to
-  its end.
+  acted on.
+- **No answer.** Where sluice host gives no answer to a submit, flume
+  asks again by itself, after 1, 5, 15 and 30 minutes. It reads sluice's
+  records first each time and submits the same submission, so nothing
+  lands twice. After five submits with no answer the place waits for you,
+  with the last words. `flume status <place>` says when flume asks again.
 
 Each fix round counts toward the kind's bound, three goings-back unless
 the last stage sets `max_send_backs`, together with found work from
@@ -684,7 +695,8 @@ it stands, a launch that would make the branch again is refused.
 it puts the place away, whether it waits, is under test or has its
 landing held. A base place's take is withdrawn the same way. Where the
 submission landed in that moment, the drop says that the work is in,
-and the place is over because it landed.
+and the place is over because it landed. Where the branch holds a change
+past that landing, the place is dropped and its branch is kept.
 
 Where sluice cannot be reached, or takes the submission out only later,
 the drop still stands. flume keeps the place, `flume status` says that

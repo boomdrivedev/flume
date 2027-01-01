@@ -6,7 +6,7 @@ use crate::launch::and_list;
 use crate::machine::decide::{family, Decides, Step};
 use crate::question_moves::{take_move, MemberMove};
 use crate::start::Starts as _;
-use crate::submit::{fix_round_of, sent_back_by, waits_on_its_submission};
+use crate::submit::{fix_round_of, sent_as, sent_back_by, stages_over, waits_on_its_submission};
 use crate::take::{being_asked, read_of, FixWhen, Read, Taken};
 use flume_seams::*;
 
@@ -14,13 +14,14 @@ family!(
     Merges: NewerFollowed,
     NothingHeld,
     RequestReadAgain,
+    NoAnswer,
     BranchHoldRead,
     UnheldEnded,
     InboxUnread,
     InboxRead,
     EarlierEnded,
     LandingHeld,
-    LeftTakeEnded,
+    LeftBaseMergeEnded,
     LeftSubmissionEnded,
     BackInQueue,
     ReadAfterRefusal,
@@ -29,6 +30,8 @@ family!(
     MadeBeforeTheEnd,
     StaysOpen,
     SubmitAnswered,
+    LandedBehind,
+    HeadDue,
     VerdictGiven,
     WorkFound,
     WorkOver,
@@ -83,9 +86,12 @@ impl Decides for NewerFollowed {
                 id: id.clone(),
                 replaced: false,
                 verdict: Some(verdict.clone()),
+                sent: ours.sent.clone(),
             });
             ours.submits += 1;
         }
+        ours.sent = self.newest.head.clone();
+        ours.past_refusal = false;
         ours.id = Some(self.newest.id.clone());
         ours.request = self.newest.request.clone();
         ours.request_read = None;
@@ -341,6 +347,8 @@ impl Decides for ReadAfterRefusal {
             return Step::Keep(false);
         }
         let ours = &mut held.submission;
+        ours.sent = self.entry.head.clone();
+        ours.past_refusal = false;
         ours.id = Some(self.entry.id.clone());
         ours.request = self.entry.request.clone();
         ours.request_read = None;
@@ -351,7 +359,7 @@ impl Decides for ReadAfterRefusal {
 }
 
 /// An intake took the place's request in as the entry `submission`, which
-/// is the place's submission.
+/// is the place's submission where it holds the commit that flume sent.
 #[derive(Clone, Debug)]
 pub(crate) struct TakenIn {
     pub submission: Submission,
@@ -363,9 +371,14 @@ impl Decides for TakenIn {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
         let ours = &mut held.submission;
-        if ours.id.is_some() || ours.request.is_none() || self.submission.request != ours.request {
+        if ours.id.is_some()
+            || ours.request.is_none()
+            || self.submission.request != ours.request
+            || !sent_as(ours, &self.submission)
+        {
             return Step::Keep(false);
         }
+        ours.past_refusal = false;
         ours.id = Some(self.submission.id.clone());
         Step::Write(true)
     }
@@ -410,6 +423,20 @@ impl Decides for SubmissionClaimed {
         if held.phase != Phase::Live || !(self.retried || held.submission.due) {
             return Step::Keep(None);
         }
+        // In the one write from which the work is in the merge queue, so an
+        // amendment is kept before it, and is checked here, or after it, and
+        // is answered as queued
+        // (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+        if crate::amendments::holds_the_end(held) {
+            return Step::Keep(None);
+        }
+        // A stage started again since the submit was asked for comes first.
+        if crate::sending::may_send(held).is_err() {
+            return Step::Keep(None);
+        }
+        if let Some(chart) = &mut held.chart {
+            chart.again = None;
+        }
         let prior = held.submission.clone();
         // The submission before, where no settle wrote its verdict
         // meanwhile: its end told by this write where it is known.
@@ -436,6 +463,8 @@ impl Decides for SubmissionClaimed {
         held.submission.onto = None;
         held.submission.waiting = None;
         held.submission.landing_refused = false;
+        held.submission.sent = None;
+        held.submission.past_refusal = false;
         // A caller's retry while a base place waits on the entries its
         // conflict named ends the wait: the new submission's outcome
         // decides anew
@@ -477,8 +506,11 @@ fn count_made(ours: &mut SubmissionHeld, made: &Submission) -> bool {
         return false;
     }
     ours.cut_off = false;
+    ours.unanswered = None;
     ours.due = false;
     ours.submits += 1;
+    ours.sent = made.head.clone();
+    ours.past_refusal = false;
     ours.id = Some(made.id.clone());
     ours.request = made.request.clone();
     replaced_by(ours, Some(&made.id));
@@ -519,7 +551,9 @@ impl Decides for StaysOpen {
         let (open, prior) = (&self.open, &self.prior);
         let ours = &mut held.submission;
         ours.submitting = false;
+        ours.unanswered = None;
         ours.submits = self.number;
+        ours.sent = open.head.clone();
         ours.id = Some(open.id.clone());
         ours.request = open.request.clone().or_else(|| prior.request.clone());
         ours.before = prior.before.clone();
@@ -538,6 +572,8 @@ pub(crate) struct SubmitAnswered {
     /// The number that the merge queue took it under.
     pub number: u32,
     pub request: Option<String>,
+    /// The commit that flume asked the merge queue to take.
+    pub sent: Option<Revision>,
     /// The place's submission before the submit was claimed.
     pub prior: SubmissionHeld,
     /// The branch's newest entry before the submit.
@@ -552,6 +588,7 @@ impl Decides for SubmitAnswered {
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
         let submission = self.submission.as_ref();
         held.submission.submitting = false;
+        held.submission.unanswered = None;
         held.submission.request_read = self.request.as_ref().map(|_| now);
         held.submission.submits = self.number;
         match &self.refused {
@@ -561,6 +598,10 @@ impl Decides for SubmitAnswered {
                 submission.map(|submission| submission.id.as_str()),
             ),
         }
+        held.submission.sent = submission
+            .and_then(|submission| submission.head.clone())
+            .or_else(|| self.sent.clone())
+            .filter(|_| self.refused.is_none());
         held.submission.id = submission.map(|submission| submission.id.clone());
         held.submission.request = submission
             .and_then(|submission| submission.request.clone())
@@ -584,6 +625,111 @@ impl Decides for SubmitAnswered {
             landing_ends(&mut held.submission, commit);
         }
         Step::Write(())
+    }
+}
+
+/// The submit that is being asked got no answer, `words` what was said of
+/// it: it is not counted, and its submission is due again under the same
+/// number, as one that a stop cut off is
+/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+#[derive(Clone, Debug)]
+pub(crate) struct NoAnswer {
+    pub words: String,
+}
+
+impl Decides for NoAnswer {
+    /// Whether it was recorded now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let ours = &mut held.submission;
+        if !ours.submitting {
+            return Step::Keep(false);
+        }
+        ours.submitting = false;
+        ours.cut_off = true;
+        ours.due = true;
+        let times = ours.unanswered.as_ref().map_or(0, |earlier| earlier.times);
+        ours.unanswered = Some(SubmitUnanswered {
+            times: times + 1,
+            at: now,
+            words: self.words.clone(),
+        });
+        Step::Write(true)
+    }
+}
+
+/// The place's submission `was` landed as `commit` while its work goes on: the
+/// branch holds a change that did not land with it, or a stage runs again. Its
+/// end is told, and the head is due where the stages are over; else the end of
+/// the last one makes it so. A base place is submitted at its caller's ask
+/// alone
+/// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+#[derive(Clone, Debug)]
+pub(crate) struct LandedBehind {
+    pub was: Option<String>,
+    pub commit: Revision,
+}
+
+impl Decides for LandedBehind {
+    /// Whether it was written now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let ours = &held.submission;
+        if held.phase != Phase::Live
+            || !submission_open(held)
+            || ours.submitting
+            || ours.cut_off
+            || ours.id != self.was
+        {
+            return Step::Keep(false);
+        }
+        let due = ours.due || (stages_over(held) && !base_place(&held.place.kind));
+        let ours = &mut held.submission;
+        ours.verdict = Some(Verdict::Landed {
+            commit: self.commit.clone(),
+            place_removed: false,
+            branch_removed: false,
+        });
+        ours.waiting = None;
+        ours.landing_refused = false;
+        ours.unanswered = None;
+        ours.due = due;
+        Step::Write(true)
+    }
+}
+
+/// The merge queue has an entry of the place's branch that does not hold the
+/// head: the head is due, where the stages are over, nothing else is, and no
+/// failure or withdrawal waits on the place's caller.
+#[derive(Clone, Debug)]
+pub(crate) struct HeadDue;
+
+impl Decides for HeadDue {
+    /// Whether it was made due now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let ours = &held.submission;
+        if ours.due
+            || ours.submitting
+            || ours.cut_off
+            || base_place(&held.place.kind)
+            || !stages_over(held)
+            || !matches!(
+                ours.verdict,
+                None | Some(Verdict::Refused { .. } | Verdict::Landed { .. })
+            )
+        {
+            return Step::Keep(false);
+        }
+        let ours = &mut held.submission;
+        ours.due = true;
+        ours.waiting = None;
+        ours.landing_refused = false;
+        ours.unanswered = None;
+        Step::Write(true)
     }
 }
 
@@ -797,10 +943,14 @@ impl OverWith {
                 words,
                 head,
             } => {
-                if !(*retried || held.submission.due) || held.live_start().is_some() {
+                if !(*retried || held.submission.due)
+                    || held.live_start().is_some()
+                    || crate::amendments::holds_the_end(held)
+                {
                     return false;
                 }
                 held.submission.cut_off = false;
+                held.submission.unanswered = None;
                 held.ends.push(EndHeld {
                     of: EndOf::Nothing {
                         words: words.clone(),
@@ -815,6 +965,7 @@ impl OverWith {
             }
             OverWith::SubmitCounted(number) => {
                 held.submission.submitting = false;
+                held.submission.unanswered = None;
                 held.submission.submits = *number;
                 true
             }
@@ -822,7 +973,7 @@ impl OverWith {
                 count_made(&mut held.submission, made);
                 true
             }
-            OverWith::RoundTaken { index, entry } => crate::round::take(held, *index, *entry),
+            OverWith::RoundTaken { index, entry } => crate::round::take(held, *index, *entry, now),
             OverWith::MoveTaken(made) => {
                 take_move(held, made.as_ref());
                 true
@@ -1109,13 +1260,13 @@ impl Decides for GoneTakeRefused {
 /// The open take `was` of a base place that landed came to `verdict`. The
 /// place's work is over, so it launches no fix.
 #[derive(Clone, Debug)]
-pub(crate) struct LeftTakeEnded {
+pub(crate) struct LeftBaseMergeEnded {
     /// The take as the tidy read it.
     pub was: TakeHeld,
     pub verdict: Verdict,
 }
 
-impl Decides for LeftTakeEnded {
+impl Decides for LeftBaseMergeEnded {
     /// Whether it was written now.
     type Told = bool;
 
@@ -1165,6 +1316,7 @@ impl Decides for LeftSubmissionEnded {
         ours.waiting_since = None;
         ours.landing_refused = false;
         ours.cut_off = false;
+        ours.unanswered = None;
         Step::Write(true)
     }
 }

@@ -105,12 +105,12 @@ impl Offered {
         (held.place.launch_id, held.place.take_up)
     }
 
-    /// The words of each decline of the launch `launch`, with its lack.
+    /// The words of each decline of the launch `launch`, with its reason.
     fn declines(&self, launch: &str) -> Vec<(String, String)> {
         let offer = self.drive.offer_of(launch).expect("the offers are read");
         let leases = offer.expect("the launch's offer").leases.into_iter();
         let declines = leases.flat_map(|lease| lease.declines);
-        declines.map(|of| (of.lack, of.words)).collect()
+        declines.map(|of| (of.reason, of.words)).collect()
     }
 }
 
@@ -180,7 +180,7 @@ fn a_branch_of_other_work_is_told_by_the_stores() {
                 let [(lack, words)] = &declines[..] else {
                     panic!("not declined once: {declines:?}");
                 };
-                assert_eq!(lack, "repository");
+                assert_eq!(lack, "blocked");
                 assert!(words.contains(BRANCH) && words.contains(&head.0), "{words}");
             } else {
                 assert_eq!(looked.launched.len(), 1, "{looked:?} {declines:?}");

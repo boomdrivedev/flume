@@ -12,12 +12,14 @@ use crate::Seconds;
 
 pub use flume_events::host as host_store;
 pub use flume_events::{
-    launch_declined_event, lease_taken_event, merge_cancel_requested_event, merge_requested_event,
-    name_of, unanswered_of, unclassed, v1, v10, v2, v3, v4, v5, v7, v8, v9, AnswerFacts, Answers,
-    ControlActFacts, ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event,
-    HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts, MergeRequests, MergeStatusFacts,
-    MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers,
-    PlaceFacts, Places, QuestionFacts, QuestionSet, RoomWaitFacts, RunEndFacts, RunFacts, Runs,
+    close_requests_of, launch_declined_event, lease_taken_event, member_messages_of,
+    merge_cancel_requested_event, merge_requested_event, name_of, unanswered_of, unclassed, v1,
+    v10, v2, v3, v4, v5, v7, v8, v9, AmendedClaim, Amendment, AnswerFacts, Answers, AskedBackFacts,
+    CloseFacts, CloseRequestFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MemberMessageAnswerFacts,
+    MemberMessageFacts, MergeRequestFacts, MergeRequests, MergeStatusFacts, MergeStatusWord,
+    MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers, PlaceFacts, Places,
+    QuestionFacts, QuestionSet, RoomWaitFacts, RunEndFacts, RunFacts, Runs, SaidFacts, SignedFacts,
     StageFacts, TakeFacts, UnreadFacts, DECLINES, DELIVERIES, MERGES, NAMES, VERSIONS,
 };
 
@@ -102,6 +104,31 @@ pub trait DriveStore: Send + Sync {
     /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
     fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String>;
 
+    /// The first request to close an elaboration of each launch, in the
+    /// store's settled order, so a host acts on none that the cloud may still
+    /// refuse. It answers why when the store cannot be read. A store that
+    /// wraps another forwards it. flume host alone does them, so by default,
+    /// and for the socket's client, it refuses, naming the store
+    /// (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    fn close_requests(&self) -> Result<Vec<CloseRequestFacts>, String> {
+        Err(format!(
+            "the store {} gives no requests to close: flume host alone reads them",
+            self.id()
+        ))
+    }
+
+    /// Each message that a member sent to an agent of an elaboration, in the
+    /// store's settled order, with flume's first answer to it, one of the
+    /// host's own that the cloud has not confirmed among them. By default it
+    /// refuses as [`DriveStore::close_requests`] does
+    /// (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    fn member_messages(&self) -> Result<Vec<MemberMessageFacts>, String> {
+        Err(format!(
+            "the store {} gives no member's messages: flume host alone reads them",
+            self.id()
+        ))
+    }
+
     /// The events of version 4, a delivery's, that the host's own copy of
     /// the store committed after the number `after`, in the order in which
     /// it committed them, each read through weir-delivery's JSON with its
@@ -128,10 +155,11 @@ pub trait DriveStore: Send + Sync {
 
     /// Each launch that the store's settled events offer, as
     /// [`Offers`] folds `v1.LaunchOffered`, `v7.LaunchOffered`,
-    /// `v9.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined` in the store's settled order: its newest
-    /// offer's facts, its newest lease's number and the newest expiry
+    /// `v9.LaunchOffered`, `v10.LaunchOffered`, `v1.LeaseTaken`,
+    /// `v5.LaunchDeclined` and `v10.LaunchDeclined` in the store's settled
+    /// order: its newest offer's facts, its newest lease's number and the newest expiry
     /// offered at each number, each take of each lease in that order with
-    /// its place, host and time, and each decline with its host, lack,
+    /// its place, host and time, and each decline with its host, reason,
     /// words and time. The events are of every writer that the store's
     /// sync brought, planning's and each host's as well as the host's own,
     /// and none of the host's that waits for the cloud to confirm it, so

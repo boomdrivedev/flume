@@ -15,6 +15,7 @@ mod acts;
 pub mod address;
 mod again;
 mod agent_acts;
+pub mod amendments;
 mod answer;
 mod answer_takes;
 pub mod atoms;
@@ -22,6 +23,7 @@ mod base;
 mod batch;
 mod chart;
 mod clones;
+mod close_requests;
 mod clues;
 pub mod command;
 mod context;
@@ -30,6 +32,7 @@ pub mod deliveries;
 pub mod doors;
 mod drafts;
 pub mod drive;
+mod elaborations;
 mod end;
 mod ends;
 mod fixes;
@@ -48,6 +51,7 @@ mod list;
 mod live;
 mod live_controls;
 pub mod machine;
+mod member_messages;
 mod merge_requests;
 pub mod message;
 mod notes;
@@ -59,6 +63,7 @@ mod own;
 mod parts;
 mod pending;
 mod prompt;
+mod proposed;
 mod question_moves;
 mod reading;
 mod readings;
@@ -68,6 +73,9 @@ mod repository;
 mod requests;
 mod room;
 mod round;
+mod said;
+mod sending;
+mod set_up;
 mod settings;
 mod settle;
 mod spent;
@@ -86,6 +94,7 @@ mod tidy;
 mod turned;
 mod typed;
 mod uncarried;
+mod under_way;
 mod unread;
 mod unsettled;
 mod wait;
@@ -99,6 +108,7 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
+pub use close_requests::{close_cause, ClosesDone};
 pub use context::ContextsUnread;
 pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
@@ -106,24 +116,27 @@ pub use fixes::cause_words;
 pub use held::Step;
 pub use joined::{Clock, HeldStates, Joined, Read, Remembered, SharedState, Standing, Writes};
 pub use kinds_lock::{HeldKind, KindsHeld, KindsLock, LockOf};
-pub use launch::{Lack, Lacking, PARAMS_FILE};
+pub use launch::{Cause, Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use live_controls::ControlsDone;
+pub use member_messages::{MemberMessagesDone, Signature};
 pub use merge_requests::{MergeAsk, MergesDone};
 pub use observe::{HostStarted, Look, Watches};
-pub use offers::{LeaseLapses, OffersDecided};
+pub use offers::{looks_again, LeaseLapses, OffersDecided, LOOKS_AGAIN};
 pub use own::shaped_as_credential;
-pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
+pub use parts::{
+    FinishedAsked, Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts,
+};
 pub use prompt::{
-    group_name, standing_prompt, way_to_stop_short, INTENT_AGAIN, KINDS_WORDS, LAYERS_APART,
-    ONE_WAY_TO_ASK, WORDS_GIVEN,
+    group_name, standing_prompt, way_to_stop_short, AMENDED, INTENT_AGAIN, KINDS_WORDS,
+    LAYERS_APART, ONE_WAY_TO_ASK, WORDS_GIVEN,
 };
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
 pub use repository::{KindLands, MergeQueueBound, RepositoryPart, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
-pub use settle::WatchBegun;
+pub use settle::{Settled, WatchBegun};
 pub use start_record::{
     read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
     OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
@@ -131,6 +144,7 @@ pub use start_record::{
 };
 pub use turned::TAKE_GONE;
 pub use typed::question_notes;
+pub use under_way::UnderWay;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
 pub use wakes::{ClaimsAt, QueueChanges};
 pub use worktree_claims::WorktreeClaims;
@@ -378,8 +392,8 @@ pub(crate) struct Bound {
     pub claims: Option<Arc<dyn ClaimStore>>,
 }
 
-/// What reads the decisions that stand in a statechart's state, and whether
-/// its run is over, by the kind's own files.
+/// What reads the decisions that stand in a statechart's state, whether its run
+/// is over, and which stages at work end it, by the kind's own files.
 fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
     let resolver = resolver.clone();
     Arc::new(move |kind, held| {
@@ -388,7 +402,11 @@ fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
         let state = held.state.state();
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state).ok()?;
         let over = chart::is_over(&charts.chart, &state);
-        Some((flume_seams::DecisionHeld::of(&decisions), over))
+        Some(machine::state::StandingRead {
+            decisions: flume_seams::DecisionHeld::of(&decisions),
+            over,
+            last: chart::last_at_work(of, &charts, &state),
+        })
     })
 }
 
@@ -701,6 +719,7 @@ mod tests {
             params: None,
             claims_origin: None,
             launch_id: None,
+            elaboration: None,
             take_up: None,
             title: None,
             goals: None,

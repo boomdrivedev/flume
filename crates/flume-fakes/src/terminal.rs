@@ -153,6 +153,9 @@ struct TerminalState {
     /// the fake's own answer where none.
     attaches_terminal: Option<Attached>,
     attaches_app: Option<Attached>,
+    /// The name it knows a session by, where it is another than the
+    /// session's own.
+    known_as: BTreeMap<String, String>,
     /// What runs answers for each part, its own named `own`, as
     /// scripted.
     runs: BTreeMap<String, SessionRuns>,
@@ -515,6 +518,7 @@ impl FakeTerminal {
                 notices: vec![],
                 attaches_terminal: None,
                 attaches_app: None,
+                known_as: BTreeMap::new(),
                 runs: BTreeMap::new(),
                 setup: vec![],
                 relay_refused: None,
@@ -870,6 +874,14 @@ impl FakeTerminal {
         }
     }
 
+    /// The terminal knows the session `session` by `name` from now, as one
+    /// does that does not take every name.
+    pub fn knows_as(&self, session: &str, name: &str) {
+        lock(&self.state)
+            .known_as
+            .insert(session.into(), name.into());
+    }
+
     /// Every runs of `part`, its own named `own`, from now answers
     /// `answer`.
     pub fn runs_as(&self, part: &str, answer: SessionRuns) {
@@ -887,6 +899,11 @@ impl FakeTerminal {
 
     pub fn refuse_opens(&self, reason: &str) {
         lock(&self.state).open_refusal = Some(reason.into());
+    }
+
+    /// Opens and runs are taken again, as before a [`FakeTerminal::refuse_opens`].
+    pub fn allow_opens(&self) {
+        lock(&self.state).open_refusal = None;
     }
 
     /// The next open or run answers unanswered with `why`, making nothing
@@ -1794,6 +1811,12 @@ impl Terminal for FakeTerminal {
             Some(why) => Err(why.clone()),
             None => Ok(state.session.clone()),
         }
+    }
+
+    fn session_name(&self, session: &str) -> String {
+        let state = lock(&self.state);
+        let known = state.known_as.get(session);
+        known.map_or_else(|| session.to_string(), String::clone)
     }
 
     fn attach(&self, session: Option<&str>, view: View) -> Attached {

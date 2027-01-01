@@ -19,9 +19,17 @@
 //! on the same accept, the stage ends short in flume's words naming what it
 //! had proposed, and reads cut off, never done.
 //! A talk that its caller has not finished waits on no round: a send back
-//! reaches it as a message ([`crate::talk_round`]).
+//! reaches it as a message ([`crate::talk_round`]). So it reaches a stage of
+//! claims of an open elaboration while its agent works or asks, or where a
+//! newer version waits already.
 //! A session of a statechart kind's stage waits on its round by the same
 //! functions, each by its index.
+//! In a place whose elaboration is open, an answer ends the round alone
+//! ([`ends_by_its_round`]): an accept or a drop is taken and leaves the stage
+//! as it stands, asleep with its session kept, and the agent hears of it with
+//! its next words ([`crate::talk_round`]). A stage that took a round and goes
+//! quiet with nothing new is idle, and does not end short
+//! (an-elaboration-stays-open-until-it-is-closed).
 //! A place whose stage hibernates by its round is settled as an
 //! entry of its claim store wakes it, and each minute only while flume host
 //! does not hear that store or the last read did not run
@@ -51,10 +59,13 @@
 //! every-act-of-flume-is-safe-to-repeat).
 
 use crate::chart::{first_at, is_at};
-use crate::machine::asks::charts::{NoRoundOfItsOwn, RoundFound, RoundNoted};
+use crate::machine::asks::charts::{NoRoundOfItsOwn, RoundAnswered, RoundFound, RoundNoted};
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::runs::Resuming;
+use crate::notes::{on_the_words, one_line, quoted};
 use crate::open_sessions::agent_asks;
+use crate::proposed::ProposedBy;
+use crate::talk_round::open_claims;
 use crate::Engine;
 use flume_seams::*;
 
@@ -64,6 +75,33 @@ pub(crate) const CUT_OFF: Seconds = 0;
 
 /// What flume's words of a stage that ended short cut off say of its agent.
 const WAS_CUT_OFF: &str = "its agent was cut off before it came to the end of its work";
+
+/// Whether an accept or a drop ends more than its round: the stage, or the
+/// place. It does where the place runs no elaboration, or one that was closed;
+/// in an open one it ends the round alone
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+/// an-elaboration-stays-open-until-it-is-closed).
+pub(crate) fn ends_by_its_round(held: &HeldState) -> bool {
+    held.place.elaboration.is_none() || held.closed.is_some()
+}
+
+/// Since when the stage at `index`, which waited on its round, is idle: it
+/// took the round's end, stands asleep as before, and nothing new waits. None
+/// where it is not.
+pub(crate) fn idle_since(held: &HeldState, index: usize) -> Option<Seconds> {
+    let round = held.stages.get(index)?.round.as_ref()?;
+    round.ended.filter(|_| waits_on_round(held, index))
+}
+
+/// Whether the agent of the stage at `index`, which delivers claims in an open
+/// elaboration, answered a message once it is quiet, whatever it proposed: the
+/// stage took a round before, so it stands idle and never ends short
+/// (an-elaboration-stays-open-until-it-is-closed).
+pub(crate) fn answers_messages(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let took = stage.round.as_ref().is_some_and(|of| of.taken.is_some());
+    took && !ends_by_its_round(held) && held.declared(index).proposes()
+}
 
 /// Whether the place is at the stage at `index`, and it hibernates by the
 /// person's round, waiting on it.
@@ -127,6 +165,28 @@ pub(crate) fn reads_round(held: &HeldState) -> bool {
 pub(crate) fn cut_off(end: &StageEnd) -> bool {
     let said = |words: &String| words.contains(WAS_CUT_OFF);
     end.no_round_on.is_some() && end.words.as_ref().is_some_and(said)
+}
+
+/// How the words of a stage begin whose agent ended its turn with no answer to
+/// the person's notes.
+const NO_ANSWER: &str = "The agent stopped without an answer to your notes.";
+
+/// Whether `end` is that of a stage that flume ended short since its agent gave
+/// no answer to the person's notes.
+pub(crate) fn gave_no_answer(end: &StageEnd) -> bool {
+    let said = |words: &String| words.starts_with(NO_ANSWER);
+    end.no_round_on.is_some() && end.words.as_ref().is_some_and(said)
+}
+
+/// Why the session of a stage does not go on by itself whose agent was cut off
+/// again after the accept that resumed it.
+const CUT_OFF_AGAIN: &str = "it was cut off again after that accept resumed it";
+
+/// Whether `end` is that of a stage that flume ended short since its agent was
+/// cut off again, whose session is there still.
+pub(crate) fn cut_off_again(end: &StageEnd) -> bool {
+    let said = |words: &String| words.contains(CUT_OFF_AGAIN);
+    cut_off(end) && end.words.as_ref().is_some_and(said)
 }
 
 /// What the agent of `stage` had proposed before it was cut off, where the
@@ -256,14 +316,28 @@ impl Engine {
         let closed = stage.end.as_ref().and_then(|end| end.closed);
         let stopped = stage.state == StageState::Stopped
             || closed.is_some_and(|closed| closed.by == ClosedBy::Stopped);
-        let own = match self.round_of(held, &bound) {
-            RoundRead::Waiting { .. } => None,
-            // It is read again in a minute.
-            RoundRead::CouldNotRead { .. } => return false,
-            RoundRead::Ended { end, acts } => own_round(held, index, end, &acts)
-                .ok()
-                .map(|newest| (end, newest.entry)),
+        let read = self.round_of(held, &bound);
+        // It is read again in a minute.
+        if matches!(read, RoundRead::CouldNotRead { .. }) {
+            return false;
+        }
+        if let Err(why) = self.tell_earlier_rounds(held, index, bound.claims.as_deref(), &read) {
+            self.rounds_unread(held, &why);
+            return false;
+        }
+        let own = match read {
+            RoundRead::Waiting { .. } | RoundRead::CouldNotRead { .. } => None,
+            RoundRead::Ended { end, acts } => {
+                // One that its agent was told of by a message waits there for
+                // the stage's next session.
+                let told = end == RoundEnd::SentBack && self.told_send_back(held, index, &acts);
+                let own = own_round(held, index, end, &acts).ok().filter(|_| !told);
+                let own = own.map(|newest| (end, newest.entry));
+                own.map(|own| (own, acts))
+            }
         };
+        let (own, acts) = own.unzip();
+        let ends = ends_by_its_round(held);
         let reading = own
             .filter(|_| !start.exited())
             .map(|_| self.read_agent(id, start));
@@ -271,14 +345,22 @@ impl Engine {
         let came = waited_at_its_end(stage, start)
             || (own.is_some() && !self.lost_in_turn(held, index, start, lives.is_none()));
         let moves = own.is_some_and(|(end, entry)| match end {
-            RoundEnd::Dropped => true,
+            RoundEnd::Dropped => ends,
             RoundEnd::SentBack => !stopped,
             RoundEnd::Accepted => {
-                let ended = stage.end.as_ref().is_some_and(cut_off) && took(stage, entry);
-                came || !(stopped || ended)
+                let stands = |end| cut_off(end) || crate::uncarried::session_gone(end);
+                let ended = stage.end.as_ref().is_some_and(stands) && took(stage, entry);
+                (came && ends) || !(came || stopped || ended)
             }
         });
         if !moves {
+            // The stage stands as it stood, and its agent hears of it later.
+            let answers = own.is_some_and(|(end, _)| end != RoundEnd::SentBack);
+            if let Some(acts) = acts.filter(|_| answers && !ends) {
+                if let Err(why) = self.keep_untold(held, index, &acts) {
+                    self.log(&why);
+                }
+            }
             self.store.wakes().round_goes_on(id);
             return false;
         }
@@ -301,12 +383,43 @@ impl Engine {
         if !waits_on_round(&held, index) {
             return false;
         }
+        let mut unanswered = false;
         let read = match self.bound(&held.place) {
             Err(reason) => RoundRead::CouldNotRead { reason },
-            Ok(bound) => self.round_of(&held, &bound),
+            Ok(bound) => match self.round_of(&held, &bound) {
+                unread @ RoundRead::CouldNotRead { .. } => unread,
+                // A round that ended while a newer version waits is told first.
+                read => {
+                    let claims = bound.claims.as_deref();
+                    let told = self.tell_earlier_rounds(&held, index, claims, &read);
+                    let owes = told.and_then(|()| match claims {
+                        Some(claims) => self.stopped_unanswered(&held, index, claims, &read),
+                        None => Ok(false),
+                    });
+                    match owes {
+                        Ok(owes) => {
+                            unanswered = owes;
+                            read
+                        }
+                        Err(reason) => RoundRead::CouldNotRead { reason },
+                    }
+                }
+            },
         };
         match read {
+            // A talk that did not answer stays open and idle, and status says it.
+            RoundRead::Waiting { .. } | RoundRead::Ended { .. }
+                if unanswered && !open_claims(&held, index) =>
+            {
+                self.no_answer_to_the_notes(id, &held, index)
+            }
             RoundRead::Waiting { versions } if !versions.is_empty() => {
+                if !ends_by_its_round(&held) {
+                    if let Err(why) = self.waited_with(id, &versions) {
+                        self.log(&why);
+                        return false;
+                    }
+                }
                 self.ask(
                     id,
                     RoundNoted {
@@ -318,6 +431,9 @@ impl Engine {
                 false
             }
             RoundRead::CouldNotRead { reason } => {
+                if idle_since(&held, index).is_some() {
+                    self.rounds_unread(&held, &reason);
+                }
                 self.ask(
                     id,
                     RoundNoted {
@@ -325,6 +441,11 @@ impl Engine {
                         found: RoundFound::Unread(reason),
                     },
                 );
+                false
+            }
+            RoundRead::Ended { end, acts }
+                if !ends_by_its_round(&held) && self.goes_idle(id, &held, index, end, &acts) =>
+            {
                 false
             }
             RoundRead::Ended { end, acts } => {
@@ -345,10 +466,64 @@ impl Engine {
                     RoundEnd::Dropped => self.round_dropped(id, &held, index, &acts, newest.entry),
                 }
             }
+            RoundRead::Waiting { .. } if answers_messages(&held, index) => {
+                let taken = held.stages[index]
+                    .round
+                    .as_ref()
+                    .and_then(|round| round.taken);
+                self.stands_idle(id, &held, index, taken.unwrap_or_default());
+                false
+            }
             RoundRead::Waiting { .. } => {
                 self.no_round_of_its_own(id, &held, index, NoRound::Nothing)
             }
         }
+    }
+
+    /// The round on the stage at `index` of an open elaboration ended by
+    /// `acts`, as `end` says, where that leaves the stage as it stands: an
+    /// accept or a drop, taken now or before, or a round that ended before the
+    /// message that its agent answered. False where the round is still to be
+    /// acted on: a send back that its agent was not told of, an accept of what an
+    /// agent that was cut off proposed, or no round of the stage's own while
+    /// it never took one.
+    fn goes_idle(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        end: RoundEnd,
+        acts: &[RoundAct],
+    ) -> bool {
+        let stage = &held.stages[index];
+        let cut_off = stage.round.as_ref().is_some_and(|of| of.began == CUT_OFF);
+        let entry = match own_round(held, index, end, acts) {
+            Ok(_) if cut_off && end == RoundEnd::Accepted => return false,
+            Ok(_) if end == RoundEnd::SentBack && !self.told_send_back(held, index, acts) => {
+                return false
+            }
+            Ok(newest) => newest.entry,
+            Err(_) if answers_messages(held, index) => {
+                let taken = stage.round.as_ref().and_then(|round| round.taken);
+                taken.unwrap_or_default()
+            }
+            Err(_) => return false,
+        };
+        // Kept first, so that a stop between the two loses none.
+        if let Err(why) = self.keep_untold(held, index, acts) {
+            self.log(&why);
+            return true;
+        }
+        self.stands_idle(id, held, index, entry);
+        true
+    }
+
+    /// Records that the stage at `index` took the round whose newest act is in
+    /// `entry` and stands idle, where it does not yet.
+    fn stands_idle(&self, id: &PlaceId, held: &HeldState, index: usize, entry: u64) {
+        self.rounds_read(held);
+        self.ask(id, RoundAnswered { index, entry });
+        self.store.wakes().round_goes_on(id);
     }
 
     /// The stage at `index` read no round of its own, as `why` says: it
@@ -367,7 +542,7 @@ impl Engine {
         let Some(start) = held.stages[index].start.clone() else {
             return false;
         };
-        let origin = held.place.claims_origin.clone().unwrap_or_default();
+        let origin = self.round_named(held);
         let stage = &held.stages[index].name;
         let words = format!(
             "flume ended {stage} short: the store holds no round of its own on {origin}, since {}. To clear it, run `{}`, which starts {stage} again with a fresh agent.",
@@ -377,7 +552,31 @@ impl Engine {
         let end = StageEnd {
             words: Some(words),
             needs: Some(StopKind::NeedsAnswer),
-            no_round_on: Some(origin),
+            no_round_on: held.place.claims_origin.clone(),
+            ..self.read_out(held, &start, false)
+        };
+        self.ask(id, NoRoundOfItsOwn { index, end })
+            .unwrap_or(false)
+    }
+
+    /// The agent of the stage of claims at `index`, which is no elaboration's
+    /// talk, ended its turn with no answer to the notes that it was sent: the
+    /// stage ends short in flume's words, as a stuck stage ends, with one notice
+    /// that names the command by which its session is given the same notes again
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    fn no_answer_to_the_notes(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+        let Some(start) = held.stages[index].start.clone() else {
+            return false;
+        };
+        let stage = &held.stages[index].name;
+        let words = format!(
+            "{NO_ANSWER} To give its session the same notes again, run `{}`.",
+            crate::ends::clear_command(held, stage)
+        );
+        let end = StageEnd {
+            words: Some(words),
+            needs: Some(StopKind::NeedsAnswer),
+            no_round_on: held.place.claims_origin.clone(),
             ..self.read_out(held, &start, false)
         };
         self.ask(id, NoRoundOfItsOwn { index, end })
@@ -426,16 +625,24 @@ impl Engine {
         acts: &[RoundAct],
         entry: u64,
     ) -> bool {
-        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        let by = match self.proposed_by(held) {
+            Ok(by) => by,
+            Err(why) => {
+                self.log(&format!("the round of {id} is taken later: {why}"));
+                return false;
+            }
+        };
         let proposed = acts_words(acts);
         if took(&held.stages[index], entry) {
-            let why = "it was cut off again after that accept resumed it";
-            return self.end_cut_off(id, held, index, &proposed, why);
+            return self.end_cut_off(id, held, index, &proposed, CUT_OFF_AGAIN);
         }
-        let words = accepted_words(origin, acts);
+        let words = accepted_words(&by, acts);
         let taken = Resuming::CutOff { entry, proposed };
         match self.resume_stage(id, index, ResumedBy::Round, Some(words), taken) {
-            Ok(()) => true,
+            Ok(()) => {
+                self.told_in_a_resume(id, acts);
+                true
+            }
             Err(why) => {
                 self.log(&format!(
                     "the stage of the place {id} whose agent was cut off was not resumed: {why}"
@@ -465,16 +672,21 @@ impl Engine {
         let Some(start) = held.stages[index].start.clone() else {
             return false;
         };
-        let origin = held.place.claims_origin.clone().unwrap_or_default();
+        let origin = self.round_named(held);
         let stage = &held.stages[index].name;
+        // Its session is there still, and the retry of a talk goes on with it.
+        let again = match why == CUT_OFF_AGAIN && open_claims(held, index) {
+            true => "goes on with its session".to_string(),
+            false => format!("starts {stage} again with a fresh agent"),
+        };
         let words = format!(
-            "flume ended {stage} short: {WAS_CUT_OFF}, and its session does not go on, since {why}. What it had proposed on {origin} is decided and stands: {proposed}. More may be missing. To clear it, run `{}`, which starts {stage} again with a fresh agent.",
+            "flume ended {stage} short: {WAS_CUT_OFF}, and its session does not go on, since {why}. What it had proposed on {origin} is decided and stands: {proposed}. More may be missing. To clear it, run `{}`, which {again}.",
             crate::ends::clear_command(held, stage)
         );
         let end = StageEnd {
             words: Some(words),
             needs: Some(StopKind::NeedsAnswer),
-            no_round_on: Some(origin),
+            no_round_on: held.place.claims_origin.clone(),
             ..self.read_out(held, &start, false)
         };
         self.ask(id, NoRoundOfItsOwn { index, end })
@@ -493,10 +705,24 @@ impl Engine {
         acts: &[RoundAct],
         entry: u64,
     ) -> bool {
-        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
-        let words = sent_back_words(origin, acts);
+        let by = match self.proposed_by(held) {
+            Ok(by) => by,
+            Err(why) => {
+                self.log(&format!("the round of {id} is taken later: {why}"));
+                return false;
+            }
+        };
+        let words = sent_back_words(&by, acts);
+        if let Err(why) = self.owe_an_answer(held, acts, &words, None) {
+            self.log(&format!("the round of {id} is taken later: {why}"));
+            return false;
+        }
         let taken = Resuming::Round { entry };
-        match self.resume_stage(id, index, ResumedBy::Round, Some(words), taken) {
+        let resumed = self.telling(held, &format!("round {entry}"), &words, |words| {
+            let words = Some(words.to_string());
+            self.resume_stage(id, index, ResumedBy::Round, words, taken)
+        });
+        match resumed {
             Ok(()) => true,
             Err(why) => {
                 self.log(&format!(
@@ -523,28 +749,33 @@ impl Engine {
         acts: &[RoundAct],
         entry: u64,
     ) -> bool {
-        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        let origin = self.round_named(held);
         self.over_when(
             id,
             Over::Dropped,
-            Some(dropped_words(origin, acts)),
+            Some(dropped_words(&origin, acts)),
             OverWith::RoundTaken { index, entry },
         )
     }
 }
 
 /// Takes the round the stage at `index` waits on, its newest act in
-/// `entry`, where it still waits on it and has not taken it: true once
-/// recorded taken.
-pub(crate) fn take(held: &mut HeldState, index: usize, entry: u64) -> bool {
+/// `entry`, at `now`, where it still waits on it and has not taken it: true
+/// once recorded taken.
+pub(crate) fn take(held: &mut HeldState, index: usize, entry: u64, now: Seconds) -> bool {
     waits_on_round(held, index)
         && !took(&held.stages[index], entry)
-        && take_at_the_end(held, index, entry)
+        && take_at_the_end(held, index, entry, now)
 }
 
 /// [`take`] for the accept that ends the stage at `index`, which can be the
 /// one that resumed its agent after it was cut off.
-pub(crate) fn take_at_the_end(held: &mut HeldState, index: usize, entry: u64) -> bool {
+pub(crate) fn take_at_the_end(
+    held: &mut HeldState,
+    index: usize,
+    entry: u64,
+    now: Seconds,
+) -> bool {
     if !waits_on_round(held, index) {
         return false;
     }
@@ -555,6 +786,7 @@ pub(crate) fn take_at_the_end(held: &mut HeldState, index: usize, entry: u64) ->
         return false;
     }
     round.taken = Some(entry);
+    round.ended = Some(now);
     round.unread = None;
     true
 }
@@ -564,30 +796,33 @@ pub(crate) fn take_at_the_end(held: &mut HeldState, index: usize, entry: u64) ->
 /// the person's own words on lines of their own, each note with its claim
 /// and version, its paragraph, its words and its selected words between
 /// the words before and after them, and that the agent proposes new
-/// versions under the same origin that do what the person asks and answer
+/// versions named as `by` says that do what the person asks and answer
 /// each note, and then stops
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). Where the
 /// round has more than one act, the versions that a person's words are on
 /// stand before them.
-pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+pub(crate) fn sent_back_words(by: &ProposedBy, acts: &[RoundAct]) -> String {
     format!(
-        "{}\n\nPropose new versions under the origin {origin} that do what the person asks, answer each note there is with one of them, and then stop.",
-        round_words(origin, acts)
+        "{}\n\nPropose new versions {} that do what the person asks, answer each note there is with one of them, and then stop.",
+        round_words(by.named(), acts),
+        by.how()
     )
 }
 
 /// The words of the message by which a send back reaches the agent of a talk
 /// that goes on: [`sent_back_words`], but that the talk goes on
 /// (a-stages-end-takes-the-policy-auto-or-manual).
-pub(crate) fn talk_sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+pub(crate) fn talk_sent_back_words(by: &ProposedBy, acts: &[RoundAct]) -> String {
     format!(
-        "{}\n\nPropose new versions under the origin {origin} that do what the person asks, and answer each note there is with one of them. This talk goes on.",
-        round_words(origin, acts)
+        "{}\n\nPropose new versions {} that do what the person asks, and answer each note there is with one of them. This talk goes on.",
+        round_words(by.named(), acts),
+        by.how()
     )
 }
 
 /// What the person did in a round that sent something back: each act, their
-/// own words and each note.
+/// own words and each note, each of the two quoted, so that nothing in them
+/// reads as flume's own voice.
 fn round_words(origin: &str, acts: &[RoundAct]) -> String {
     let mut words = format!("The person's round on {origin} ended: your proposal was sent back.\n");
     for act in acts {
@@ -602,15 +837,15 @@ fn round_words(origin: &str, acts: &[RoundAct]) -> String {
         .filter_map(|act| {
             let asked = persons_words(act)?;
             Some(if acts.len() > 1 {
-                format!("On {}:\n{asked}", act.versions.join(", "))
+                format!("On {}:\n{}", act.versions.join(", "), quoted(asked))
             } else {
-                asked.to_string()
+                quoted(asked)
             })
         })
         .collect();
     if !asked.is_empty() {
         words.push_str(&format!(
-            "\n\nThe person's words:\n\n{}",
+            "\n\nThe person's words, quoted:\n\n{}",
             asked.join("\n\n")
         ));
     }
@@ -618,16 +853,13 @@ fn round_words(origin: &str, acts: &[RoundAct]) -> String {
     if !notes.is_empty() {
         words.push_str("\n\nThe person's notes:\n");
         for note in notes {
-            let on = match &note.selected {
-                Some(selected) => format!(
-                    ", on the words \"{}\" in \"{}{}{}\"",
-                    selected.words, selected.before, selected.words, selected.after
-                ),
-                None => String::new(),
-            };
             words.push_str(&format!(
-                "\n- {}@{}, paragraph {}{on}: {}",
-                note.claim, note.version, note.paragraph, note.words
+                "\n- {}@{}, paragraph {}{}, quoted:\n{}",
+                note.claim,
+                note.version,
+                note.paragraph,
+                on_the_words(note.selected.as_ref()),
+                quoted(&note.words)
             ));
         }
     }
@@ -636,10 +868,11 @@ fn round_words(origin: &str, acts: &[RoundAct]) -> String {
 
 /// The words that a stage whose agent was cut off resumes with, once the
 /// person accepted what it had proposed: each act of the round, that they
-/// hold, and that the agent proposes what is left under the same origin, or
+/// hold, and that the agent proposes what is left named as `by` says, or
 /// ends its turn where nothing is
 /// (flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
-pub(crate) fn accepted_words(origin: &str, acts: &[RoundAct]) -> String {
+pub(crate) fn accepted_words(by: &ProposedBy, acts: &[RoundAct]) -> String {
+    let origin = by.named();
     let mut words = format!(
         "You were cut off before you came to the end of your work. The person's round on {origin} ended since, and what you had proposed was accepted:\n"
     );
@@ -647,7 +880,8 @@ pub(crate) fn accepted_words(origin: &str, acts: &[RoundAct]) -> String {
         words.push_str(&format!("\n- {}", act_words(act)));
     }
     words.push_str(&format!(
-        "\n\nThose versions stand: do not propose them again. Propose what is left of your work under the origin {origin}, and then stop. Where nothing is left, end your turn, and your stage is done."
+        "\n\nThose versions stand: do not propose them again. Propose what is left of your work {}, and then stop. Where nothing is left, end your turn, and your stage is done.",
+        by.how().trim_end_matches(',')
     ));
     words
 }
@@ -681,9 +915,26 @@ fn persons_words(act: &RoundAct) -> Option<&str> {
 fn act_words(act: &RoundAct) -> String {
     let mut words = act_closed(act);
     if let Some(reason) = &act.reason {
-        words.push_str(&format!(" ({reason})"));
+        words.push_str(&format!(" ({})", one_line(reason)));
     }
     words
+}
+
+/// The words that the next words of a stage's agent begin with, where the
+/// person answered its versions under `origin` since it last heard: each of
+/// `acts`, with its versions and who made it
+/// (an-elaboration-stays-open-until-it-is-closed).
+pub(crate) fn untold_words(origin: &str, acts: &[RoundAct]) -> String {
+    let mut words = format!("Since you last heard, these were answered under {origin}:\n");
+    for act in acts {
+        words.push_str(&format!("\n- {}", act_words(act)));
+    }
+    words
+}
+
+/// Whether `words` hold `act` as [`untold_words`] gives it.
+pub(crate) fn told_in(words: &str, act: &RoundAct) -> bool {
+    words.contains(&format!("- {}", act_words(act)))
 }
 
 /// One act of a round in flume's words without its reason: what it did, by

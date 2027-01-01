@@ -250,6 +250,34 @@ fn one_form(cloud: &Cloud) {
     );
 }
 
+/// Revokes the member's passkey in the ledger that [`one_form`] wrote, as
+/// they do with that key. Its registration, the first entry, is their last
+/// key event before.
+fn revoked(cloud: &Cloud) {
+    let (key, domain) = (key_line(&passkey()), domain(cloud));
+    let lines = [
+        "timber-key/1",
+        "revoked",
+        &domain,
+        MEMBER,
+        &key,
+        &domain,
+        MEMBER,
+    ];
+    let message: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    cloud.write(
+        "v1.MemberKeyRevoked",
+        json!({
+            "member": MEMBER,
+            "key": key,
+            "by": MEMBER,
+            "previous": domain,
+            "signature": passkey().sign("timber-key", message.as_bytes()),
+            "at": at("11:00"),
+        }),
+    );
+}
+
 /// Writes the same member's first key in the ledger's form before, whose
 /// sign-in stood beside the key and not in what vouches for it.
 fn form_before(cloud: &Cloud) {
@@ -596,6 +624,44 @@ async fn a_ledger_of_the_form_before_is_refused() {
         matches!(said.as_slice(), [line] if line.contains("acct-1")
             && line.contains("entry `1`, `v1.FirstKeyRegistered`")),
         "{said:?}"
+    );
+    account.end().await;
+}
+
+/// A member's message is worth what the computer's own copy of the ledger
+/// says of its key: it holds by the member's passkey, not by another key,
+/// and no more once an entry revoked the passkey. Where the ledger is not
+/// read, nothing is said of it but why.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_members_message_is_checked_by_the_ledger() {
+    use crate::host::member_messages::{checked, tests as messages};
+    use flume_core::Signature;
+    let says = |keys, key: &SoftKey| {
+        let mut sent = messages::example();
+        sent.by = MEMBER.into();
+        let sent = messages::sent_by(key, sent);
+        let mut found = checked(messages::DRIVE, &keys, std::slice::from_ref(&sent));
+        found.remove(&sent.id).expect("an answer to the message")
+    };
+    let of = || std::collections::BTreeSet::from([MEMBER.to_string()]);
+
+    let account = Account::new(one_form).await;
+    let read = says(account.copy.standing(of()).await, &passkey());
+    assert!(matches!(read, Signature::Holds), "{read:?}");
+    let other = SoftKey::new(Made::Passkey, 3);
+    let read = says(account.copy.standing(of()).await, &other);
+    assert!(matches!(read, Signature::Fails(_)), "another key: {read:?}");
+
+    revoked(&account.cloud);
+    let read = says(account.copy.standing(of()).await, &passkey());
+    assert!(matches!(read, Signature::Fails(_)), "revoked: {read:?}");
+    account.end().await;
+
+    let account = Account::new(form_before).await;
+    let read = says(account.copy.standing(of()).await, &passkey());
+    assert!(
+        matches!(&read, Signature::Unread(why) if why.contains("v1.FirstKeyRegistered")),
+        "{read:?}"
     );
     account.end().await;
 }

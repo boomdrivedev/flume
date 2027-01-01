@@ -480,7 +480,7 @@ fn files_under(dir: PathBuf) -> Vec<(PathBuf, Vec<u8>)> {
 
 impl Agent {
     /// The environment Claude Code gives the agent's hooks: the four
-    /// FLUME_* words, the plugin's root, its `PATH`, `FLUME_RECORD` and
+    /// FLUME_* words, the plugin's root, its `PATH`, `FLUME_RECORD`,
     /// `FLUME_RECIPIENT`.
     fn env(&self) -> Vec<(String, String)> {
         vec![

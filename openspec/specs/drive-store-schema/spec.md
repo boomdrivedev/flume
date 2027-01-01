@@ -222,7 +222,7 @@ Each integer of each version SHALL give `maximum` 9007199254740991, the greatest
 #### Scenario: The spoken versions and the maker of a move
 
 - **WHEN** the test `the_store_as_the_cloud_speaks_it` reads the versions, the makers, the version of a delivery's events and the version of a decline that flume-events gives
-- **THEN** the versions are those of the folders of the pinned copy's `stores/flume/`, the version of a delivery's events is 4 and that of a decline 5, each among them, and the makers are the field `by` of `v1.MoveMade` and of `v9.MoveSigned`, which each one's schema requires
+- **THEN** the versions are those of the folders of the pinned copy's `stores/flume/`, the version of a delivery's events is 4 and that of a decline 10, each among them, and the makers are the field `by` of `v1.MoveMade`, `v9.MoveSigned`, `v10.MoveMade` and `v10.MemberMessageSent`, which each one's schema requires
 
 ### Requirement: An event made from a place's facts is made whole and checked at its commit
 
@@ -332,6 +332,15 @@ Version 5 SHALL hold `LaunchDeclined`, naming `boomdrive.host.report`, and a `sh
 - **WHEN** the test `launch_declined_holds_a_declines_facts` reads `v5.LaunchDeclined`'s schema and holds its examples to it
 - **THEN** it requires exactly those six fields, each example passes, and an instance whose lack is `money`, whose lease is 0, whose words are empty, whose host is null or that names a `place` is each refused
 
+### Requirement: Version 10's decline names its reason
+
+`v10.LaunchDeclined` SHALL hold the fields of `v5.LaunchDeclined`, with `reason` in the place of `lack`: one of `repository`, `kind`, `stream`, `blocked` and `room`. flume SHALL write a decline in version 10 alone, and SHALL read both (`each-event-of-a-place-holds-its-own-facts`).
+
+#### Scenario: A host's decline as it is written
+
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` commits a host's decline of an offer
+- **THEN** the store takes it as `v10.LaunchDeclined`
+
 ### Requirement: flume-events gives each event's name by its generated type
 
 `flume-events` SHALL give the name `v<N>.<Name>` of each event from the type that weir's generator writes for it, in a constant context, so a reader names an event by its type and a type that the definition no longer holds fails the reader's build. It SHALL spell no name of its own (`a-reader-names-each-event-by-its-stores-generated-definition`).
@@ -357,7 +366,7 @@ Version 5 SHALL hold `LaunchDeclined`, naming `boomdrive.host.report`, and a `sh
 #### Scenario: The makers held to the definition
 
 - **WHEN** the test `the_makers_are_held_to_the_definition` checks the names of the makers' events as read
-- **THEN** the makers are the field `by` of `v1.MoveMade` and of `v9.MoveSigned`, and the check names nothing
+- **THEN** the makers are the field `by` of `v1.MoveMade`, `v9.MoveSigned`, `v10.MoveMade` and `v10.MemberMessageSent`, and the check names nothing
 
 ### Requirement: A place's launch is made in version 3 and a run's start in version 8
 
@@ -393,11 +402,38 @@ flume SHALL know `v9.MoveSigned`, a member's signed claim of a move, and SHALL d
 
 ### Requirement: Version 10 holds every event of a place
 
-Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each SHALL be a closed object that holds `place_id`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
+Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store, a member's `MoveMade`, and the events of a launch or of a member's message, which name no place. Each other SHALL be a closed object that holds `place_id`, `launch_id`, `lease_number`, `cause` and `at` beside its own fields. None SHALL be of a hold.
 
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
-- **THEN** they are the 70 names of the design's list, and each holds the four shared fields
+- **THEN** they are the 77 names of its list, and each but `LaunchOffered`, `LaunchDeclined`, `ElaborationCloseRequested`, `MemberMessageSent`, `MemberMessageAnswered` and `MoveMade` holds the five shared fields
+
+### Requirement: A lease's number says whether a lease gave the place
+
+`lease_number` of a place's event of version 10 SHALL be null where no lease gave the place. `launch_id` can stand beside a null number, since a caller can give a launch its id, so flume SHALL read a lease only where the number stands.
+
+#### Scenario: A launch with an id and no lease
+
+- **WHEN** the test `a_launch_with_an_id_and_no_lease_has_no_lease` folds a `v10.PlaceLaunched` with a `launch_id` and no `lease_number`, and one with both
+- **THEN** the first place has its launch's id and no lease, and the second the lease of that launch at that number
+
+### Requirement: A question of version 10 lists asking back where an agent asked it
+
+The `allowed_moves` of a `QuestionAsked` that flume writes SHALL hold `ask` where an agent asked the question, and on no other question (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: The moves of a question
+
+- **WHEN** the scenario `drive store: a stop-short needing an answer is asked once` has an agent stop short needing an answer
+- **THEN** the `allowed_moves` of its question hold `answer`, `retry`, `drop` and `ask`
+
+### Requirement: Events that name no place change no place's facts
+
+flume SHALL take `ElaborationCloseRequested`, `MemberMessageSent` and `MemberMessageAnswered` of version 10 into its store. None of them names a place, and the fold of the places SHALL NOT change by them.
+
+#### Scenario: A member's events beside a place
+
+- **WHEN** the test `a_members_events_of_version_10_change_no_place` folds a place's launch and its question, and then each example of the three
+- **THEN** the places before and after them are equal
 
 ### Requirement: Version 10 holds a question's set and its answers
 
@@ -451,12 +487,12 @@ An event of version 10 SHALL be marked skippable only where a reader that passes
 
 ### Requirement: An act's start and end are two events with one id
 
-`ActStarted` SHALL hold an act's id, its kind, its stage and run where it has them, its limit and the file of what it was given, where it has one. `ActEnded` SHALL hold the same id, and whether the act was done, failed, reached its limit or did not start, with its words.
+`ExternalCallStarted` SHALL hold an act's `call_id`, its `call_type`, its stage and run where it has them, its limit and the file of what it was given, where it has one. `ExternalCallFinished` SHALL hold the same id, and whether the act was done, failed, reached its limit or did not start, with its words.
 
 #### Scenario: An act that ended
 
 - **WHEN** an act of a place begins and ends over the fakes
-- **THEN** the store holds one `ActStarted` and one `ActEnded` of one id, and the place reads with no act open
+- **THEN** the store holds one `ExternalCallStarted` and one `ExternalCallFinished` of one id, and the place reads with no act open
 
 ### Requirement: The store keeps each event of a place, and the fold gives its meaning
 
@@ -471,3 +507,58 @@ Flume's store SHALL keep each event of a place whole, in the store's order, and 
 
 - **WHEN** the test `a_place_of_the_older_forms_takes_its_next_acts` commits later events of a place launched by `v1.PlaceLaunched`
 - **THEN** after each the store gives the fold's facts of the place
+
+### Requirement: The pinned store holds an amendment's two events
+
+Version 10 of the pinned copy's `stores/flume/` SHALL hold `AmendmentKept`, with a `unit_amendment` whole, and `AmendmentReceived`, with an amendment's id, a run and how its agent has it, both naming `boomdrive.host.report`. Flume SHALL make them by their generated types and SHALL write no other event for an amendment that it keeps or that an agent gets (`a-tool-builds-each-schema-only-from-its-pinned-set`).
+
+#### Scenario: The two events
+
+- **WHEN** the test `the_pinned_store_holds_the_amendments_events` reads version 10 through `weir_schema`
+- **THEN** `AmendmentKept` requires `place_id`, `lease`, `amendment`, `cause` and `at`, `AmendmentReceived` requires `place_id`, `lease`, `run_id`, `amendment_id`, `by`, `cause` and `at`, and each example comes back from its Rust type as the same JSON
+
+#### Scenario: Their meaning
+
+- **WHEN** the test `an_amendment_and_its_receipts_fold` folds a place's launch, two `v10.AmendmentKept`, the second once the place is submitted, and a `v10.AmendmentReceived` of each way
+- **THEN** the place holds both amendments whole in the store's order, the second alone as queued, each with the runs that have it, and a second `v10.AmendmentReceived` of one run changes nothing
+
+### Requirement: PlaceLaunched names the elaboration of its place
+
+`PlaceLaunched` of version 10 SHALL hold `elaboration`, the id of the elaboration that the place runs, or null.
+
+#### Scenario: Written and folded
+
+- **WHEN** the test `a_places_elaboration_folds` folds the launch of a place of `elb-1` and of a place of none
+- **THEN** the first place's facts hold `elb-1`, and the second's none
+
+### Requirement: Version 10 holds a request to close
+
+`ElaborationCloseRequested` of version 10 SHALL hold the launch, whether the later stages run, the newest entry of Boom's log at the close, the member who closed the elaboration or null, and the time. `FinishRequested` of version 10 SHALL hold `close`: whether the later stages run and that entry, or null for a finish that is no close. flume SHALL write no `ElaborationCloseRequested`.
+
+#### Scenario: Folded
+
+- **WHEN** the test `a_request_to_close_folds` folds two requests for one launch, and a finish of its place whose close has `runs_later_stages` false and the entry 10612
+- **THEN** the facts hold the first request, and the place reads closed at 10612 with no later stage to run
+
+### Requirement: QuestionAskedBack ends a question with no answer
+
+`QuestionAskedBack` of version 10 SHALL hold the place, its lease, the question's id, the person's words, what they had picked, who asked, the cause and the time. A fold SHALL end the question by it, with no answer.
+
+#### Scenario: Folded
+
+- **WHEN** the test `a_question_asked_back_ends_with_no_answer` folds a question and its `QuestionAskedBack`
+- **THEN** the question is no longer open, holds no answer, and gives the words and what was picked
+
+### Requirement: Version 10 holds a member's move and message
+
+The fold SHALL read a `v10.MoveMade` as a move of its place, beside those of version 1, with its answers, what was picked and the new words. It SHALL read each `MemberMessageSent` with the first `MemberMessageAnswered` of its id.
+
+#### Scenario: A move of version 10
+
+- **WHEN** the test `a_move_of_version_10_folds_beside_version_1s` folds a `v1.MoveMade`, a `v10.MoveMade` that asks back and the answer of each
+- **THEN** the place holds both moves in the order of their ids, each with its answer, and the second with what was picked
+
+#### Scenario: A message and its answers
+
+- **WHEN** the test `a_members_message_keeps_its_first_answer` folds two messages and two answers of the first
+- **THEN** the first holds its first answer, and the second none

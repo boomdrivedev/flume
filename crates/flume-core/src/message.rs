@@ -112,11 +112,13 @@ fn first_line(words: &str) -> String {
 }
 
 /// Each message of `owing` unconfirmed at the address of a place's agent,
-/// with that address, in the order they were recorded.
+/// with that address, in the order they were recorded. An amendment's is none
+/// of them: the store holds the amendment and who has it, and no one sent it.
 pub(crate) fn left_at_places(owing: &Owing) -> impl Iterator<Item = (&str, &EndDelivery)> {
     owing
         .in_order()
         .filter(|delivery| is_message_key(&delivery.key))
+        .filter(|delivery| crate::amendments::of_message(&delivery.key).is_none())
         .flat_map(|delivery| {
             delivery
                 .readers
@@ -402,6 +404,7 @@ impl Engine {
     /// confirmed when `owing`, read after the inbox's write, has the
     /// recipient's position at or past it.
     pub(crate) fn collected_message(
+        &self,
         delivery: EndDelivery,
         expired: bool,
         recipient: &str,
@@ -414,6 +417,7 @@ impl Engine {
                 .any(|confirmed| confirmed.recipient == recipient)
         });
         let (from, words) = sent(&delivery.message);
+        let words = self.whole_words(recipient, &delivery.key, words);
         CollectedMessage {
             drive: delivery.drive,
             key: delivery.key,
@@ -615,21 +619,26 @@ impl Engine {
         from: Option<&str>,
         words: &str,
     ) -> Result<String, String> {
+        let key = self.new_message_key(address)?;
+        self.record_under(key, address, from, words)
+    }
+
+    /// A key that no message holds, for one to `address`.
+    pub(crate) fn new_message_key(&self, address: &str) -> Result<String, String> {
         let refused = |why: &str| format!("the message to {address} was not recorded: {why}");
         // A token another message holds is drawn again, so two messages
         // never share a key
         // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
-        let key = loop {
+        loop {
             let key = message_key(address, &token(&self.host.secret()));
             if !self
                 .read_store(HOST_STORE)
                 .map_err(|why| refused(&why))?
                 .holds(&key)
             {
-                break key;
+                return Ok(key);
             }
-        };
-        self.record_under(key, address, from, words)
+        }
     }
 
     /// Records the message `words` to `address` from `from` under `key`, as

@@ -180,6 +180,10 @@ impl Place for Bound {
         self.profile().remove(place)
     }
 
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.profile().let_go(place)
+    }
+
     fn remove_branch(
         &self,
         repository: &str,
@@ -668,14 +672,26 @@ fn a_command_of_the_repository_answers_in_its_place() {
         Answered::Printed { text } => panic!("{words:?} answered {text:?}"),
     };
     let fails = "echo half a text\necho no claim has that name >&2\nexit 2";
-    let said = why(&profile, &[&stand_in(&scratch.root, "fails", fails)]);
+    let failing = stand_in(&scratch.root, "fails", fails);
+    let said = why(&profile, &[&failing]);
     assert!(said.contains("exited 2"), "{said}");
     assert!(said.contains("no claim has that name"), "{said}");
+    // One named by its name alone is said by the file that the name finds.
+    let folder = scratch.root.to_string_lossy().into_owned();
+    let named = BTreeMap::from([("PATH".to_string(), format!("{folder}:/usr/bin:/bin"))]);
+    match profile.answer(&place, &["fails".to_string()], INPUT, &named) {
+        Answered::Not { why } => assert!(why.starts_with(&format!("{failing}: ")), "{why}"),
+        Answered::Printed { text } => panic!("it answered {text:?}"),
+    }
     let bytes = stand_in(&scratch.root, "bytes", r"printf 'a\377b'");
     let said = why(&profile, &[&bytes]);
     assert!(said.contains("UTF-8"), "{said}");
     let said = why(&profile, &["a-program-that-no-folder-holds"]);
     assert!(said.contains("could not run"), "{said}");
+    assert!(
+        said.contains("no folder of the login environment's PATH"),
+        "{said}"
+    );
 
     let child = scratch.path("child");
     let id = || std::fs::read_to_string(&child).expect("the child's id");
@@ -1215,6 +1231,32 @@ fn nothing_is_kept_in_the_places_git_directory() {
             format!("equip main --at {} --json", launched.0),
             "release".to_string()
         ]
+    );
+}
+
+/// place-profile's "A place let go of": the merge queue is asked to let go of
+/// what it holds, and the repository's teardown is not run.
+#[test]
+fn a_place_let_go_of_runs_no_teardown() {
+    let repository = Repository::new("let-go");
+    let (path, asked) = stand_in_sluice(&repository.scratch, "", 0);
+    let bound = resolver(&repository.scratch, &path)
+        .place(&repository.name(), &binding(Some("sluice")))
+        .expect("the place bound with sluice's data");
+    let place = made(bound.as_ref(), &repository, "let-go");
+    let held = Path::new(&place.location).join("notes.txt");
+    std::fs::write(&held, "notes\n").expect("a file");
+    assert!(
+        matches!(bound.let_go(&place), Removed::Refused { .. }),
+        "a place that holds work was let go of"
+    );
+    std::fs::remove_file(&held).expect("the file removed");
+    assert_eq!(bound.let_go(&place), Removed::Removed);
+    assert_eq!(bound.read(&place), PlaceRead::Gone);
+    let asked = std::fs::read_to_string(&asked).expect("what sluice was asked");
+    assert_eq!(
+        asked.lines().collect::<Vec<_>>(),
+        vec!["release --accept-failure"]
     );
 }
 
@@ -1853,6 +1895,10 @@ impl Place for Asked {
         self.ask("remove").remove(place)
     }
 
+    fn let_go(&self, place: &PlaceRef) -> Removed {
+        self.ask("let_go").let_go(place)
+    }
+
     fn remove_branch(
         &self,
         repository: &str,
@@ -1916,6 +1962,7 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
             "teardown",
             &format!("touch '{}'", mark("teardown").display()),
         )],
+        lets_go: vec![],
         base_remote: None,
     };
     let seam = Arc::new(Asked {

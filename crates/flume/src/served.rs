@@ -1748,10 +1748,11 @@ impl Reads for CoreReads {
         &self,
         kept: StatusParts,
         asked: PartsAsked,
+        under: flume_core::UnderWay,
     ) -> Result<StatusParts, String> {
         let build = self.build.clone();
         crate::resident::core(&self.tasks, move || {
-            build().map(|core| core.read_parts(&kept, &asked))
+            build().map(|core| core.read_parts_by(&kept, &asked, &under))
         })
         .await?
     }
@@ -2214,7 +2215,7 @@ async fn connection<R: Reads + Settles + Drives>(
                 reads.take_in(asked.place.as_deref()).await;
                 changed.borrow_and_update();
                 rounds.borrow_and_update();
-                let now = keeper.status(reads, &asked).await;
+                let now = keeper.status_again(reads, &asked).await;
                 let ageless = now.clone().ageless();
                 if ageless != last {
                     send(&mut writer, &document_line(&now.to_json())).await?;
@@ -2547,6 +2548,7 @@ pub(crate) mod tests {
             &self,
             kept: StatusParts,
             asked: PartsAsked,
+            _: flume_core::UnderWay,
         ) -> Result<StatusParts, String> {
             self.reads.lock().unwrap().push(asked);
             let gate = self.gate.lock().unwrap().clone();
@@ -3864,6 +3866,7 @@ pub(crate) mod tests {
                 stream: Some(flume_seams::DEFAULT_STREAM.into()),
                 priority: Some(0),
                 launch_id: None,
+                elaboration: None,
             },
         )
     }
@@ -4327,6 +4330,8 @@ pub(crate) mod tests {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         }
     }
 
