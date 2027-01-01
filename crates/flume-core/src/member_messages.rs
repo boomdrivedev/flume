@@ -204,7 +204,7 @@ impl Engine {
         let said = Some(said_words(&sent.said)).filter(|said| !said.is_empty());
         let words: Vec<&str> = said.as_deref().into_iter().chain(own).collect();
         let words = words.join("\n\n");
-        let refused = self.refused_token(&format!("the message {}", sent.id), &words);
+        let refused = self.refused_secret(&format!("the message {}", sent.id), [words.as_str()]);
         if let Some(why) = refused.as_ref().and_then(Answer::refusal) {
             return Ok(Err(why.to_string()));
         }

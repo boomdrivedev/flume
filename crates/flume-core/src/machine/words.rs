@@ -6,7 +6,7 @@
 //! (each-event-of-a-place-holds-its-own-facts).
 
 pub use flume_seams::limits::Known;
-use flume_seams::limits::{CheckName, KeptWords, Name};
+use flume_seams::limits::{sure_secret, CheckName, KeptWords, Name};
 use flume_seams::QuestionSet;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -39,7 +39,16 @@ pub struct Cleaned {
 /// `words` as an event holds them ([`KeptWords::of`]), none where they are
 /// empty.
 pub fn clean(words: &str, known: &Known) -> Cleaned {
-    let kept = KeptWords::of(words, known);
+    held(KeptWords::of(words, known))
+}
+
+/// The `words` of a person, such as an answer, as an event holds them
+/// ([`KeptWords::given`]), none where they are empty.
+pub(crate) fn given(words: &str, known: &Known) -> Cleaned {
+    held(KeptWords::given(words, known))
+}
+
+fn held(kept: Option<KeptWords>) -> Cleaned {
     Cleaned {
         words: kept
             .as_ref()
@@ -64,19 +73,19 @@ pub fn holds_secret(words: &str, known: &Known) -> bool {
     named_secret(words, known).is_some() || shaped_as_secret(words)
 }
 
-/// As [`holds_secret`], for words that somebody wrote for others and that an
-/// event keeps as they came. They name branches and folders, so a long name of
-/// plain words, numbers and times is no secret in them, as the store's commit
-/// reads them too.
-pub(crate) fn holds_secret_in_written(words: &str, known: &Known) -> bool {
-    named_secret(words, known).is_some() || weir_words::first_secret_in_written(words).is_some()
-}
-
 /// Where `words` first hold one of `known`'s secrets, or a value shaped as a
 /// credential: for one of a shape, the words around it that weir cleans as
 /// one, less what weir keeps of them.
 pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
-    named_secret(words, known).or_else(|| shaped_secret(words))
+    named_secret(words, known).or_else(|| shaped_secret(words, &shaped_as_secret))
+}
+
+/// Where the words of a person first hold a sure secret ([`sure_secret`]), and
+/// none where a run in them only looks like one: what a person signed or typed
+/// is never refused for a likeness.
+pub(crate) fn sure_secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
+    let sure = |words: &str| sure_secret(words, &Known::default());
+    named_secret(words, known).or_else(|| shaped_secret(words, &sure))
 }
 
 /// The JSON Pointer of the first text within `value`, itself at `at`, that is
@@ -145,12 +154,12 @@ fn shaped_as_secret(words: &str) -> bool {
     weir_words::holds(words, Held::Secret) || weir_words::holds(words, Held::MixedRun)
 }
 
-/// Where `words` first hold a value shaped as a credential. A form of one
+/// Where `words` first hold a value that `is` one of a credential. A form of one
 /// that stands in words up to a white space stands in any longer part of
 /// them, so each edge is searched for by halves.
-fn shaped_secret(words: &str) -> Option<(usize, usize)> {
+fn shaped_secret(words: &str, is: &dyn Fn(&str) -> bool) -> Option<(usize, usize)> {
     let (starts, ends) = edges(words);
-    let shaped = |start: usize, end: usize| shaped_as_secret(&words[start..end]);
+    let shaped = |start: usize, end: usize| is(&words[start..end]);
     let first = ends.partition_point(|end| !shaped(0, *end));
     let end = *ends.get(first)?;
     let last = starts.partition_point(|start| *start < end && shaped(*start, end));

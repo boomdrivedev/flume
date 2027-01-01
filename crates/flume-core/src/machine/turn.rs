@@ -10,7 +10,7 @@
 use super::files::{Declaration, Passed, ResumeFile, Sent, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{enumed, spelled, Look, PlaceState, Reads, StandingRead, Work};
-use super::words::{check_name, clean, holds_secret, name, Known};
+use super::words::{check_name, clean, given, holds_secret, name, Cleaned, Known};
 use flume_events::{host, v10, Event};
 use flume_seams::*;
 use serde::Serialize;
@@ -292,8 +292,9 @@ impl Texts {
         self.hidden(&serde_json::to_string(of).unwrap_or_default())
     }
 
-    fn text(&mut self, words: &str) -> v10::TextOrNoneInner {
-        let cleaned = clean(words, &self.known);
+    /// The words of the launch's caller, as [`given`] gives them.
+    fn given(&mut self, words: &str) -> v10::TextOrNoneInner {
+        let cleaned = given(words, &self.known);
         let file = cleaned.differs.then(|| self.hidden(words));
         v10::TextOrNoneInner {
             full_text_file: file.into(),
@@ -392,7 +393,11 @@ fn launch_event(
         base_source: enumed(&base_from),
         binding: binding(&place.binding),
         branch: place.branch.clone().into(),
-        brief: place.brief.as_deref().map(|brief| texts.text(brief)).into(),
+        brief: place
+            .brief
+            .as_deref()
+            .map(|brief| texts.given(brief))
+            .into(),
         cause: given.cause.clone().into(),
         claims_origin: place.claims_origin.clone().into(),
         declared_by: enumed(&place.declared),
@@ -724,6 +729,22 @@ impl<'a> Turn<'a> {
     /// two differ.
     fn cleaned(&mut self, words: &str) -> Text {
         let cleaned = clean(words, &self.given.known);
+        self.beside(words, cleaned)
+    }
+
+    /// The `words` of a person, such as an answer, as an event holds them.
+    fn of_person(&mut self, words: &str) -> v10::Text {
+        let stands = given(words, &self.given.known);
+        let text = self.beside(words, stands);
+        v10::Text {
+            full_text_file: text.file.into(),
+            text: text.words.into(),
+        }
+    }
+
+    /// `cleaned`, which an event holds of `words`, with the whole a material
+    /// where the two differ.
+    fn beside(&mut self, words: &str, cleaned: Cleaned) -> Text {
         let file = cleaned
             .differs
             .then(|| match holds_secret(words, &self.given.known) {
@@ -1895,7 +1916,7 @@ impl<'a> Turn<'a> {
     }
 
     pub fn answered(&mut self, question: &str, answer: AnswerFacts, waits: &[Work]) {
-        let words = self.text(&answer.words);
+        let words = self.of_person(&answer.words);
         drive!(
             self,
             QuestionAnswered {
@@ -1925,7 +1946,7 @@ impl<'a> Turn<'a> {
             .start
             .as_ref()
             .map_or(1, |start| start.n.max(1));
-        let words = self.text(&answer.words);
+        let words = self.of_person(&answer.words);
         let typed = answer.typed.as_ref().map(|typed| self.typed(typed));
         let act = match answer.act {
             Act::Retry => v10::AnswerAct::Retry,
@@ -1963,7 +1984,7 @@ impl<'a> Turn<'a> {
     /// (a-question-has-one-form-in-each-store-and-on-each-page).
     pub fn asked_back(&mut self, of: &EndOf, answer: &AnswerHeld) {
         let question = self.question(&of.end_key().to_string());
-        let words = self.text(&answer.words);
+        let words = self.of_person(&answer.words);
         let picked = answer.answers.clone().unwrap_or_else(Answers::none);
         drive!(
             self,
@@ -1980,7 +2001,7 @@ impl<'a> Turn<'a> {
     /// is written.
     fn typed(&mut self, typed: &TypedHeld) -> v10::TypedAnswer {
         let prompts = typed.prompts.iter().map(|prompt| v10::TypedPrompt {
-            text: self.text(&prompt.words),
+            text: self.of_person(&prompt.words),
             typed_at: time(prompt.at).into(),
         });
         v10::TypedAnswer {

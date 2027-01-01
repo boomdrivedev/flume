@@ -651,6 +651,9 @@ impl Engine {
                 "asking back takes words, and these are only white space".to_string(),
             );
         }
+        if let Some(refused) = picked.and_then(|picked| self.picked_secret(picked)) {
+            return refused;
+        }
         self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -695,7 +698,7 @@ impl Engine {
         };
         let known = self.known_words(&held);
         let picked = picked.map(|picked| {
-            picked.with_words(|words| limits::Words::or_nothing(words, &known).as_str().into())
+            picked.with_words(|words| limits::Words::given(words, &known).as_str().into())
         });
         let answering = Answering {
             key: Some(key),
@@ -2138,7 +2141,7 @@ impl Engine {
     /// when, or the move the place waits on now.
     pub fn message_answering(&self, place: &PlaceId, words: &str, answering: &Answering) -> Answer {
         let what = format!("the message to {place}");
-        if let Some(refused) = self.refused_token(&what, words) {
+        if let Some(refused) = self.refused_secret(&what, [words]) {
             return refused;
         }
         let over = |place: &PlaceId| {

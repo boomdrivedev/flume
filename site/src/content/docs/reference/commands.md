@@ -152,8 +152,9 @@ nothing it made, when:
   twice, or the repository's `[context]` cannot be read and a stage lists
   an entry;
 - a stage with a `context` has a prompt that asks for `{{brief}}`;
-- its brief or a rule holds a secret, or a value shaped as one: the
-  refusal does not repeat it;
+- its brief, goals, intent's words or a rule holds a secret, of a start or
+  of a known form: the refusal gives its line and its length, and does not
+  repeat it;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;
@@ -1025,8 +1026,8 @@ of the amendment's words:
 
 The reasons of `not_kept` are:
 
-- `secret_in_words` and `secret_in_change`: the words hold a secret, or a
-  value shaped as one;
+- `secret_in_words` and `secret_in_change`: the words hold a secret, of a
+  start or of a known form;
 - `path_in_words` and `path_in_change`: the published form has them, and
   flume never gives them, since both may name a path;
 - `no_agent`: the place runs no agent of a unit, as a base place, a

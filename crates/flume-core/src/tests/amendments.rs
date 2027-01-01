@@ -189,6 +189,22 @@ fn an_amendments_words_keep_a_path_as_it_was_written() {
     }
 }
 
+#[test]
+fn an_amendment_is_not_refused_for_what_only_looks_like_a_secret() {
+    // The store of today's weir takes no such run, which is a fault and no
+    // answer, so the same amendment is kept once the store takes it.
+    let (world, id) = at_work();
+    let given = Amendment {
+        words: "the key is 3rd-Party-Logins2-And-TheRestOfThem99".into(),
+        ..amendment('a', None)
+    };
+    match world.engine().amend(&id, &given) {
+        Ok(told) => assert_eq!(told.answer, AmendmentAnswer::Kept { queued: false }),
+        Err(Unanswered::Fault(why)) => assert!(!why.contains("3rd-Party"), "{why}"),
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
 /// The kind of the states `states` of one region `main`, `path` giving
 /// parameters where one is named, a command's where `command` is one.
 fn of_states(states: &str, given: &[(&str, bool)]) -> flume_seams::Kind {
