@@ -6,7 +6,7 @@
 
 use crate::base::base_place;
 use crate::machine::asks::runs::{
-    finish_words, holds_for_word, owed_before_submission, word_given, WordPassed,
+    finish_words, holds_for_word, last_word, owed_before_submission, word_given, WordPassed,
 };
 use crate::Engine;
 use flume_seams::*;
@@ -164,6 +164,31 @@ impl Engine {
         }
     }
 
+    /// Whether `entry` of the place's branch on its base is of a commit that
+    /// its caller's last word does not hold for, so that it is no submission of
+    /// the place, whoever sent it: neither the commit of that word nor one that
+    /// this holds. An entry whose end the place has, one from before its
+    /// submission and one that names no head are none
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    pub(crate) fn is_past_word(&self, held: &HeldState, entry: &Submission) -> bool {
+        let (ours, place) = (&held.submission, &held.place);
+        let ended = ours.id.as_ref() == Some(&entry.id) && ours.verdict.is_some();
+        let Some((given, made)) = last_word(held).zip(entry.head.as_ref()) else {
+            return false;
+        };
+        !ended
+            && entry.target == place.base
+            && ours.before.as_ref() != Some(&entry.id)
+            && !self.covers(place, given, made)
+    }
+
+    /// Whether a word that was given at the commit `given` holds for `made`: that
+    /// commit, or one before it.
+    pub(crate) fn covers(&self, place: &PlaceRecord, given: &Revision, made: &Revision) -> bool {
+        let shared = || self.history.merge_base(&place.repository, given, made);
+        given == made || shared().as_ref() == Some(made)
+    }
+
     /// Whether a commit came after the word that the place's submission goes
     /// by, or why the head cannot be read. The place then waits for its
     /// caller's finish again, which this writes.
@@ -175,6 +200,8 @@ impl Engine {
         let Some((index, given)) = word_given(held).filter(|_| may_send(held).is_ok()) else {
             return Ok(false);
         };
+        // Read anew, since a settle keeps what it read of the head.
+        self.history.anew();
         match self.head_held(&held.place, queue)? {
             Some(head) if head != *given => Ok(self
                 .ask(&held.place.id, WordPassed { index, head })

@@ -1369,6 +1369,52 @@ pub(crate) fn word_given(held: &HeldState) -> Option<(usize, &Revision)> {
     word_of(held, last).map(|given| (last, given))
 }
 
+/// The stage whose word the live place `held` owes again before it is
+/// submitted, since a commit came after the one that it was given at, and that
+/// one. None once another is given.
+pub(crate) fn word_lapsed(held: &HeldState) -> Option<(usize, &Revision)> {
+    let index = owed_before_submission(held)?;
+    let stage = &held.stages[index];
+    let start = stage.start.as_ref()?;
+    let given = start.word_at.as_ref()?;
+    (stage.state == StageState::Delivered && *given != start.last_head).then_some((index, given))
+}
+
+/// The commit that the last word before the submission of `held` was given at,
+/// whether that word stands or a later commit passed it.
+pub(crate) fn last_word(held: &HeldState) -> Option<&Revision> {
+    let word = word_given(held).or_else(|| word_lapsed(held));
+    word.map(|(_, given)| given)
+}
+
+/// The commit of the place's own submission where the word that it was sent on
+/// lapsed and it holds another commit, and the one of that word.
+pub(crate) fn sent_past_word(held: &HeldState) -> Option<(&Revision, &Revision)> {
+    let (_, given) = word_lapsed(held)?;
+    let sent = held.submission.sent.as_ref()?;
+    (held.submission.id.is_some() && sent != given).then_some((sent, given))
+}
+
+/// What became of the place's submission of a commit that its caller's word
+/// does not hold for, as the wait for another word says it, and what that word
+/// does then; none where the merge queue has none such.
+fn past_word_words(held: &HeldState) -> Option<(String, bool)> {
+    let (sent, _) = sent_past_word(held)?;
+    let ours = &held.submission;
+    let id = ours.id.as_deref().unwrap_or_default();
+    let came = match &ours.verdict {
+        None => "is in the merge queue still, and can land until it is withdrawn there".into(),
+        Some(Verdict::Landed { commit, .. }) => {
+            format!("landed as {commit} with no word for it, which ended nothing here")
+        }
+        Some(Verdict::Withdrawn) => "was withdrawn".into(),
+        Some(Verdict::Failed { .. } | Verdict::Conflict { .. }) => "failed there".into(),
+        Some(Verdict::Refused { .. }) => return None,
+    };
+    let landed = matches!(ours.verdict, Some(Verdict::Landed { .. }));
+    Some((format!(" Submission #{id}, of {sent}, {came}."), landed))
+}
+
 /// The commit that the word of the finished stage at `index` holds for.
 pub(crate) fn word_of(held: &HeldState, index: usize) -> Option<&Revision> {
     let stage = &held.stages[index];
@@ -1464,10 +1510,17 @@ pub(crate) fn finish_words(held: &HeldState, index: usize) -> String {
         (*given != start.last_head).then_some((given, &start.last_head))
     });
     match passed {
-        Some((given, head)) => format!(
-            "a commit came after your word: {} was finished at {given}, and the branch {} stands at {head}. Look at what came since, and give the word again before {before}: flume finish {place} {does}",
-            stage.name, held.place.branch
-        ),
+        Some((given, head)) => {
+            let (came, landed) = past_word_words(held).unwrap_or_default();
+            let does = match landed {
+                true => "ends the place where nothing more is left, and else submits it",
+                false => does,
+            };
+            format!(
+                "a commit came after your word: {} was finished at {given}, and the branch {} stands at {head}.{came} Look at what came since, and give the word again before {before}: flume finish {place} {does}",
+                stage.name, held.place.branch
+            )
+        }
         None => format!(
             "{} delivered, and its kind has its caller look at it before {before}: flume finish {place} {does}",
             stage.name

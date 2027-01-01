@@ -173,6 +173,33 @@ The finish of a manual stage SHALL hold for the commit that stood at the branch'
 - **WHEN** the engine scenario `a_commit_after_a_finish_cut_off` ends flume in the submit that follows the finish, and commits
 - **THEN** an entry that the merge queue made of the finished commit stays the place's submission, and the later commit is submitted only on another finish
 
+### Requirement: An entry of a commit that the finish does not hold for is withdrawn
+
+Where the merge queue has an entry of the place's branch on its base at a commit that is neither the one the caller's finish was given at nor one before it, whoever sent it, flume SHALL NOT take it as the place's submission. It SHALL ask the merge queue to withdraw it, again at each settle until its end is known, and the place SHALL wait for that finish again (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A commit while the merge queue takes the finished one
+
+- **WHEN** the engine scenario `a_commit_while_the_merge_queue_takes_the_finished_one` commits between the ask of the submit and its taking, and the answer comes
+- **THEN** the entry of that commit is withdrawn, nothing else is submitted until another finish, and that finish submits the commit
+
+### Requirement: Each way to an entry compares it with the finish
+
+flume SHALL compare an entry with the caller's finish wherever it comes to one: in the answer to a submit, after a submit with no answer, a refused one or one that a stop cut off, and in the merge queue's records, which it SHALL go on reading while the place waits for a finish that a later commit passed (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The answer is lost, or the entry comes later
+
+- **WHEN** in the same scenario the answer is lost or a refusal, flume ends before it, or the merge queue makes the entry only once the place waits for another finish
+- **THEN** the entry is withdrawn as it is where the answer comes
+
+### Requirement: A landing that no finish held for ends nothing by itself
+
+Where such an entry lands before it is withdrawn, flume SHALL record the landing, and the place SHALL stay live and wait for the finish again. That finish SHALL end the work as landed where the branch holds nothing more, and submit its head otherwise (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The withdrawal comes too late
+
+- **WHEN** the engine scenario `a_commit_that_lands_before_it_is_withdrawn` lands the entry of a commit that came after the finish
+- **THEN** the place stays live, also after flume starts again, and another finish ends it as landed with no other entry made
+
 ### Requirement: What a later stage commits asks for no earlier finish
 
 The finish of a manual stage SHALL count for its own stage alone: what a later stage of the kind commits SHALL ask for none of an earlier stage (`a-stages-end-takes-the-policy-auto-or-manual`).

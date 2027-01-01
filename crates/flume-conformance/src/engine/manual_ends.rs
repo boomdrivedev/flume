@@ -87,6 +87,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_commit_after_a_finish_cut_off,
         },
         Scenario {
+            name: "manual end: a commit that comes while the merge queue takes the finished one, so that the queue makes its entry of that commit, is withdrawn there and waits for another finish, whether the answer comes, is lost, or flume ends before it, or the entry is made only later, also after flume starts again",
+            cites: &["66", "130"],
+            run: a_commit_while_the_merge_queue_takes_the_finished_one,
+        },
+        Scenario {
+            name: "manual end: where the entry of such a commit lands before it is withdrawn, the place says so with both commits, stays live and waits for another finish, which ends it as landed",
+            cites: &["66", "130"],
+            run: a_commit_that_lands_before_it_is_withdrawn,
+        },
+        Scenario {
             name: "manual stage: a commit that comes after the finish of a statechart's manual stage and before the next stage starts has the place wait for a finish again, and what the next stage commits asks for none",
             cites: &["66", "130", "176"],
             run: a_commit_between_two_stages,
@@ -730,6 +740,124 @@ fn a_commit_after_a_finish_cut_off(_: &()) -> Outcome {
     Ok(())
 }
 
+/// How a submit ends whose entry is of a commit that came after the finish.
+#[derive(Clone, Copy, Debug)]
+enum Taken {
+    Answered,
+    Refused,
+    Unanswered,
+    /// flume ended before the answer.
+    Stopped,
+    /// The merge queue came to the ask once flume had gone on.
+    Late,
+}
+
+/// `kind`'s place `a`, finished at the first commit, and the second, which
+/// came before the merge queue took the submission and is in its entry.
+fn taken_at_another(
+    world: &World,
+    kind: &Kind,
+    taken: Taken,
+) -> Result<(PlaceId, Revision, Revision), String> {
+    let branch = format!("{}/a", kind.name);
+    let hold = || Box::new(Plan::Hold);
+    let no_answer = || "no answer came".to_string();
+    let first = match taken {
+        Taken::Answered | Taken::Stopped => Plan::Hold,
+        Taken::Refused => Plan::AnswerLost(hold()),
+        Taken::Unanswered => Plan::MadeWithNoAnswer(hold(), no_answer()),
+        Taken::Late => Plan::NoAnswer(no_answer()),
+    };
+    world.queue.plan_submits(vec![first, Plan::Hold]);
+    let (id, given) = delivered(world, kind)?;
+    let (git, of) = (world.git.clone(), branch.clone());
+    world.queue.before_next_taking(move || {
+        git.commit(REPOSITORY, &of, &["later.md"]);
+    });
+    if let Taken::Stopped = taken {
+        world.queue.halted_makes_its_entry(true);
+        world.queue.hold_submits().halt("submit: flume host stops");
+        halted(|| {
+            world.engine().finish(&id, false);
+        })?;
+        world.restart_after_a_halt();
+    } else {
+        finishes(world, &id)?;
+    }
+    if let Taken::Late = taken {
+        world.host.advance(24 * 60 * 60);
+        settles(world, &id, 3);
+        let waiting = SubmissionState::Waiting;
+        world
+            .queue
+            .hand_submission(REPOSITORY, &branch, "main", waiting);
+    }
+    settles(world, &id, 3);
+    let head = world.git.branch_head(REPOSITORY, &branch);
+    let head = head.ok_or("the branch has no head")?;
+    ensure!(head != given, "no commit came meanwhile");
+    Ok((id, given, head))
+}
+
+fn a_commit_while_the_merge_queue_takes_the_finished_one(_: &()) -> Outcome {
+    use Taken::{Answered, Late, Refused, Stopped, Unanswered};
+    for (kind, stage) in for_a_word() {
+        for taken in [Answered, Refused, Unanswered, Stopped, Late] {
+            let world = World::new();
+            let branch = format!("{}/a", kind.name);
+            let (id, given, head) = taken_at_another(&world, &kind, taken)?;
+            let withdrawn = vec![(Some(head.clone()), SubmissionState::Withdrawn)];
+            for part in ["at once", "after a restart"] {
+                let entries = world.queue.submissions(REPOSITORY, &branch);
+                let entries: Vec<_> = entries.into_iter().map(|of| (of.head, of.state)).collect();
+                ensure_eq!(entries, withdrawn, format!("the entries, {taken:?} {part}"));
+                waits_on_another(&world, &id, stage, (&given, &head))?;
+                starts_again(&world, &id, &kind)?;
+                settles(&world, &id, 2);
+            }
+            finishes(&world, &id)?;
+            settles(&world, &id, 2);
+            let entries = world.queue.submissions(REPOSITORY, &branch);
+            ensure_eq!(entries.len(), 2, format!("after another finish, {taken:?}"));
+            ensure_eq!(submitted_at(&world, &branch), Some(head), "the head sent");
+            ensure_eq!(world.status(&id)?.waiting_on, None, "once finished");
+            world.queue.decide(REPOSITORY, &branch, Plan::Land);
+            settles(&world, &id, 3);
+            ensure!(world.held(&id).is_none(), "the landed place is kept");
+        }
+    }
+    Ok(())
+}
+
+fn a_commit_that_lands_before_it_is_withdrawn(_: &()) -> Outcome {
+    use Taken::{Answered, Late, Refused, Stopped, Unanswered};
+    for (kind, stage) in for_a_word() {
+        for taken in [Answered, Refused, Unanswered, Stopped, Late] {
+            let world = World::new();
+            let branch = format!("{}/a", kind.name);
+            world.queue.withdraw_later(true);
+            let (id, given, head) = taken_at_another(&world, &kind, taken)?;
+            waits_on_another(&world, &id, stage, (&given, &head))?;
+            world.queue.decide(REPOSITORY, &branch, Plan::Land);
+            for part in ["at once", "after a restart"] {
+                settles(&world, &id, 3);
+                let phase = world.held(&id).map(|held| held.phase);
+                ensure_eq!(phase, Some(Phase::Live), format!("{taken:?} {part}"));
+                waits_on_another(&world, &id, stage, (&given, &head))?;
+                let words = moves(&world, &id)?.3;
+                ensure!(words.contains("landed as"), "the words {part}: {words}");
+                starts_again(&world, &id, &kind)?;
+            }
+            finishes(&world, &id)?;
+            settles(&world, &id, 3);
+            let entries = world.queue.submissions(REPOSITORY, &branch);
+            ensure_eq!(entries.len(), 1, format!("the entries, {taken:?}"));
+            ensure!(world.held(&id).is_none(), "the landed place is kept");
+        }
+    }
+    Ok(())
+}
+
 fn a_commit_between_two_stages(_: &()) -> Outcome {
     let stage = "main.build#1/1";
     for lands in [true, false] {
@@ -739,32 +867,15 @@ fn a_commit_between_two_stages(_: &()) -> Outcome {
         let given = world.commit("bt/a", &["build.rs"]);
         settles(&world, &id, 4);
         waits_on_finish(&world, &id, stage)?;
-        // The finish, and flume's end before the run goes on.
-        world.store.change(&id, |held| {
-            let index = held.stages.iter().position(|of| of.name == stage);
-            held.asks.push(CallerAsk::Finish {
-                stage: index,
-                words: None,
-                by: None,
-                forced: false,
-                close: None,
-                head: Some(given.clone()),
-            });
-            for of in held.stages.iter_mut().filter(|of| of.name == stage) {
-                of.state = StageState::Finished;
-                if let Some(start) = &mut of.start {
-                    start.word_at = Some(given.clone());
-                }
-            }
-            held.waiting = None;
-            if let Some(mut end) = held.ends.last().cloned() {
-                if let EndOf::Stage { state, .. } = &mut end.of {
-                    *state = StageState::Finished;
-                }
-                held.ends.push(end);
-            }
+        // The commit comes as the finish is written, before the run goes on.
+        let git = world.git.clone();
+        world.store.before_next_write(move || {
+            git.commit(REPOSITORY, "bt/a", &["more.rs"]);
         });
-        let head = world.commit("bt/a", &["more.rs"]);
+        finishes(&world, &id)?;
+        let head = world.git.branch_head(REPOSITORY, "bt/a");
+        let head = head.ok_or("the branch has no head")?;
+        ensure!(head != given, "no commit came meanwhile");
         world.restart();
         settles(&world, &id, 3);
         ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");

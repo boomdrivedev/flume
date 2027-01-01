@@ -83,7 +83,7 @@ happens:
 | `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered |
 | `submission landed <commit>` | the merge queue landed the place's submission; its notice adds the commit that was sent, and says that the work goes on where the branch holds more or a stage runs again |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
-| `submission withdrawn` | the submission left the merge queue without landing |
+| `submission withdrawn` | the submission left the merge queue without landing; where flume withdrew it for a commit that came after your `flume finish`, the line says so with both commits and asks for another |
 | `submission refused` | the merge queue refused the submission |
 | `earlier submission <n> <outcome>, submission <n+1> made since` | a submission before the place's last one landed, failed, conflicted or was withdrawn, and moves the place no more |
 | `stalled: <move>` | the place waited on its caller past its bound |

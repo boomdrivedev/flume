@@ -425,6 +425,30 @@ fn a_manual_last_stage_is_submitted_on_its_callers_finish() {
     );
 }
 
+/// A commit that the merge queue takes past its caller's word, run by its name
+/// for a place at work (a-stages-end-takes-the-policy-auto-or-manual).
+mod past_the_word {
+    use super::*;
+
+    #[test]
+    fn a_commit_while_the_merge_queue_takes_the_finished_one() {
+        let taken = named(
+            engine::manual_ends::scenarios(),
+            "while the merge queue takes the finished one",
+        );
+        pass_all("past the word", &taken, || ());
+    }
+
+    #[test]
+    fn a_commit_that_lands_before_it_is_withdrawn() {
+        let landed = named(
+            engine::manual_ends::scenarios(),
+            "lands before it is withdrawn",
+        );
+        pass_all("past the word", &landed, || ());
+    }
+}
+
 /// A kind that reads its command's exit, run alone as the drive store's
 /// scenarios are
 /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).

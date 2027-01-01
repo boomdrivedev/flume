@@ -20,7 +20,7 @@ use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::joined::SharedState;
 use crate::machine::asks::requests::{KeptForEnds, StillPending};
-use crate::machine::asks::runs::RUN_FAILED;
+use crate::machine::asks::runs::{finish_words, sent_past_word, word_lapsed, RUN_FAILED};
 use crate::message::{is_message_key, sent, shown};
 use crate::prompt::group_name;
 use crate::{Engine, Tidied};
@@ -92,12 +92,21 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
             end_words(of),
             landing_words(held, *submit, *earlier)
         ),
+        EndOf::Submission { earlier: false, .. } if sent_past_word(held).is_some() => {
+            format!("{}; {}", end_words(of), past_word(held))
+        }
         _ => end_words(of),
     };
     format!(
         "flume: {short}{brief} {words} [{}]{clear}; read: {read}",
         of.end_key()
     )
+}
+
+/// What the notice of a submission's end says where it was of a commit that
+/// came after the caller's word: the place's wait for another, with the command.
+fn past_word(held: &HeldState) -> String {
+    word_lapsed(held).map_or(String::new(), |(index, _)| finish_words(held, index))
 }
 
 /// What a landing's notice says past the commit that landed: the commit that
@@ -112,6 +121,9 @@ fn landing_words(held: &HeldState, submit: u32, earlier: bool) -> String {
         false => held.submission.sent.as_ref(),
     };
     let sent = sent.map_or(String::new(), |sent| format!(", sent at {sent}"));
+    if !earlier && sent_past_word(held).is_some() {
+        return format!("{sent}; {}", past_word(held));
+    }
     let next = match held.phase == Phase::Live && !earlier {
         false => "",
         true if crate::base::base_place(&held.place.kind) => {

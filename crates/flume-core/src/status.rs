@@ -35,7 +35,9 @@ use crate::held::waiting_now;
 use crate::joined::SharedState;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
-use crate::machine::asks::runs::{at_its_end, finish_words, holds_for_word, waits_for_finish};
+use crate::machine::asks::runs::{
+    at_its_end, finish_words, holds_for_word, waits_for_finish, word_lapsed,
+};
 use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
@@ -227,6 +229,9 @@ pub(crate) struct OwnFacts {
     pub agent: Option<AgentRead>,
     /// The life of each start that can hold room, by its identity.
     pub lives: Vec<(Identity, Observation)>,
+    /// What keeps it where its work landed and only files that no commit holds
+    /// do, and what ends it.
+    kept: Option<String>,
     /// Where a tool that holds facts of the place did not answer, since when
     /// they stand.
     pub late: Option<Late>,
@@ -626,6 +631,12 @@ impl Engine {
         status.merge_queue_unreached_since = on_queue.then(|| self.merge_queue_away()).flatten();
         status.stalled = waiting.as_ref().is_some_and(|waiting| waiting.stalled);
         status.waiting_on = waiting.map(|waiting| waiting.on);
+        if let Some((on, kept)) = status.waiting_on.as_mut().zip(own.kept.as_ref()) {
+            on.words = Some(match on.words.take() {
+                Some(words) => format!("{words}. Besides, {kept}"),
+                None => kept.clone(),
+            });
+        }
         status.on_branch = on_branch;
         status.messages = Self::address_of(held)
             .map(|address| self.messages_at(&address, Some(held), own.agent, None, owing))
@@ -973,6 +984,14 @@ impl Engine {
             }),
             _ => None,
         };
+        let queue = bound.as_ref().and_then(|bound| bound.merge_queue.as_ref());
+        let read = submission.as_ref().map(|of: &SubmissionStatus| &of.read);
+        let kept = queue.zip(read).and_then(|(queue, read)| match read {
+            SubmissionRead::Found { submission } => {
+                self.kept_by_files(held, queue.as_ref(), submission)
+            }
+            SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
+        });
         if reads_change(&place.kind) && bound.as_ref().is_some_and(|bound| bound.change.is_none()) {
             cannot_read.push("the change: no change profile is bound".into());
         }
@@ -1120,6 +1139,7 @@ impl Engine {
             asking,
             agent: reading,
             lives,
+            kept,
             late: None,
         };
         if let FactsFrom::Last(last) = from {
@@ -1772,10 +1792,12 @@ fn on_passed_over(held: &HeldState) -> Option<WaitingOn> {
 
 /// The wait of a place whose kind lands on its caller's finish of its manual
 /// last stage, which delivered; none where it waits for none, and while the
-/// merge queue has a submission of it
+/// merge queue has a submission of it, but for one that a later commit passed
+/// the word of
 /// (a-stages-end-takes-the-policy-auto-or-manual).
 fn on_finish(held: &HeldState) -> Option<WaitingOn> {
-    let index = waits_for_finish(held).filter(|_| !held.submission.in_merge_queue())?;
+    let asks = !held.submission.in_merge_queue() || word_lapsed(held).is_some();
+    let index = waits_for_finish(held).filter(|_| asks)?;
     Some(finish_of(held, index))
 }
 

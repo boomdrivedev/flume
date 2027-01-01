@@ -3,6 +3,7 @@
 use crate::base::{base_place, queue_has, submission_open, waits_after_refusal, waits_unheld};
 use crate::fixes::{cause_words, decide, entries_named, found_by, FixPlaces, Found};
 use crate::launch::and_list;
+use crate::machine::asks::runs::{sent_past_word, stands_at, word_given, word_lapses};
 use crate::machine::decide::{family, Decides, Step};
 use crate::question_moves::{take_move, MemberMove};
 use crate::start::Starts as _;
@@ -30,6 +31,8 @@ family!(
     MadeBeforeTheEnd,
     StaysOpen,
     SubmitAnswered,
+    EntryPastWord,
+    PastWordEnded,
     LandedBehind,
     HeadDue,
     VerdictGiven,
@@ -625,6 +628,114 @@ impl Decides for SubmitAnswered {
             landing_ends(&mut held.submission, commit);
         }
         Step::Write(())
+    }
+}
+
+/// The merge queue has `entry` of the place's branch at a commit that came
+/// after its caller's word. It is counted, so that its withdrawal is asked until
+/// its end is known, and it moves the place nowhere: nothing is due, and the
+/// place waits for that word again
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+#[derive(Clone, Debug)]
+pub(crate) struct EntryPastWord {
+    pub entry: Submission,
+    /// The number that a submit which is being made was asked by.
+    pub asked: Option<u32>,
+}
+
+impl Decides for EntryPastWord {
+    /// Whether it was written now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let id = &self.entry.id;
+        let Some(head) = self
+            .entry
+            .head
+            .as_ref()
+            .filter(|_| held.phase == Phase::Live)
+        else {
+            return Step::Keep(false);
+        };
+        let word = word_given(held).map(|(index, _)| index);
+        let ours = &mut held.submission;
+        if ours.id.as_ref() == Some(id) && word.is_none() {
+            return Step::Keep(false);
+        }
+        if ours.id.as_ref() != Some(id) {
+            let open = ours.submits > 0 && ours.verdict.is_none();
+            // A refused submit was counted, and may have made this entry.
+            let refused = matches!(ours.verdict, Some(Verdict::Refused { .. }))
+                && ours.id.is_none()
+                && !ours.cut_off;
+            let number = ours.submits + u32::from(!refused);
+            if let Some(was) = ours.id.take() {
+                if open {
+                    ours.earlier.push(EarlierSubmission {
+                        submit: ours.submits,
+                        id: was.clone(),
+                        replaced: false,
+                        verdict: None,
+                        sent: ours.sent.clone(),
+                    });
+                }
+                ours.before = Some(was);
+            }
+            ours.submits = self.asked.unwrap_or(number);
+            ours.id = Some(id.clone());
+            replaced_by(ours, Some(id));
+        }
+        ours.request = self.entry.request.clone();
+        ours.request_read = None;
+        ours.sent = Some(head.clone());
+        ours.verdict = None;
+        ours.onto = None;
+        ours.submitting = false;
+        ours.cut_off = false;
+        ours.unanswered = None;
+        ours.due = false;
+        ours.waiting = None;
+        ours.landing_refused = false;
+        ours.past_refusal = false;
+        if let Some(index) = word {
+            word_lapses(held, index, head, now);
+            stands_at(held, index, Some(head), now);
+        }
+        Step::Write(true)
+    }
+}
+
+/// The place's submission `number`, of a commit that came after its caller's
+/// word, ended as `verdict` says. It starts nothing and ends nothing: the place
+/// waits for that word as before.
+#[derive(Clone, Debug)]
+pub(crate) struct PastWordEnded {
+    pub number: u32,
+    pub verdict: Verdict,
+}
+
+impl Decides for PastWordEnded {
+    /// Whether it was written now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let ours = &held.submission;
+        if sent_past_word(held).is_none() || ours.verdict.is_some() || ours.submits != self.number {
+            return Step::Keep(false);
+        }
+        held.submission.verdict = Some(self.verdict.clone());
+        // The next agent of the fix round gets the words of a failure.
+        if let Verdict::Failed { words } | Verdict::Conflict { words, .. } = &self.verdict {
+            if held.chart.is_some() {
+                let failed = crate::chart::failure_words(&held.submission);
+                held.chart
+                    .iter_mut()
+                    .for_each(|chart| chart.words = failed.clone());
+            } else if let Some(target) = fix_round_of(held) {
+                keeps_words(held, target, words);
+            }
+        }
+        Step::Write(true)
     }
 }
 
@@ -1646,11 +1757,7 @@ fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Opti
         .send_back_limit
         .unwrap_or(limit);
     let target = fix_round_of(held)?;
-    for stage in held.stages.iter_mut().skip(target) {
-        stage.sent_back = None;
-        stage.untaken = None;
-    }
-    held.stages[target].sent_back = Some(words.to_string());
+    keeps_words(held, target, words);
     if held.submission.send_backs >= allowed {
         held.submission.waiting = Some(format!(
             "{cause}: {words}. The place went back {} times, as many as its kind allows",
@@ -1669,6 +1776,16 @@ fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Opti
     }
     held.current = Some(target);
     Some(target)
+}
+
+/// The stage at `target` keeps `words` for its next agent, and it and each
+/// after it let go of what they kept.
+fn keeps_words(held: &mut HeldState, target: usize, words: &str) {
+    for stage in held.stages.iter_mut().skip(target) {
+        stage.sent_back = None;
+        stage.untaken = None;
+    }
+    held.stages[target].sent_back = Some(words.to_string());
 }
 
 /// Why `held` takes nothing in now, none where it may: its work is over,
