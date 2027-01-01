@@ -152,8 +152,9 @@ nothing it made, when:
   twice, or the repository's `[context]` cannot be read and a stage lists
   an entry;
 - a stage with a `context` has a prompt that asks for `{{brief}}`;
-- its brief or a rule holds a secret, or a value shaped as one: the
-  refusal does not repeat it;
+- its brief, goals, intent's words or a rule holds a secret, of a start or
+  of a known form: the refusal gives its line and its length, and does not
+  repeat it;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;
@@ -815,7 +816,8 @@ The answer is refused, recording nothing, where the region carries no
 decision standing, naming the regions where one does, and where an
 answer given that decision is not yet applied, naming that answer, who
 gave it and when. A place of a simple kind has no decision, and its
-answer is refused.
+answer is refused. An answer that holds a secret, or what looks like
+one, is refused too, with its line and its length and not the value.
 
 ## `flume stop`, `finish`, `drop` and `done`
 
@@ -846,6 +848,17 @@ the drop still stands: flume keeps the place, `flume status` says that
 the withdrawal is still owed and why, and each settle asks it again. A
 place that a newer try of its launch replaces keeps its drafts for the
 next agent.
+
+A `finish` of a `manual` stage holds for the commit at the branch's head when
+you give it. Where another commit comes before the next stage starts or the
+place is submitted, `flume status` says that a commit came after your word,
+with both commits, and the place waits for `flume finish` again. Where the merge
+queue took that later commit already, flume takes it out of the queue and tells
+you. While the branch stands at the commit that you finished, that `finish`
+stands, whatever older entry the queue still has: flume submits your commit in
+its place. If the later commit landed first, the status says so, the place
+stays, and your `flume finish` ends it. A `finish` also holds for each commit
+before the one it was given at. It is refused while that head cannot be read.
 
 Each ends an agent only once it is quiet, unless `--force` is given.
 A place runs the agents of one stage entry at a time, since a retry and
@@ -1025,8 +1038,8 @@ of the amendment's words:
 
 The reasons of `not_kept` are:
 
-- `secret_in_words` and `secret_in_change`: the words hold a secret, or a
-  value shaped as one;
+- `secret_in_words` and `secret_in_change`: the words hold a secret, of a
+  start or of a known form;
 - `path_in_words` and `path_in_change`: the published form has them, and
   flume never gives them, since both may name a path;
 - `no_agent`: the place runs no agent of a unit, as a base place, a

@@ -19,7 +19,8 @@
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::charts::{ChartFailed, ChartTicked};
 use crate::machine::asks::runs::{
-    holds_for_word, owed_before_submission, waits_at_the_end, StartEnds,
+    goes_by_word_of, holds_for_word, owed_before_submission, waits_at_the_end, word_of, StartEnds,
+    WordPassed,
 };
 use crate::{atoms, Engine};
 use flume_seams::limits::Name;
@@ -252,10 +253,24 @@ impl Engine {
             }
         };
         let place = &held.place;
-        let head = self
-            .history
-            .head(&place.repository, &place.branch)
+        // A commit that came after the word of a stage, and before the run went
+        // on from it, asks for the word again.
+        let stands = self.history.head(&place.repository, &place.branch);
+        let head = stands
+            .clone()
             .unwrap_or_else(|| place.base_revision.clone());
+        let passed = stands.filter(|_| !chart.over).and_then(|head| {
+            let passed = |index: &usize| {
+                goes_by_word_of(&held, *index)
+                    && word_of(&held, *index).is_some_and(|given| *given != head)
+            };
+            let index = (0..held.stages.len()).find(passed)?;
+            Some(WordPassed { index, head })
+        });
+        if let Some(passed) = passed {
+            self.ask(id, passed);
+            return Ticked::Nothing;
+        }
         let state = chart.state.state();
         let now = self.host.now();
         let ends = stage_ends(

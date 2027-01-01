@@ -24,6 +24,7 @@ const TAKES: Seconds = 10 * 60;
 /// Writes the events that bring the turn's state to `next`, or says which
 /// facts of `next` none of them gives.
 pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
+    turn.reads_signed(next);
     record(turn, next);
     made(turn, next);
     waits_over(turn, next);

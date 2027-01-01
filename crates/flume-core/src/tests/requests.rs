@@ -163,3 +163,68 @@ fn a_refused_request_says_the_line_and_the_length_of_the_secret() {
     );
     assert!(!reason.contains(TOKEN), "{reason}");
 }
+
+/// A name that only looks like a secret.
+const LOOKS_ALIKE: &str = "3rd-Party-Logins2-And-TheRestOfThem99";
+
+#[test]
+fn words_that_only_look_like_a_secret_are_refused_by_no_request() {
+    // Each request goes past the look for a secret: one is taken, and any
+    // other is refused for what it asks and not for its words.
+    let world = world();
+    let place = PlaceId::new(PLACE);
+    let words = format!("the key is {LOOKS_ALIKE}, in /etc/hosts");
+    let engine = &world.engine;
+    let told = engine.message(&place, &words);
+    assert!(told.refusal().is_none(), "{told:?}");
+    let asked = [
+        engine.retry(
+            &place,
+            Retry::Stage("code".into()),
+            Some(words.clone()),
+            true,
+        ),
+        engine.launch(&Launch {
+            name: "two".into(),
+            brief: Some(words.clone()),
+            ..Launch::default()
+        }),
+    ];
+    for answer in &asked {
+        let reason = answer.refusal().unwrap_or_default();
+        assert!(!reason.contains("secret"), "{reason}");
+    }
+}
+
+#[test]
+fn an_answer_from_a_command_line_is_refused_for_a_likeness_too() {
+    let world = world();
+    let words = format!("yes\nthe key is {LOOKS_ALIKE}");
+    let answer = world
+        .engine
+        .answer_decision(&PlaceId::new(PLACE), "main", &words, "ops");
+    let reason = answer.refusal().unwrap_or_else(|| panic!("{answer:?}"));
+    let named = format!(
+        "hold what looks like a secret in line 2, {} characters long",
+        LOOKS_ALIKE.len()
+    );
+    assert!(reason.contains(&named), "{reason}");
+    assert!(!reason.contains(LOOKS_ALIKE), "{reason}");
+    // A member's move, which they signed, goes past the look for a likeness:
+    // it is refused as no answer that the decision offers.
+    let engine = &world.engine;
+    let place = PlaceId::new(PLACE);
+    let signed = engine.answer_decision_made(&place, "main", &words, "ops", None);
+    let reason = signed.refusal().unwrap_or_default();
+    assert!(!reason.contains("secret"), "{reason}");
+}
+
+#[test]
+fn a_refusal_names_the_sure_secret_and_not_what_looks_like_one() {
+    let world = world();
+    let words = format!("the key is {LOOKS_ALIKE}\nuse {TOKEN} for it");
+    let answer = world.engine.message(&PlaceId::new(PLACE), &words);
+    let reason = answer.refusal().unwrap_or_else(|| panic!("{answer:?}"));
+    let named = format!("in line 2, {} characters long", TOKEN.len());
+    assert!(reason.contains(&named), "{reason}");
+}

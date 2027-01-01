@@ -10,6 +10,7 @@
 //! |---|---|---|
 //! | words whose form has no file | [`Words::of`] | cleaned and cut, with how much was left out; empty words are none |
 //! | words whose form has a file, those that an agent works from among them | [`KeptWords::of`] | the same, and their whole is kept beside them |
+//! | a member's signed answer, pick or asking back | [`KeptWords::given`], [`Words::given`] | cut, with where their whole stands; cleaned until [`FORMS_KEEP_WHAT_A_PERSON_GAVE`] |
 //! | a name that a caller, a setting or a kind gives | `asked` | refused, naming the field and the limit |
 //! | a name that another tool gives in the middle of work, or that only says who asked | `told` | cleaned and shortened, with a digest of the whole |
 //! | the name of a place | [`PlaceName::asked`], [`PlaceName::made`] | refused, or shortened where flume makes it |
@@ -125,6 +126,54 @@ pub struct Known {
     pub secrets: Vec<String>,
 }
 
+/// Whether the words of a member's signed answer, of what they had picked and
+/// of what they asked back stand in their event as they were given, each path
+/// among them. They do not yet: words stand only where a look stood before they
+/// were taken, and the page does not yet ask a member about a word that looks
+/// like a password before they sign. Once it does, the published forms say that
+/// these words stand, and the commit that takes those forms turns this one
+/// value. What [`Words::given`] and [`KeptWords::given`] make, and the fields of
+/// a drive's store in which a path may stand, turn with it. What a person types
+/// in a terminal stays cleaned.
+pub const FORMS_KEEP_WHAT_A_PERSON_GAVE: bool = false;
+
+/// Whether `words` hold a sure secret: one of `known`'s, or one that weir
+/// knows by its form, and never a run that only looks like one. This is the
+/// one call that asks weir for a sure secret alone: the pin of weir that tells
+/// a sure find from a guess changes it here.
+pub fn sure_secret(words: &str, known: &Known) -> bool {
+    let own = |secret: &String| !secret.is_empty() && words.contains(secret.as_str());
+    known.secrets.iter().any(own) || weir_words::holds(words, Held::Secret)
+}
+
+/// The words `said` of a person as their event holds them, where the forms
+/// `keep` them as they were given or not. A sure secret that was taken before
+/// it was refused stays out of the event all the same.
+fn standing(said: &str, known: &Known, keep: bool) -> String {
+    match keep && !sure_secret(said, known) {
+        true => said.to_string(),
+        false => cleaned(said, known),
+    }
+}
+
+/// `said` with what stands for each secret and each path of the computer.
+fn cleaned(said: &str, known: &Known) -> String {
+    let folders: Vec<(&str, Folder)> = [
+        (&known.place, Folder::Place),
+        (&known.repository, Folder::Repository),
+        (&known.home, Folder::Home),
+    ]
+    .into_iter()
+    .filter_map(|(folder, stands)| Some((folder.as_deref()?, stands)))
+    .collect();
+    let secrets: Vec<&str> = known.secrets.iter().map(String::as_str).collect();
+    let known = weir_words::Known {
+        folders: &folders,
+        secrets: &secrets,
+    };
+    weir_words::clean(said, &known).words
+}
+
 /// Words as an event holds them: no secret and no path of the computer is in
 /// them, and where they were cut, how much was left out stands at their end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -137,21 +186,14 @@ impl Words {
         if said.is_empty() {
             return None;
         }
-        let folders: Vec<(&str, Folder)> = [
-            (&known.place, Folder::Place),
-            (&known.repository, Folder::Repository),
-            (&known.home, Folder::Home),
-        ]
-        .into_iter()
-        .filter_map(|(folder, stands)| Some((folder.as_deref()?, stands)))
-        .collect();
-        let secrets: Vec<&str> = known.secrets.iter().map(String::as_str).collect();
-        let known = weir_words::Known {
-            folders: &folders,
-            secrets: &secrets,
-        };
-        let clean = weir_words::clean(said, &known).words;
-        Some(Words(cut(&clean, longest("words"))))
+        Some(Words(cut(&cleaned(said, known), longest("words"), "")))
+    }
+
+    /// The words `said` of a member for one part of a question, as an event
+    /// holds them beside the one text of the whole answer.
+    pub fn given(said: &str, known: &Known) -> Words {
+        let stands = standing(said, known, FORMS_KEEP_WHAT_A_PERSON_GAVE);
+        Words(cut(&stands, longest("words"), ""))
     }
 
     /// `said` as [`Words::of`] gives it, for a form that takes no null.
@@ -230,13 +272,30 @@ impl KeptWords {
     /// `said` as an event holds it with its whole beside it, none where it
     /// says nothing.
     pub fn of(said: &str, known: &Known) -> Option<KeptWords> {
-        let words = Words::of(said, known)?;
+        Some(KeptWords::beside(said, Words::of(said, known)?))
+    }
+
+    /// The words `said` of a member, as [`KeptWords::of`] gives an agent's or
+    /// a tool's. Where they are longer than an event holds, they say at their
+    /// end that they are cut and where their whole stands.
+    pub fn given(said: &str, known: &Known) -> Option<KeptWords> {
+        if said.is_empty() {
+            return None;
+        }
+        let stands = standing(said, known, FORMS_KEEP_WHAT_A_PERSON_GAVE);
+        let words = Words(cut(&stands, longest("words"), WHOLE_IN_ITS_FILE));
+        Some(KeptWords::beside(said, words))
+    }
+
+    /// `words`, which an event holds of `said`, with the whole where they
+    /// differ.
+    fn beside(said: &str, words: Words) -> KeptWords {
         let differ = words.as_str() != said;
-        Some(KeptWords {
+        KeptWords {
             words,
             file: differ.then(|| fingerprint(said)),
             whole: differ.then(|| said.to_string()),
-        })
+        }
     }
 
     /// The words that an event held and the file that it names, with the
@@ -293,14 +352,17 @@ impl From<&KeptWords> for v10::Text {
     }
 }
 
+/// What the words of a person that are cut say of where their whole stands.
+const WHOLE_IN_ITS_FILE: &str = "cut here, and whole in the file that `full_text_file` names: ";
+
 /// `words` in at most `most` characters, with how many were left out at the
-/// end.
-fn cut(words: &str, most: usize) -> String {
+/// end, behind `note`.
+fn cut(words: &str, most: usize, note: &str) -> String {
     let count = words.chars().count();
     if count <= most {
         return words.to_string();
     }
-    let left = |kept: usize| format!(" [{} characters left out]", count - kept);
+    let left = |kept: usize| format!(" [{note}{} characters left out]", count - kept);
     // The count itself takes room, at most as much as that of them all.
     let kept = most - left(0).chars().count();
     format!("{}{}", first(words, kept), left(kept))

@@ -14,8 +14,9 @@
 //! place's own state say what is owed, so a restart asks it too.
 
 use crate::base::{submission_open, waits_after_refusal};
-use crate::machine::asks::merges::LeftSubmissionEnded;
+use crate::machine::asks::merges::{EntryPastWord, LeftSubmissionEnded, PastWordEnded};
 use crate::machine::asks::requests::WithdrawBegins;
+use crate::machine::asks::runs::sent_past_word;
 use crate::submit::ended_as;
 use crate::take::{read_of, Read};
 use crate::Engine;
@@ -173,6 +174,88 @@ impl Engine {
             Left::Owed(words) => Some(words),
             Left::Ended(verdict) if own(&newest) => self.left_ended(held, verdict),
             Left::Ended(_) | Left::NoRecord => None,
+        }
+    }
+
+    /// The merge queue has `entry` of the live place `id` at a commit that its
+    /// caller's word does not hold for ([`Engine::is_past_word`]), made by the
+    /// submit that `asked` names where one is being made. flume takes it out of
+    /// the queue again, and the place waits for the word again where its branch
+    /// left the commit of that one. True when it changed something, or why the
+    /// store refused it
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    pub(crate) fn taken_past_word(
+        &self,
+        id: &PlaceId,
+        queue: &dyn MergeQueue,
+        entry: &Submission,
+        asked: Option<u32>,
+    ) -> Result<bool, String> {
+        self.history.anew();
+        let read = self.store.read(id);
+        // A branch that is gone left the word's commit too.
+        let head = read.and_then(|read| {
+            let head = self.head_held(&read.state.place, queue).ok()?;
+            head.or_else(|| entry.head.clone())
+        });
+        let entry = entry.clone();
+        let wrote = self.ask_or_why(id, EntryPastWord { entry, head, asked })?;
+        Ok(self.withdraw_past_word(id, queue) || wrote == Some(true))
+    }
+
+    /// Asks the merge queue to withdraw the place's submission of a commit that
+    /// its caller's word does not hold for, and records what it ended as, a
+    /// landing that came first among them, which ends nothing of the place.
+    /// While the queue holds it, the next settle asks again. True when its end
+    /// was recorded now.
+    pub(crate) fn withdraw_past_word(&self, id: &PlaceId, queue: &dyn MergeQueue) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let (place, ours) = (&read.state.place, &read.state.submission);
+        let past = sent_past_word(&read.state).filter(|_| submission_open(&read.state));
+        let past = past.is_some_and(|(sent, given)| !self.covers(place, given, sent));
+        let Some(entry) = ours.id.as_ref().filter(|_| past) else {
+            return false;
+        };
+        match self.leaves(place, queue, Of::Submission, entry) {
+            Left::Ended(verdict) => {
+                let number = ours.submits;
+                let ended = PastWordEnded { number, verdict };
+                self.ask(id, ended).unwrap_or(false)
+            }
+            Left::Owed(words) => {
+                if self.lapses.first(&id.0, &words) {
+                    self.log(&words);
+                }
+                false
+            }
+            Left::NoRecord => false,
+        }
+    }
+
+    /// Asks the merge queue to withdraw `entry` of the live `place`, whose
+    /// caller's word doesn't hold for it, while the commit of that word cannot
+    /// be sent in its place. The next settle asks again.
+    pub(crate) fn withdraw_unsent(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+        entry: &Submission,
+    ) {
+        if !in_queue(&entry.state) {
+            return;
+        }
+        let words = match self.leaves(place, queue, Of::Submission, &entry.id) {
+            Left::Owed(words) => words,
+            Left::Ended(Verdict::Withdrawn) => format!(
+                "flume took submission #{} of the place {} out of the merge queue: its caller's word does not hold for its commit",
+                entry.id, place.id
+            ),
+            Left::Ended(_) | Left::NoRecord => return,
+        };
+        if self.lapses.first(&place.id.0, &words) {
+            self.log(&words);
         }
     }
 

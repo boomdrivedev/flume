@@ -60,6 +60,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_held_landing_that_lands_while_the_retry_holds_uncommitted_files,
         },
         Scenario {
+            name: "landed heads: where a landed place whose stage waits on its caller is kept by a file that no commit holds, its status names the landing, the file and what ends the place, and it ends once the file is gone",
+            cites: &["66", "111"],
+            run: a_place_kept_by_a_file_says_so,
+        },
+        Scenario {
             name: "landed heads: a landing by a hand at the head while a stage runs that has committed nothing more leaves the stage running, and the commit it makes is submitted",
             cites: &["63", "111"],
             run: a_hand_landing_while_the_stage_has_committed_nothing_more,
@@ -451,6 +456,45 @@ fn a_held_landing_that_lands_while_the_retry_holds_uncommitted_files(_: &()) -> 
         world.settle(&id);
         submitted_at(&world, &id, &later, 2)?;
     }
+    Ok(())
+}
+
+fn a_place_kept_by_a_file_says_so(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_waiting_on_a_held_landing(&world)?;
+    retry(&world, &id, Retry::Stage("code".into()))?;
+    world.settle(&id);
+    holds_uncommitted(&world, &id, &["left.rs"]);
+    stop(&world, &id)?;
+    let words = || -> Result<String, String> {
+        let waits = world.status(&id)?.waiting_on.ok_or("it waits on nobody")?;
+        ensure_eq!(
+            waits.stage.as_deref(),
+            Some("code"),
+            "the stage of the move"
+        );
+        Ok(waits.words.unwrap_or_default())
+    };
+    ensure!(!words()?.contains("left.rs"), "before the landing");
+    let landed = world
+        .queue
+        .push_again(REPOSITORY, FIX)
+        .ok_or("no held landing to push again")?;
+    for _ in 0..2 {
+        world.settle(&id);
+        let words = words()?;
+        ensure!(
+            words.contains(&landed.0) && words.contains("left.rs"),
+            "the words: {words}"
+        );
+        ensure!(
+            words.contains("ends by itself as landed"),
+            "the end: {words}"
+        );
+    }
+    holds_uncommitted(&world, &id, &[]);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
     Ok(())
 }
 

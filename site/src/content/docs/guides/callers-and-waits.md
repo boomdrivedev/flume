@@ -84,6 +84,7 @@ happens:
 | `submission landed <commit>` | the merge queue landed the place's submission; its notice adds the commit that was sent, and says that the work goes on where the branch holds more or a stage runs again |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |
+| `flume took submission #<id> out of the merge queue` | the submission was of a commit that came after your `flume finish`; the line gives that commit and the one you finished, and `flume finish <place>`, which submits it |
 | `submission refused` | the merge queue refused the submission |
 | `earlier submission <n> <outcome>, submission <n+1> made since` | a submission before the place's last one landed, failed, conflicted or was withdrawn, and moves the place no more |
 | `stalled: <move>` | the place waited on its caller past its bound |
@@ -1172,7 +1173,7 @@ for room on the host is never stalled.
 | `flume stop <place>` | ends the place's agent and nothing else; the stage waits for a retry or a drop |
 | `flume drop <place>` | gives the work up: ends its agent, starts nothing more, and tidies the place, keeping a branch with commits not landed |
 | `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place; such a place needs it only where its last stage is `manual`, or to end it early |
-| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, it submits the place, and where a statechart's `manual` stage with another after it delivered, the next stage starts |
+| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, it submits the place, and where a statechart's `manual` stage with another after it delivered, the next stage starts. It holds for the commit that the branch stands at then: one that comes after it asks for your finish again |
 | `flume priority <place> <n>` | sets the place's priority in the host's queue |
 | `flume message <target> <words>` | leaves your words at the address of a place's agent or at a role's, where a notice tells the agent and it reads them by `flume inbox` ([a message to an agent](#a-message-to-an-agent)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |
 

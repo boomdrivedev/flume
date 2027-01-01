@@ -50,7 +50,11 @@ impl Decides for AgentRead {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         let at = self.at;
         let base = held.place.base_revision.clone();
-        on_start(held, &self.identity, |start, state| {
+        let was = held.index_of(&self.identity).and_then(|index| {
+            let start = held.stages[index].start.as_ref()?;
+            Some((index, start.last_head.clone()))
+        });
+        let step = on_start(held, &self.identity, |start, state| {
             since(&mut start.asking_since, self.asking, at);
             since(&mut start.unread_since, self.unread, at);
             since(&mut start.own_work_since, self.on_own_work, at);
@@ -82,7 +86,13 @@ impl Decides for AgentRead {
                         at.saturating_sub(working_from(start, self.answered)) >= self.limit;
                 }
             }
-        })
+        });
+        if let Some((index, was)) = was {
+            if moved(&was, &self.head, &base) {
+                word_lapses(held, index, &self.head, at);
+            }
+        }
+        step
     }
 }
 
@@ -902,6 +912,8 @@ impl Decides for StageEnded {
             made,
             ..StageEnd::default()
         });
+        ended_by_word(held, index);
+        let stage = &mut held.stages[index];
         // The stage's delivery, or its caller's finish, lets go of
         // its count, so its next start counts afresh; any other end
         // keeps it (a-deliverable-counts-only-when-made-since-its-stage-started).
@@ -1266,28 +1278,211 @@ pub(crate) fn waits_at_the_end(held: &HeldState, index: usize) -> bool {
 }
 
 /// Gives the word of the stage at `index` of `held`, which its caller finished.
-/// The event of the finish is read back by the same function.
+/// It holds for the head that the stage's start stands at ([`stands_at`]). The
+/// event of the finish is read back by the same function.
 pub(crate) fn give_word(held: &mut HeldState, index: usize) {
     held.stages[index].state = StageState::Finished;
+    if let Some(start) = held.stages[index].start.as_mut() {
+        start.word_at = Some(start.last_head.clone()).filter(|head| !head.is_unread());
+    }
+}
+
+/// The start of the stage at `index` stands at `head`, read at `now`; nothing
+/// where that is known or `head` was not read.
+pub(crate) fn stands_at(held: &mut HeldState, index: usize, head: Option<&Revision>, now: Seconds) {
+    if let Some((start, head)) = held.stages[index].start.as_mut().zip(head) {
+        if start.last_head != *head {
+            start.last_head = head.clone();
+            start.last_head_move = now;
+        }
+    }
+}
+
+/// The word of the manual stage at `index`, which its caller's finish ended,
+/// holds for the head at that end. None of a stage that delivers claims, whose
+/// word is the person's round.
+pub(crate) fn ended_by_word(held: &mut HeldState, index: usize) {
+    let declared = held.declared(index);
+    let word = declared.waits_for_word() && !declared.proposes();
+    let stage = &mut held.stages[index];
+    if let Some(start) = stage.start.as_mut() {
+        let at = stage.end.as_ref().and_then(|end| end.head.clone());
+        start.word_at = at.filter(|_| word && stage.state == StageState::Finished);
+    }
+}
+
+/// The branch stands at `head` since `now`, so the word that the manual stage
+/// at `index` was finished with holds no more where it was given at another
+/// commit: the stage waits for its caller's finish again, and nothing is due.
+/// False where no word lapsed, as where the place went on from the stage
+/// ([`goes_by_word_of`])
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn word_lapses(
+    held: &mut HeldState,
+    index: usize,
+    head: &Revision,
+    now: Seconds,
+) -> bool {
+    if !goes_by_word_of(held, index) || word_of(held, index).is_none_or(|given| given == head) {
+        return false;
+    }
+    let stage = &mut held.stages[index];
+    stage.state = StageState::Delivered;
+    stage.since = Some(now);
+    let submission = &mut held.submission;
+    submission.due = false;
+    submission.cut_off = false;
+    submission.unanswered = None;
+    submission.waiting = None;
+    true
+}
+
+/// Whether what the place `held` does next goes by the word of the stage at
+/// `index`: the stage after it in a statechart that still works there, or the
+/// submission. What a later stage commits asks nothing of an earlier word.
+pub(crate) fn goes_by_word_of(held: &HeldState, index: usize) -> bool {
+    let before_another = || {
+        let (chart, session) = held
+            .chart
+            .as_ref()
+            .zip(held.stages[index].session.as_ref())?;
+        let goes_on = !chart.over && !chart.last.contains(&session.stage);
+        Some(goes_on && crate::chart::works(held, index))
+    };
+    word_given(held).is_some_and(|(given, _)| given == index) || before_another() == Some(true)
+}
+
+/// The stage whose word the submission of `held` goes by, and the commit that
+/// the word holds for: the last to run of a simple kind, or the one of a
+/// statechart whose run is over that ended last. None where that one needed no
+/// word, so that what a later stage commits asks for none again.
+pub(crate) fn word_given(held: &HeldState) -> Option<(usize, &Revision)> {
+    let last = match &held.chart {
+        Some(chart) if chart.over => last_sessions(held)
+            .into_iter()
+            .max_by_key(|index| held.stages[*index].since),
+        Some(_) => None,
+        None => held
+            .current
+            .filter(|current| crate::elaborations::next_stage(held, *current).is_none()),
+    }?;
+    word_of(held, last).map(|given| (last, given))
+}
+
+/// The stage whose word the live place `held` owes again before it is
+/// submitted, since a commit came after the one that it was given at, and that
+/// one. None once another is given.
+pub(crate) fn word_lapsed(held: &HeldState) -> Option<(usize, &Revision)> {
+    let index = owed_before_submission(held)?;
+    let stage = &held.stages[index];
+    let start = stage.start.as_ref()?;
+    let given = start.word_at.as_ref()?;
+    (stage.state == StageState::Delivered && *given != start.last_head).then_some((index, given))
+}
+
+/// The commit that the last word before the submission of `held` was given at,
+/// whether that word stands or a later commit passed it.
+pub(crate) fn last_word(held: &HeldState) -> Option<&Revision> {
+    let word = word_given(held).or_else(|| word_lapsed(held));
+    word.map(|(_, given)| given)
+}
+
+/// The commit of the place's own submission where the word that it was sent on
+/// lapsed and it holds another commit, and the one of that word.
+pub(crate) fn sent_past_word(held: &HeldState) -> Option<(&Revision, &Revision)> {
+    let (_, given) = word_lapsed(held)?;
+    let sent = held.submission.sent.as_ref()?;
+    (held.submission.id.is_some() && sent != given).then_some((sent, given))
+}
+
+/// What became of the place's submission of a commit that its caller's word
+/// does not hold for, as the wait for another word says it, and what that word
+/// does then; none where the merge queue has none such.
+fn past_word_words(held: &HeldState) -> Option<(String, bool)> {
+    let (sent, _) = sent_past_word(held)?;
+    let ours = &held.submission;
+    let id = ours.id.as_deref().unwrap_or_default();
+    let came = match &ours.verdict {
+        None => "is in the merge queue still, and can land until it is withdrawn there".into(),
+        Some(Verdict::Landed { commit, .. }) => {
+            format!("landed as {commit} with no word for it, which ended nothing here")
+        }
+        Some(Verdict::Withdrawn) => "was taken out of the merge queue by flume".into(),
+        Some(Verdict::Failed { .. } | Verdict::Conflict { .. }) => "failed there".into(),
+        Some(Verdict::Refused { .. }) => return None,
+    };
+    let landed = matches!(ours.verdict, Some(Verdict::Landed { .. }));
+    Some((format!(" Submission #{id}, of {sent}, {came}."), landed))
+}
+
+/// What the notice of the place's submission says where flume had it withdrawn
+/// for its caller's word: that flume took it out, its commit and the one of the
+/// word, why, and the command that submits it. None for any other end.
+pub(crate) fn taken_out_words(held: &HeldState) -> Option<String> {
+    let (index, _) = word_lapsed(held)?;
+    let (sent, given) = sent_past_word(held)?;
+    let ours = &held.submission;
+    let id = ours
+        .id
+        .as_ref()
+        .filter(|_| ours.verdict == Some(Verdict::Withdrawn))?;
+    Some(format!(
+        "flume took submission #{id} out of the merge queue: it was of {sent}, and {} was finished at {given}. A commit came after your word, and flume submits none that you have not finished. Look at what came since, then submit it: flume finish {}",
+        held.stages[index].name,
+        held.place.short()
+    ))
+}
+
+/// The commit that the word of the finished stage at `index` holds for.
+pub(crate) fn word_of(held: &HeldState, index: usize) -> Option<&Revision> {
+    let stage = &held.stages[index];
+    let start = stage.start.as_ref()?;
+    start
+        .word_at
+        .as_ref()
+        .filter(|_| stage.state == StageState::Finished)
+}
+
+/// The branch was read at `head`, past the commit that the word of the stage at
+/// `index` holds for. It answers whether the word lapsed now.
+#[derive(Clone, Debug)]
+pub(crate) struct WordPassed {
+    pub index: usize,
+    pub head: Revision,
+}
+
+impl Decides for WordPassed {
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        if held.phase != Phase::Live || !word_lapses(held, self.index, &self.head, now) {
+            return Step::Keep(false);
+        }
+        stands_at(held, self.index, Some(&self.head), now);
+        Step::Write(true)
+    }
 }
 
 /// The caller finishes the manual stage named `stage`, whose deliverable
 /// stands. A statechart's with another stage after it passes, and the run goes
-/// on. After the last one of a kind that lands, the place is submitted, at the
-/// head that its branch then has; a statechart with another such stage waits
-/// for that one's word first. It answers false where the place waits for no such word
+/// on. After the last one of a kind that lands, the place is submitted, at
+/// `head`, the one that its branch has then and that the word alone holds for;
+/// a statechart with another such stage waits for that one's word first. It
+/// answers false where the place waits for no such word
 /// (a-stages-end-takes-the-policy-auto-or-manual).
 #[derive(Clone, Debug)]
 pub(crate) struct WordGiven {
     pub stage: String,
     pub by: Option<String>,
     pub forced: bool,
+    /// The head of the place's branch, none where the branch is gone.
+    pub head: Option<Revision>,
 }
 
 impl Decides for WordGiven {
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let waits = waits_for_word(held);
         let Some(index) = waits.filter(|index| held.stages[*index].name == self.stage) else {
             return Step::Keep(false);
@@ -1298,8 +1493,10 @@ impl Decides for WordGiven {
             by: self.by.clone(),
             forced: self.forced,
             close: None,
+            head: self.head.clone(),
         });
         let at_the_end = waits_for_finish(held).is_some();
+        stands_at(held, index, self.head.as_ref(), now);
         give_word(held, index);
         if at_the_end && owed_before_submission(held).is_none() {
             submission_due(held);
@@ -1325,11 +1522,28 @@ pub(crate) fn finish_words(held: &HeldState, index: usize) -> String {
         true => ("the place goes on", "has it go on"),
         false => ("anything is submitted", "submits it"),
     };
-    format!(
-        "{} delivered, and its kind has its caller look at it before {before}: flume finish {} {does}",
-        held.stages[index].name,
-        held.place.short()
-    )
+    let (stage, place) = (&held.stages[index], held.place.short());
+    let passed = stage.start.as_ref().and_then(|start| {
+        let given = start.word_at.as_ref()?;
+        (*given != start.last_head).then_some((given, &start.last_head))
+    });
+    match passed {
+        Some((given, head)) => {
+            let (came, landed) = past_word_words(held).unwrap_or_default();
+            let does = match landed {
+                true => "ends the place where nothing more is left, and else submits it",
+                false => does,
+            };
+            format!(
+                "a commit came after your word: {} was finished at {given}, and the branch {} stands at {head}.{came} Look at what came since, and give the word again before {before}: flume finish {place} {does}",
+                stage.name, held.place.branch
+            )
+        }
+        None => format!(
+            "{} delivered, and its kind has its caller look at it before {before}: flume finish {place} {does}",
+            stage.name
+        ),
+    }
 }
 
 impl Decides for RunOver {

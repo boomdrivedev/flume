@@ -332,7 +332,9 @@ A kind that lands can end in a `manual` stage too, so that you look at the
 work before it is submitted. The place then waits once that stage delivers,
 and `flume status` gives the command that goes on, `flume finish <place>`.
 It submits the branch as it stands then, a commit made since the delivery
-among it. Until then nothing is submitted, by no retry of the submission
+among it. Your word holds for that commit alone: where another comes before
+the place is submitted, or after it, flume submits nothing more until you
+finish the place again, and `flume status` names both commits. Until then nothing is submitted, by no retry of the submission
 either. Where a failed submission sends the work back to that stage, it
 waits for your finish again. To have the work done another way, run the
 stage again in place of the finish, `flume retry <place> --stage <stage>
@@ -989,7 +991,9 @@ A stage ends when its sessions say so:
 
 A stage with `policy = "manual"` in its `params` and another stage after it
 passes once it delivered and you ran `flume finish <place>`. `flume status`
-gives the command. To have the stage run again in place of that, retry its
+gives the command. A commit that comes after your finish and before the next
+stage starts asks for it again; what a later stage commits does not. To have
+the stage run again in place of that, retry its
 session with words, `flume retry <place> --stage <session> --words "<what to
 change>"`.
 

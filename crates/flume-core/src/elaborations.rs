@@ -8,7 +8,9 @@ use crate::chart::{first_at, unstarted, works};
 use crate::held::waiting_now;
 use crate::line::SEPARATOR;
 use crate::machine::asks::merges::OverWith;
-use crate::machine::asks::runs::{give_word, waits_for_finish, StageEnded};
+use crate::machine::asks::runs::{
+    give_word, stands_at, waits_for_finish, waits_for_word, StageEnded,
+};
 use crate::machine::decide::{Decides, Step};
 use crate::round::{idle_since, waits_on_round};
 use crate::talk_round::{open_talk, sleeping_claims};
@@ -79,8 +81,11 @@ pub(crate) fn close(held: &mut HeldState, closed: ClosedHeld) {
             _ => waits && ((passed && (at || simple)) || (at && stage.starts > 0)),
         };
         if over {
-            stage.state = StageState::Finished;
             stage.room = None;
+            match stage.state {
+                StageState::Delivered => give_word(held, index),
+                _ => stage.state = StageState::Finished,
+            }
         } else if stage.state == StageState::WaitingOnCaller {
             stage.state = StageState::NotReached;
         }
@@ -116,6 +121,8 @@ pub(crate) struct PlaceClosed {
     /// The end of each stage whose agent runs, sleeps, was lost or waits on an
     /// answer.
     pub ended: Vec<StageEnded>,
+    /// The head of the place's branch, none where it was not read.
+    pub head: Option<Revision>,
 }
 
 impl Decides for PlaceClosed {
@@ -146,7 +153,11 @@ impl Decides for PlaceClosed {
             by: self.by.clone(),
             forced: self.forced,
             close: Some(self.close),
+            head: self.head.clone(),
         });
+        if let Some(index) = waits_for_word(held) {
+            stands_at(held, index, self.head.as_ref(), now);
+        }
         let word = waits_for_finish(held).is_some();
         close(
             held,
@@ -331,6 +342,7 @@ impl Engine {
             by: closing.by.clone(),
             forced: closing.forced,
             ended: ended.collect(),
+            head,
         };
         let told = match &closing.cause {
             Some(cause) => self.ask_caused(place, cause, closed)?,

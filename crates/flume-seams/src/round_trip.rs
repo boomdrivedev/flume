@@ -582,6 +582,7 @@ pub(crate) fn held() -> HeldState {
                 outlives_since: None,
                 ended_quiet_at: None,
                 stop_asked: false,
+                word_at: Some(Revision::new("c6")),
             }),
             since: Some(120),
             session: None,

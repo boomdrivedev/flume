@@ -3546,6 +3546,7 @@ fn asks(t: &mut Table) {
             by,
             forced: false,
             close: None,
+            head: None,
         })
     };
     t.turn("/instructions", Empty, BEGUN, move |h| {
@@ -3567,6 +3568,7 @@ fn asks(t: &mut Table) {
             by: None,
             forced: true,
             close: Some(close),
+            head: None,
         });
         h.closed = Some(ClosedHeld {
             later_stages: close.runs_later_stages,

@@ -16,7 +16,7 @@ use crate::deliveries::unconfirmed;
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::requests::Amend;
 use crate::machine::decide::{Decides, Step};
-use crate::machine::words::{holds_secret, holds_secret_in_written, Known};
+use crate::machine::words::{holds_secret, sure_secret_in, Known};
 use crate::message::{message_key, FLUME};
 use crate::open_sessions::waits_on_answer;
 use crate::prompt::amendment_text;
@@ -128,10 +128,11 @@ impl Unanswered {
     }
 }
 
-/// The first field of `amendment` that no event may hold, with why: a secret
-/// of a start or a value shaped as one, or a path of the computer among its
-/// claims and ids. Its words and what it says to change were written for the
-/// unit's agent, so a path in them stays as it is.
+/// The first field of `amendment` that no event may hold, with why: a sure
+/// secret in its words or in what it says to change, or a secret, a value
+/// shaped as one or a path of the computer among its claims and ids. Its words
+/// and what it says to change were written for the unit's agent, so a path and
+/// what only looks like a secret stay in them as they are.
 fn unfit(amendment: &Amendment, known: &Known) -> Option<(NotKept, String)> {
     let folders = [&known.place, &known.repository, &known.home];
     let path = |text: &str| {
@@ -144,7 +145,7 @@ fn unfit(amendment: &Amendment, known: &Known) -> Option<(NotKept, String)> {
     let said = |field: &str, what: &str| {
         format!("its {field} hold {what}, so nothing of it was kept: write it again without that")
     };
-    let secret = "a secret, or a value shaped as one";
+    let secret = "a secret";
     for (field, text, reason) in [
         ("new words", &amendment.words, NotKept::SecretInWords),
         (
@@ -153,7 +154,7 @@ fn unfit(amendment: &Amendment, known: &Known) -> Option<(NotKept, String)> {
             NotKept::SecretInChange,
         ),
     ] {
-        if holds_secret_in_written(text, known) {
+        if sure_secret_in(text, known).is_some() {
             return Some((reason, said(field, secret)));
         }
     }

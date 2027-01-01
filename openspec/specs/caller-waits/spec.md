@@ -44,6 +44,42 @@ Where the manual last stage of a kind that lands delivered, flume SHALL record t
 - **WHEN** the manual last stage of a kind that lands delivers, in either format
 - **THEN** status gives the place waiting on a finish of that stage for `delivered`, with `flume finish <place>` in its words, its line says `waiting on finish`, its question takes `drop` alone, five minutes on it is stalled, and after the finish it waits on nobody
 
+### Requirement: A wait for another finish names both commits
+
+Where a commit came after the finish of a manual stage, status, the place's question and the refusal of a retry of its submission SHALL say that a commit came after that word, with the commit it was given at, the branch's head, and `flume finish <place>` (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: Both commits
+
+- **WHEN** the engine scenario `a_commit_after_the_finish_waits_for_another` commits after the finish of the manual last stage of a kind that lands, in either format
+- **THEN** status gives the place waiting on a finish of that stage for `delivered`, whose words and the refused retry's name both commits and the command
+
+### Requirement: A wait for another finish says what became of the later commit's entry
+
+Where the merge queue made an entry of a commit that came after the finish, the words of the wait for another finish, and the notice of that entry's end, SHALL name the entry, its commit and what became of it: that it can land until it is withdrawn, that flume took it out of the merge queue, that it failed, or that it landed, as which commit, and that this ended nothing (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: It landed
+
+- **WHEN** the engine scenario `a_commit_that_lands_before_it_is_withdrawn` lands such an entry
+- **THEN** status gives the place waiting on a finish, its words naming the commit of the finish, the later one, and the landing
+
+### Requirement: The notice of an entry that flume withdrew says that flume did
+
+Where flume had an entry withdrawn since a commit came after the finish, the notice of its end SHALL say, in this order, that flume took it out of the merge queue, the entry's commit and the one of the finish, that a commit came after that word, and `flume finish <place>`, the one command that submits it (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The notice
+
+- **WHEN** the engine scenario `the_notice_says_that_flume_took_it_out` has an entry of a later commit withdrawn
+- **THEN** its notice says each of these, in that order, and is sent once
+
+### Requirement: A wait says that a file alone keeps a landed place
+
+Where a landing holds the whole branch of a place whose stage waits on its caller, and only files that no commit holds keep the place, the words of what it waits on SHALL name the landing and those files, and say that the place ends by itself as landed once they are gone from the worktree (`a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done`).
+
+#### Scenario: A file left over
+
+- **WHEN** the engine scenario `a_place_kept_by_a_file_says_so` lands a place whose stage was stopped with a file that it had not committed
+- **THEN** status names the landing, the file and the end, and the place ends as landed once the file is gone
+
 ### Requirement: A wait says what cut its agent off
 
 Where a stage was lost, or never began, because the computer stopped or its user signed out, status SHALL give what the place waits on `cut_off_by`, `computer_stopped` or `user_signed_out`, and its question SHALL say so in words. Both SHALL stay so, whatever stops later. For every other reason, a restart of flume host alone among them, and for any other move, flume SHALL say nothing of it, and flume SHALL start no agent (`a-lost-stage-waits-for-its-caller`).

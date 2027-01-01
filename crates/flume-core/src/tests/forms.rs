@@ -622,6 +622,7 @@ fn a_finish_names_who_asked() {
             by: Some("ops".into()),
             forced: false,
             close: None,
+            head: None,
         });
         next.asks.push(CallerAsk::Retry {
             stage: None,

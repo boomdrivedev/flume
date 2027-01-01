@@ -513,6 +513,7 @@ impl Decides for StageClaimed {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)
@@ -691,6 +692,7 @@ impl Decides for RunClaimed {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)
