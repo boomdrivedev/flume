@@ -1,14 +1,18 @@
 //! What each request is held to before anything of it is decided or
 //! written. One whose words hold a sure secret is refused here, so that the
 //! secret reaches no store, no document and no log, and one whose words only
-//! look like they hold one is taken: a person's words are refused before they
-//! are taken or handed on as they are, and never changed. An end is no
+//! look like they hold one is taken, but for an answer to a decision from a
+//! command line, which no member signed: a person's words are refused before
+//! they are taken or handed on as they are, and never changed. An end is no
 //! request: what an agent says as its stage ends is recorded as it said it
 //! (each-event-of-a-place-holds-its-own-facts).
 
-use crate::machine::words::{sure_secret_in, Known};
+use crate::machine::words::{secret_in, sure_secret_in, Known};
 use crate::{Answer, Engine};
 use flume_seams::{Answers, MoveFacts};
+
+/// Where words first hold a secret, by one look for it.
+type Find = fn(&str, &Known) -> Option<(usize, usize)>;
 
 impl Engine {
     /// The refusal of the request `what` where one of `words` holds the
@@ -20,7 +24,18 @@ impl Engine {
         words: impl IntoIterator<Item = &'a str>,
     ) -> Option<Answer> {
         let words = words.into_iter().map(|words| (what, words));
-        let why = self.secret_among(words)?;
+        let why = self.secret_among(words, sure_secret_in)?;
+        Some(Answer::refused(format!("{why}; nothing was recorded")))
+    }
+
+    /// As [`Engine::refused_secret`], also where a run of `words` only looks
+    /// like a secret: for an answer that no member signed.
+    pub(crate) fn refused_likeness(&self, what: &str, words: &str) -> Option<Answer> {
+        if let Some(refused) = self.refused_secret(what, [words]) {
+            return Some(refused);
+        }
+        let why = self.secret_among([(what, words)], secret_in)?;
+        let why = why.replacen("hold a secret", "hold what looks like a secret", 1);
         Some(Answer::refused(format!("{why}; nothing was recorded")))
     }
 
@@ -47,7 +62,7 @@ impl Engine {
             .chain(said)
             .collect();
         let every = every.iter().map(|(what, words)| (&**what, &**words));
-        let why = self.secret_among(every)?;
+        let why = self.secret_among(every, sure_secret_in)?;
         Some(format!(
             "{why}; nothing of the move was taken, and the question still takes an answer"
         ))
@@ -60,11 +75,12 @@ impl Engine {
         self.refused_secret("what was picked", words)
     }
 
-    /// Which of `words`, each with what it is, first holds a sure secret, in
-    /// which line and how long the secret is.
+    /// Which of `words`, each with what it is, first holds a secret as `find`
+    /// finds one, in which line and how long the secret is.
     fn secret_among<'a>(
         &self,
         words: impl IntoIterator<Item = (&'a str, &'a str)>,
+        find: Find,
     ) -> Option<String> {
         let words: Vec<(&str, &str)> = words
             .into_iter()
@@ -83,7 +99,7 @@ impl Engine {
             ..Known::default()
         };
         words.iter().find_map(|(what, words)| {
-            let (from, to) = sure_secret_in(words, &known)?;
+            let (from, to) = find(words, &known)?;
             let line = words[..from].matches('\n').count() + 1;
             let length = words[from..to].chars().count();
             Some(format!(

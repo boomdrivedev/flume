@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | words whose form has no file | [`Words::of`] | cleaned and cut, with how much was left out; empty words are none |
 //! | words whose form has a file, those that an agent works from among them | [`KeptWords::of`] | the same, and their whole is kept beside them |
-//! | a person's own words, such as an answer | [`KeptWords::given`], [`Words::given`] | cut, with where their whole stands; cleaned only until the forms say that they stand as given |
+//! | a member's signed answer, pick or asking back | [`KeptWords::given`], [`Words::given`] | cut, with where their whole stands; cleaned until [`FORMS_KEEP_WHAT_A_PERSON_GAVE`] |
 //! | a name that a caller, a setting or a kind gives | `asked` | refused, naming the field and the limit |
 //! | a name that another tool gives in the middle of work, or that only says who asked | `told` | cleaned and shortened, with a digest of the whole |
 //! | the name of a place | [`PlaceName::asked`], [`PlaceName::made`] | refused, or shortened where flume makes it |
@@ -126,12 +126,15 @@ pub struct Known {
     pub secrets: Vec<String>,
 }
 
-/// Whether the published forms say that the words of a person's answer, asking
-/// back, prompt and brief stand in their event as they were given, each path
-/// among them. They do not yet. The commit that takes the forms that say so
-/// turns this one value, and everything that waits on them turns with it: what
-/// [`Words::given`] and [`KeptWords::given`] make, and the fields of a drive's
-/// store in which a path may stand.
+/// Whether the words of a member's signed answer, of what they had picked and
+/// of what they asked back stand in their event as they were given, each path
+/// among them. They do not yet: words stand only where a look stood before they
+/// were taken, and the page does not yet ask a member about a word that looks
+/// like a password before they sign. Once it does, the published forms say that
+/// these words stand, and the commit that takes those forms turns this one
+/// value. What [`Words::given`] and [`KeptWords::given`] make, and the fields of
+/// a drive's store in which a path may stand, turn with it. What a person types
+/// in a terminal stays cleaned.
 pub const FORMS_KEEP_WHAT_A_PERSON_GAVE: bool = false;
 
 /// Whether `words` hold a sure secret: one of `known`'s, or one that weir
@@ -186,7 +189,7 @@ impl Words {
         Some(Words(cut(&cleaned(said, known), longest("words"), "")))
     }
 
-    /// The words `said` of a person for one part of a question, as an event
+    /// The words `said` of a member for one part of a question, as an event
     /// holds them beside the one text of the whole answer.
     pub fn given(said: &str, known: &Known) -> Words {
         let stands = standing(said, known, FORMS_KEEP_WHAT_A_PERSON_GAVE);
@@ -272,7 +275,7 @@ impl KeptWords {
         Some(KeptWords::beside(said, Words::of(said, known)?))
     }
 
-    /// The words `said` of a person, as [`KeptWords::of`] gives an agent's or
+    /// The words `said` of a member, as [`KeptWords::of`] gives an agent's or
     /// a tool's. Where they are longer than an event holds, they say at their
     /// end that they are cut and where their whole stands.
     pub fn given(said: &str, known: &Known) -> Option<KeptWords> {

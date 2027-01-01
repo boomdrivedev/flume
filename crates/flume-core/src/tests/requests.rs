@@ -184,7 +184,6 @@ fn words_that_only_look_like_a_secret_are_refused_by_no_request() {
             Some(words.clone()),
             true,
         ),
-        engine.answer_decision(&place, "main", &words, "ops"),
         engine.launch(&Launch {
             name: "two".into(),
             brief: Some(words.clone()),
@@ -195,6 +194,22 @@ fn words_that_only_look_like_a_secret_are_refused_by_no_request() {
         let reason = answer.refusal().unwrap_or_default();
         assert!(!reason.contains("secret"), "{reason}");
     }
+}
+
+#[test]
+fn an_answer_from_a_command_line_is_refused_for_a_likeness_too() {
+    let world = world();
+    let words = format!("yes\nthe key is {LOOKS_ALIKE}");
+    let answer = world
+        .engine
+        .answer_decision(&PlaceId::new(PLACE), "main", &words, "ops");
+    let reason = answer.refusal().unwrap_or_else(|| panic!("{answer:?}"));
+    let named = format!(
+        "hold what looks like a secret in line 2, {} characters long",
+        LOOKS_ALIKE.len()
+    );
+    assert!(reason.contains(&named), "{reason}");
+    assert!(!reason.contains(LOOKS_ALIKE), "{reason}");
 }
 
 #[test]

@@ -42,7 +42,7 @@ pub fn clean(words: &str, known: &Known) -> Cleaned {
     held(KeptWords::of(words, known))
 }
 
-/// The `words` of a person, such as an answer, as an event holds them
+/// The `words` of a member's signed answer, as an event holds them
 /// ([`KeptWords::given`]), none where they are empty.
 pub(crate) fn given(words: &str, known: &Known) -> Cleaned {
     held(KeptWords::given(words, known))

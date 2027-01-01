@@ -1463,10 +1463,10 @@ const WRITTEN: [Field; 2] = [
     ),
 ];
 
-/// As [`WRITTEN`], with what a person gave, which stands there as they gave it
-/// once the published forms say so
+/// As [`WRITTEN`], with the words of a member's answer, pick and asking back,
+/// which stand there as they were given once the published forms say so
 /// ([`flume_seams::limits::FORMS_KEEP_WHAT_A_PERSON_GAVE`]).
-const WRITTEN_AND_GIVEN: [Field; 10] = [
+const WRITTEN_AND_GIVEN: [Field; 8] = [
     WRITTEN[0],
     WRITTEN[1],
     (
@@ -1476,10 +1476,6 @@ const WRITTEN_AND_GIVEN: [Field; 10] = [
     (
         name_of::<flume_events::v10::AnswerReceived>(),
         "/answers/*/words",
-    ),
-    (
-        name_of::<flume_events::v10::AnswerReceived>(),
-        "/typed/prompts/*/text/text",
     ),
     (
         name_of::<flume_events::v10::QuestionAnswered>(),
@@ -1497,7 +1493,6 @@ const WRITTEN_AND_GIVEN: [Field; 10] = [
         name_of::<flume_events::v10::QuestionAskedBack>(),
         "/picked/*/words",
     ),
-    (name_of::<flume_events::v10::PlaceLaunched>(), "/brief/text"),
 ];
 
 /// The fields of a drive's events in which a path may stand.

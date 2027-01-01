@@ -816,7 +816,8 @@ The answer is refused, recording nothing, where the region carries no
 decision standing, naming the regions where one does, and where an
 answer given that decision is not yet applied, naming that answer, who
 gave it and when. A place of a simple kind has no decision, and its
-answer is refused.
+answer is refused. An answer that holds a secret, or what looks like
+one, is refused too, with its line and its length and not the value.
 
 ## `flume stop`, `finish`, `drop` and `done`
 

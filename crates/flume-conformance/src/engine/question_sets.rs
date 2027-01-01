@@ -56,6 +56,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: signed_words_are_handed_on_whole,
         },
         Scenario {
+            name: "question sets: words typed to a command reach the agent whole, and the event of the answer has them cleaned",
+            cites: &["42", "49"],
+            run: typed_words_reach_the_agent_whole,
+        },
+        Scenario {
             name: "question sets: a member's answer, asking back or new words with a sure secret are answered not done, naming the part, the line and the length and never the value, and the question still takes an answer",
             cites: &["42", "49"],
             run: a_signed_secret_is_refused_as_it_is_taken,
@@ -474,12 +479,62 @@ fn signed_words_are_handed_on_whole(_: &()) -> Outcome {
             "the agent did not get the words as they were signed: {sent:?}"
         );
         ensure_eq!(signed(&world)?, before, "the move as it was signed");
+        let told = answers_told(&world);
+        ensure_eq!(told.len(), 1, "the events of the answer");
+        ensure_eq!(
+            told[0].contains("/home/ann") && told[0].contains("3rd-Party-Logins2"),
+            limits::FORMS_KEEP_WHAT_A_PERSON_GAVE,
+            "whether the event holds the words as they were given"
+        );
         let held = restarted(&world, &id)?;
         let answer = stop_short(&held)?.answer.as_ref();
         ensure!(
             answer.is_some_and(|answer| answer.words.contains(LOOKS_ALIKE)),
             "the answer after a restart: {answer:?}"
         );
+    }
+    Ok(())
+}
+
+/// The words of each answer that the drive's store has an event of.
+fn answers_told(world: &World) -> Vec<String> {
+    let events = world.drive.events();
+    let answers = events
+        .iter()
+        .filter(|event| event.name() == "v10.AnswerReceived");
+    answers.map(|event| event.args().to_string()).collect()
+}
+
+fn typed_words_reach_the_agent_whole(_: &()) -> Outcome {
+    for retries in [true, false] {
+        let world = World::new();
+        let id = asking(&world)?;
+        let engine = world.engine();
+        let answer = match retries {
+            true => engine.retry(
+                &id,
+                Retry::Stage("code".into()),
+                Some(LOOKS_ALIKE.into()),
+                false,
+            ),
+            false => engine.message(&id, LOOKS_ALIKE),
+        };
+        ensure!(answer.refusal().is_none(), "the typed answer: {answer:?}");
+        let agent = World::identity("fix", "one", "code", 1);
+        let sent = world.terminal.sent_to(&agent);
+        ensure!(
+            sent.iter().any(|sent| sent.contains(LOOKS_ALIKE)),
+            "the agent did not get the words as they were typed: {sent:?}"
+        );
+        let told = answers_told(&world);
+        ensure_eq!(told.len(), 1, "the events of the answer");
+        for event in world.drive.events() {
+            let said = event.args().to_string();
+            ensure!(
+                !said.contains("/home/ann") && !said.contains("3rd-Party-Logins2"),
+                "an event holds what was typed: {said}"
+            );
+        }
     }
     Ok(())
 }

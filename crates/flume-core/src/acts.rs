@@ -698,7 +698,13 @@ impl Engine {
         };
         let known = self.known_words(&held);
         let picked = picked.map(|picked| {
-            picked.with_words(|words| limits::Words::given(words, &known).as_str().into())
+            picked.with_words(|words| {
+                let words = match &answering.made {
+                    Some(_) => limits::Words::given(words, &known),
+                    None => limits::Words::or_nothing(words, &known),
+                };
+                words.as_str().into()
+            })
         });
         let answering = Answering {
             key: Some(key),
@@ -2030,8 +2036,13 @@ impl Engine {
     /// the answer is refused, recording nothing, naming an agent that is
     /// not quiet and the forced stop that ends it
     /// (a-retry-runs-the-stage-it-names-afresh-with-its-words,
-    /// a-stop-ends-the-agent-and-nothing-else).
+    /// a-stop-ends-the-agent-and-nothing-else). It comes from a command line,
+    /// where no member signs and no page asked about a word first, so one that
+    /// only looks like it holds a secret is refused too.
     pub fn answer_decision(&self, place: &PlaceId, region: &str, answer: &str, by: &str) -> Answer {
+        if let Some(refused) = self.refused_likeness(&format!("the answer to {place}"), answer) {
+            return refused;
+        }
         self.answer_decision_made(place, region, answer, by, None)
     }
 

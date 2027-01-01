@@ -587,7 +587,7 @@ impl Engine {
         let answer = AnswerHeld {
             words,
             answers: answers.map(|answers| {
-                answers.with_words(|words| limits::Words::given(words, &known).as_str().into())
+                answers.with_words(|words| limits::Words::or_nothing(words, &known).as_str().into())
             }),
             act: Act::Message,
             at: now,

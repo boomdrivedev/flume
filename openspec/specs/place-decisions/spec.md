@@ -7,13 +7,15 @@ What becomes of each kind of words:
 
 | whose words | where they go | what becomes of them |
 |---|---|---|
-| a member's, signed: an answer, in one text or by parts, and what they ask back | the agent, and the events of the answer | whole to the agent; the event's copy cleaned until the forms change |
-| a member's, signed: what they had picked as they ask back | the event of the asking back | cleaned until the forms change; whole in the move |
+| a member's, signed: an answer, in one text or by parts, and what they ask back | the agent, and the events of the answer | whole to the agent; the event's copy cleaned until the page asks about a word that looks like a password |
+| a member's, signed: what they had picked as they ask back | the event of the asking back | cleaned until the page asks; whole in the move |
 | a member's, signed: new words with a move, a message to an elaboration, a round's notes | the agent, by a message | whole, each line quoted; the words a note selects on one line |
 | a member's, signed: an amendment | the drive's store and each agent of the unit | whole in both |
-| a member's, signed: the brief of an offered launch | the agent, and the launch's event | whole to the agent; the event's copy cleaned until the forms change |
+| a member's, signed: the brief of an offered launch | the agent, and the launch's event | whole to the agent; the event's copy cleaned |
 | a person's, typed: `flume message` | the store of the host and the agent | whole in both |
-| a person's, typed: `flume retry --words`, `flume amend`, `flume launch` and the prompts of `flume answered` | the agent, and the events | as the signed words of the same kind |
+| typed to a command, by a person or an agent: `flume retry --words`, `flume launch`, and the prompts and answers of `flume answered` | the agent, and the events | whole to the agent; the event's copy cleaned |
+| typed to a command: `flume amend` | the drive's store and each agent of the unit | as a signed amendment |
+| typed to a command: `flume answer` | the decision, and the events | refused also where a run only looks like a secret |
 | an agent's: its question, its last words | events, notices and the next prompt | cleaned and cut in an event and a notice, the whole in a file |
 | an agent's: a set of questions | the question's event | never changed; refused where it holds a path or a secret |
 | a tool's: an error, a reason, a path | events | cleaned and cut, the whole in a file where the form names one |
@@ -165,9 +167,23 @@ The words that a member signed, or that a person typed to Flume, SHALL reach eac
 - **WHEN** the engine scenario `question sets: what a member signed is handed on whole` has a member answer with a name that only looks like a secret and a path of a computer, once by parts and once in one text
 - **THEN** the agent gets both letter for letter, the place reads back with them after a restart, and the signed move in the store is as it was
 
-### Requirement: An event's copy of a person's words follows its form
+#### Scenario: Words typed to a command
 
-Until the published forms say that they stand as given, the event's copies of an answer, a pick, an asking back, a typed prompt and a brief SHALL be cleaned as an agent's words are. The event SHALL name the file of the whole, but for one part's copy, whose whole stands in the member's move. A copy that is cut SHALL say so, that its whole stands in the file that `full_text_file` names, and how many characters were left out.
+- **WHEN** the engine scenario `question sets: words typed to a command reach the agent whole` answers an agent's question with such words, by `flume retry --words` and by `flume message`
+- **THEN** the agent gets them letter for letter, and no event of the drive's store holds the path or the name
+
+### Requirement: An event's words stand as given only where a look stood before them
+
+The event's copies of an answer, a pick and an asking back that a member signed SHALL be cleaned as an agent's words are, until the page asks the member about a word that looks like a password before they sign and the published forms say that these words stand as given. From then on they SHALL stand as given. One constant SHALL decide it, and no setting. What was typed to a command, and a brief, SHALL stay cleaned.
+
+#### Scenario: The fields of an event
+
+- **WHEN** the test `what_a_person_gave_names_fields_of_its_events` reads the fields in which a path may stand
+- **THEN** they are an amendment's alone until then, and each other is a field of an answer or an asking back
+
+### Requirement: A copy that is cut says where its whole stands
+
+The event of a signed answer or asking back SHALL name the file of the whole where its copy differs. The copy of one part names none, and its whole stands in the member's move. A copy that is cut SHALL say so, that its whole stands in the file that `full_text_file` names, and how many characters were left out.
 
 #### Scenario: Words that are cut
 
@@ -190,15 +206,19 @@ The words of a message to an agent or a role SHALL be in the store of the host e
 
 ### Requirement: A request with a secret is refused
 
-Flume SHALL refuse a launch, a message, a retry and an answer whose words hold a sure secret, that of a start or a value of a known form, before it writes anything. It SHALL refuse none for a run that only looks like a secret. The refusal SHALL reach the asker, name the line and the value's length, and SHALL NOT repeat the value. Flume SHALL never refuse the end of a stage for its words.
+Flume SHALL refuse a launch, a message, a retry and an answer whose words hold a sure secret, that of a start or a value of a known form, before it writes anything. It SHALL refuse none for a run that only looks like a secret, but for a decision's answer from `flume answer`, which no member signed. The refusal SHALL reach the asker, name the line and the value's length, and SHALL NOT repeat the value. Flume SHALL never refuse the end of a stage for its words.
 
 #### Scenario: Words with a token
 - **WHEN** the unit test `a_request_with_a_secret_is_refused_and_nothing_is_written` asks each of these with a token of a known form in its words, and a message with a start's secret
 - **THEN** each is refused, no refusal holds the value, and no store changed
 
 #### Scenario: Words that only look like a secret
-- **WHEN** the unit test `words_that_only_look_like_a_secret_are_refused_by_no_request` asks each of these with a long name of letters of both cases and digits
+- **WHEN** the unit test `words_that_only_look_like_a_secret_are_refused_by_no_request` asks a message, a retry and a launch with a long name of letters of both cases and digits
 - **THEN** the message is taken, and no other is refused for its words
+
+#### Scenario: A likeness in an answer from a command line
+- **WHEN** the unit test `an_answer_from_a_command_line_is_refused_for_a_likeness_too` answers a decision with such a name in its second line
+- **THEN** the refusal says that line 2 holds what looks like a secret, gives its length, and does not repeat it
 
 #### Scenario: A secret behind a likeness
 - **WHEN** the unit test `a_refusal_names_the_sure_secret_and_not_what_looks_like_one` sends a message whose first line holds such a name and whose second holds a token
