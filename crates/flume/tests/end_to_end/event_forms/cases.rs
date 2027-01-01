@@ -462,6 +462,7 @@ fn charted(held: &mut HeldState) {
         words: None,
         over: false,
         decisions: vec![],
+        last: vec![],
         again: None,
     });
 }
@@ -585,6 +586,7 @@ fn submits_again(held: &mut HeldState) {
         id: "e1".into(),
         replaced: true,
         verdict: None,
+        sent: None,
     }];
 }
 

@@ -1300,6 +1300,9 @@ impl Engine {
                     words: None,
                     over: false,
                     decisions: DecisionHeld::of(&decisions),
+                    last: kind.statechart.as_ref().map_or_else(Vec::new, |of| {
+                        crate::chart::last_at_work(of, charts, &state)
+                    }),
                 })
             }
             None => None,

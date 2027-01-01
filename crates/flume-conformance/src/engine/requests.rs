@@ -100,7 +100,7 @@ fn standing(of: Of, state: State) -> Result<(World, PlaceId), String> {
         name: "mend".into(),
         branch_prefix: "mend".into(),
         lands: true,
-        ..patch_that_hibernates()
+        ..ends_by_itself(patch_that_hibernates())
     };
     world.kinds.set_kinds(
         REPOSITORY,
@@ -378,6 +378,16 @@ fn at_once(host: &FakeHost, answer: &Receiver<Given>) -> Option<Given> {
     None
 }
 
+/// The mend `id`, its stage at work, delivers, and the merge queue refuses
+/// its submission, so it waits on its caller to submit it again.
+fn refused_once(world: &World, id: &PlaceId) {
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("not now".into())]);
+    world.commit("mend/one", &["code.rs"]);
+    world.settle(id);
+}
+
 /// What `request` is given while `act` of its place runs, and whether it
 /// waited for the act's end.
 fn given_during(request: &'static str, act: Act) -> Result<(Given, bool), String> {
@@ -385,7 +395,7 @@ fn given_during(request: &'static str, act: Act) -> Result<(Given, bool), String
         Act::RunSetup | Act::OpenAgent => (Of::Patch, State::Tidied),
         Act::CloseAgent | Act::RemovePlace => (Of::Patch, State::Quiet),
         Act::HandWords => (Of::Patch, State::Short),
-        Act::Submit => (Of::Mend, State::Waiting),
+        Act::Submit => (Of::Mend, State::Quiet),
         Act::TakeBase => (Of::Base, State::Waiting),
     };
     let (world, mut id) = standing(of, state)?;
@@ -393,7 +403,7 @@ fn given_during(request: &'static str, act: Act) -> Result<(Given, bool), String
         id = World::id(of.kind(), "two");
     }
     if act == Act::Submit {
-        world.commit("mend/one", &["code.rs"]);
+        refused_once(&world, &id);
     }
     let world = Arc::new(world);
     let (tell, told) = channel();
@@ -507,7 +517,7 @@ fn failed(act: Act) -> Result<Left, String> {
         Act::RunSetup | Act::OpenAgent => (Of::Patch, State::Tidied),
         Act::CloseAgent | Act::RemovePlace => (Of::Patch, State::Quiet),
         Act::HandWords => (Of::Patch, State::Short),
-        Act::Submit => (Of::Mend, State::Waiting),
+        Act::Submit => (Of::Mend, State::Quiet),
         Act::TakeBase => (Of::Base, State::Waiting),
     };
     let (world, mut id) = standing(of, state)?;
@@ -534,7 +544,7 @@ fn failed(act: Act) -> Result<Left, String> {
             world.engine.message(&id, "the answer")
         }
         Act::Submit => {
-            world.commit("mend/one", &["code.rs"]);
+            refused_once(&world, &id);
             world.queue.plan_submits(vec![Plan::Refuse(no.into())]);
             world.engine.retry(&id, Retry::Submission, None, false)
         }
@@ -1110,9 +1120,31 @@ fn table() -> Vec<Row> {
     // has begun. The quiet talk here owes no answer to notes: one that does is
     // sent them again.
     let of_a_stage = ["retry", "retry!", "retry with words"].map(|request| (request, AGENTS));
-    let of_a_submission = ["retry the submission", "retry the submission!"]
-        .map(|request| (request, [Of::Mend].as_slice()));
-    for (request, of) in of_a_stage.into_iter().chain(of_a_submission) {
+    for request in ["retry the submission", "retry the submission!"] {
+        rows.push(row(
+            request,
+            &[Of::Mend],
+            &[Submitted],
+            &[],
+            &[
+                (
+                    "not submitted: code is still to come",
+                    &[
+                        Waiting,
+                        Queued,
+                        Quiet,
+                        Working,
+                        Short,
+                        ShortHibernated,
+                        Hibernating,
+                    ],
+                ),
+                (OVER, &[Creating, Over]),
+                (NONE_STANDS, &[Tidied]),
+            ],
+        ));
+    }
+    for (request, of) in of_a_stage {
         rows.push(row(
             request,
             of,
@@ -1208,7 +1240,7 @@ fn failures() -> Vec<(Act, Left)> {
             Act::HandWords,
             left(true, Some(StageState::EndedShort), true),
         ),
-        (Act::Submit, left(true, Some(StageState::Stopped), true)),
+        (Act::Submit, left(true, Some(StageState::Delivered), true)),
         (Act::TakeBase, left(false, None, true)),
         (
             Act::RemovePlace,

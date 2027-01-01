@@ -135,8 +135,8 @@ pub struct ChartStage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Vec<ContextEntry>>,
     /// Who ends the stage (a-stages-end-takes-the-policy-auto-or-manual): a
-    /// place whose kind lands nothing waits for its caller's word where the
-    /// stage that a region ran last is manual.
+    /// manual one passes on its caller's word, and where it is the last that a
+    /// region ran, the place waits for that word at its end.
     #[serde(default, skip_serializing_if = "Policy::is_auto")]
     pub policy: Policy,
 }

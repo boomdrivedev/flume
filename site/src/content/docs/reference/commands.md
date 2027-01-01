@@ -17,7 +17,7 @@ sidebar:
 | `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer, or the question the retry answers, and `--ask-back` asks back in place of an answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
-| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
+| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, submit the place. Where a statechart's `manual` stage with another after it delivered, start the next stage. |
 | `flume drop <place>` | Give up the place's work, and tidy it. |
 | `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it, where its last stage is `manual` or before its end. |
 | `flume amend <place> …` | Give a place's work an amendment: a claim that rests under its unit got a newer version, and the unit's words changed with it; whole from a file with `--amendment <file>`, or a person's own by its arguments. |
@@ -718,7 +718,7 @@ flume retry <place> [<stage>] --ask-back --words <words> [--picked <json>]
 | `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
 | `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). Or the key or the id of the question of another wait, a lost stage's among them, with no words needed: taken only while that question takes a retry, so a second retry naming it starts nothing. |
 | `--force` | End an agent of the place that is not quiet. |
-| `--submission` | Submit the place's head again, starting no agent. |
+| `--submission` | Submit the place's head again, starting no agent. Refused while a stage of the kind is still to come, naming it. |
 | `--ask-back` | Ask back on the question that the stage's agent stopped short with, in place of an answer: `--words` says what you ask. |
 | `--picked <json>` | What you had picked in the set before you asked back, in the form of its answers (`flume answered --help`). It is kept beside your words, and is no answer. |
 
@@ -785,6 +785,7 @@ A retry with `--submission` answers by what became of the submit:
 | The submit | The answer | Exit |
 |---|---|---|
 | the merge queue took the place's head, gave its open entry back, or holds it landed | done, with the place's status | `0` |
+| a stage of the kind is still to come | refused: `not submitted: <stage> is still to come`; nothing is sent or kept, and flume submits the place by itself once each stage has delivered | `1` |
 | the merge queue refused it, or flume could not make it | refused, with the words | `1` |
 | flume host gave no answer | refused: it is not known yet whether the submit was made, and `flume status <place>` says once a settle has read it | `1` |
 
@@ -829,7 +830,7 @@ flume done <place> [--force]
 | Command | Ends the agent, then |
 |---|---|
 | `stop` | nothing more: the stage waits for a retry or a drop |
-| `finish` | the conversation, or the stage that waits on its question, counts as delivered |
+| `finish` | the conversation, or the stage that waits on its question, counts as delivered; the `manual` last stage of a kind that lands, which delivered, is finished, and the place is submitted; a statechart's `manual` stage with another after it, which delivered, passes, and the next stage starts |
 | `drop` | starts nothing more and tidies the place |
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
 

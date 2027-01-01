@@ -304,10 +304,17 @@ pull request is taken in.
 
 ## What each outcome does
 
-- **Landed.** The work is over. flume records the landing commit,
-  delivers `submission landed <commit>` to each recipient, and tidies
-  the place: the worktree goes, and the branch with it, since the base
-  now holds its commits.
+- **Landed.** flume records the landing commit and delivers
+  `submission landed <commit>, sent at <commit>` to each recipient,
+  since sluice may write the commit anew. Where the base now holds each
+  change of the branch and no stage goes on, the work is over and flume
+  tidies the place: the worktree goes, and the branch with it. Where the
+  branch holds a later change, a stage runs, or a stage that waits on you
+  left files it hasn't committed, the place goes on, and flume submits
+  its head once its stages are over. That holds for a landing by hand
+  too. A base place waits for your `flume retry <place> --submission`
+  instead. `flume status <place>` names the commit sent, the commit
+  landed and what comes yet.
 - **Failed.** flume starts the kind's fix round: the stage the kind's
   last stage names for a failure, `code` for the built-in kinds, with
   sluice's words, naming the failed check, in its prompt. The stages
@@ -688,7 +695,8 @@ it stands, a launch that would make the branch again is refused.
 it puts the place away, whether it waits, is under test or has its
 landing held. A base place's take is withdrawn the same way. Where the
 submission landed in that moment, the drop says that the work is in,
-and the place is over because it landed.
+and the place is over because it landed. Where the branch holds a change
+past that landing, the place is dropped and its branch is kept.
 
 Where sluice cannot be reached, or takes the submission out only later,
 the drop still stands. flume keeps the place, `flume status` says that

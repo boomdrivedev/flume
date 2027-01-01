@@ -584,14 +584,12 @@ fn s7_two_waiting_places(_: &()) -> Outcome {
     let opened = world.terminal.log.count("open");
     let answer = world.engine.retry(&ids[0], Retry::Submission, None, false);
     ensure!(
-        answer.refusal().is_none(),
-        "the submission's retry was refused: {answer:?}"
+        answer
+            .refusal()
+            .is_some_and(|why| why.contains("not submitted: verify is still to come")),
+        "a submission before verify was not refused: {answer:?}"
     );
-    ensure_eq!(world.queue.log.of("submit").len(), 1, "submissions");
-    ensure!(
-        world.queue.log.of("submit")[0].contains("change/one"),
-        "another place was submitted"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
     ensure_eq!(
         world.terminal.log.count("open"),
         opened,
@@ -1040,7 +1038,7 @@ fn s34_a_restart_while_under_test(_: &()) -> Outcome {
 /// The settle that submits the fix `id`, its stage delivered, stopped at
 /// the fake merge queue, which makes its entry all the same where `makes`,
 /// and flume host started again.
-fn stopped_at_its_submit(world: &World, id: &PlaceId, makes: bool) -> Outcome {
+pub(super) fn stopped_at_its_submit(world: &World, id: &PlaceId, makes: bool) -> Outcome {
     const STOPPED: &str = "submit: flume host stops";
     world.queue.plan_submits(vec![Plan::Hold]);
     world.queue.halted_makes_its_entry(makes);
@@ -1561,7 +1559,7 @@ fn newest_state(world: &World) -> Result<SubmissionState, String> {
 }
 
 /// What a drop's answer tells of the place's removal.
-fn dropped(world: &World, id: &PlaceId) -> Result<flume_core::Tidied, String> {
+pub(super) fn dropped(world: &World, id: &PlaceId) -> Result<flume_core::Tidied, String> {
     match world.engine().drop_place(id, true) {
         flume_core::Answer::Acted {
             tidy: Some(tidy), ..
@@ -3020,7 +3018,7 @@ fn held_nothing_started(_: &()) -> Outcome {
 }
 
 /// The fix `one` whose landing the queue holds, its wait read at a settle.
-fn fix_waiting_on_a_held_landing(world: &World) -> Result<PlaceId, String> {
+pub(super) fn fix_waiting_on_a_held_landing(world: &World) -> Result<PlaceId, String> {
     let id = fix_held(world, "one", true)?;
     world.settle(&id);
     let held = world.held(&id).ok_or("the place is gone")?;

@@ -515,7 +515,7 @@ impl Engine {
                 return Outcome::Left;
             }
         }
-        let head = match self.branch_head_of(&held.place) {
+        let head = match self.branch_head_of(&held) {
             Ok(head) => head,
             Err(why) => return Outcome::Unread(why),
         };
@@ -596,9 +596,12 @@ impl Engine {
         }
     }
 
-    /// The commit at the head of a base place's branch, read as a submit
-    /// reads it, or why it cannot be read.
-    fn branch_head_of(&self, place: &PlaceRecord) -> Result<Revision, String> {
+    /// The commit of the base place `held` that a submit sends now, or why
+    /// none may be sent or it cannot be read
+    /// ([`crate::sending::may_send`]).
+    fn branch_head_of(&self, held: &HeldState) -> Result<Revision, String> {
+        let place = &held.place;
+        let may = crate::sending::may_send(held)?;
         let unread = |why: String| {
             format!(
                 "the head of the branch {} cannot be read: {why}",
@@ -610,7 +613,8 @@ impl Engine {
             .map_err(unread)?
             .merge_queue
             .ok_or_else(|| unread("its repository binds no merge queue".into()))?;
-        self.base_place_head(place, &*queue).map_err(unread)
+        let head = self.commit_to_send(may, place, &*queue)?;
+        Ok(crate::submit::sent(&head).clone())
     }
 
     /// Whether the work of the place `stored` landed by now, as this host
@@ -655,7 +659,7 @@ impl Engine {
         let Some(waiting) = waiting_on(held, self.on_branch_count(held)) else {
             return Outcome::Left;
         };
-        let head = match self.branch_head_of(&held.place) {
+        let head = match self.branch_head_of(held) {
             Ok(head) => head,
             Err(why) => return Outcome::Unread(why),
         };

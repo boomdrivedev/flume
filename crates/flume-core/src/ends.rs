@@ -83,12 +83,45 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     };
     let words = match of {
         EndOf::Outlives { stage, start, .. } => outlives_words(held, stage, *start),
+        EndOf::Submission {
+            submit,
+            verdict: Verdict::Landed { .. },
+            earlier,
+        } => format!(
+            "{}{}",
+            end_words(of),
+            landing_words(held, *submit, *earlier)
+        ),
         _ => end_words(of),
     };
     format!(
         "flume: {short}{brief} {words} [{}]{clear}; read: {read}",
         of.end_key()
     )
+}
+
+/// What a landing's notice says past the commit that landed: the commit that
+/// was sent, where it is known, since a merge queue may write it anew; and,
+/// where the landing did not end the place's work, what comes yet.
+fn landing_words(held: &HeldState, submit: u32, earlier: bool) -> String {
+    let sent = match earlier {
+        true => held.asks.iter().find_map(|ask| match ask {
+            CallerAsk::EarlierSent { submit: of, sent } if *of == submit => Some(sent),
+            _ => None,
+        }),
+        false => held.submission.sent.as_ref(),
+    };
+    let sent = sent.map_or(String::new(), |sent| format!(", sent at {sent}"));
+    let next = match held.phase == Phase::Live && !earlier {
+        false => "",
+        true if crate::base::base_place(&held.place.kind) => {
+            "; the work goes on: what its branch holds past that is sent once its caller submits it again"
+        }
+        true => {
+            "; the work goes on: what its branch holds past that is sent once its stages are over"
+        }
+    };
+    format!("{sent}{next}")
 }
 
 /// The start of the place for which flume refuses every act that ends its

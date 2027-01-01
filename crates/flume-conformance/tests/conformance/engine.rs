@@ -394,6 +394,14 @@ fn a_script_makes_its_change_again_after_a_conflict() {
     );
 }
 
+/// A landing behind the head of its place's branch, run alone as the drive
+/// store's scenarios are
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+#[test]
+fn a_place_is_over_only_once_its_head_landed() {
+    pass_all("landed heads", &engine::landed_heads::scenarios(), || ());
+}
+
 /// A place whose kind lands nothing, run alone as the drive store's scenarios
 /// are
 /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
@@ -402,6 +410,17 @@ fn a_place_that_lands_nothing_is_over_at_its_end() {
     pass_all(
         "a place that lands nothing",
         &engine::lands_nothing::scenarios(),
+        || (),
+    );
+}
+
+/// A place whose kind lands and whose last stage is manual, run alone as the
+/// drive store's scenarios are (a-stages-end-takes-the-policy-auto-or-manual).
+#[test]
+fn a_manual_last_stage_is_submitted_on_its_callers_finish() {
+    pass_all(
+        "a manual last stage that lands",
+        &engine::manual_ends::scenarios(),
         || (),
     );
 }

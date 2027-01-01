@@ -128,7 +128,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 /// and landing where `lands`: `notes` of the simple format, and `one` of the
 /// statechart format; each with its stage's name in the held state. Their last
 /// stage is auto unless `manual`.
-fn kinds(lands: bool, manual: bool) -> [(Kind, &'static str); 2] {
+pub(super) fn kinds(lands: bool, manual: bool) -> [(Kind, &'static str); 2] {
     let work = stage("work", Some(Deliverable::Commits), "{{brief}} {{needs}}");
     let simple = kind("notes", lands, vec![work]);
     let chart = one(&one_stage(lands, "stage", ON_PASSED), listed(1));
@@ -139,7 +139,7 @@ fn kinds(lands: bool, manual: bool) -> [(Kind, &'static str); 2] {
 }
 
 /// The place `a` of `kind` launched for `ops` and its stage begun.
-fn begun(world: &World, kind: &Kind) -> Result<PlaceId, String> {
+pub(super) fn begun(world: &World, kind: &Kind) -> Result<PlaceId, String> {
     world.kinds.set_kinds(REPOSITORY, vec![kind.clone()]);
     let mut of = launch(&kind.name, "a", Some("the work"));
     of.recipients = vec!["ops".into()];
@@ -151,7 +151,7 @@ fn begun(world: &World, kind: &Kind) -> Result<PlaceId, String> {
 
 /// The stage of the place `a` of `kind` delivers its commit, and the place is
 /// settled.
-fn delivers(world: &World, id: &PlaceId, kind: &Kind) {
+pub(super) fn delivers(world: &World, id: &PlaceId, kind: &Kind) {
     world.commit(&format!("{}/a", kind.name), &["work.md"]);
     settles(world, id, 3);
 }
@@ -176,7 +176,7 @@ fn over_by_itself(world: &World, id: &PlaceId) -> Outcome {
 }
 
 /// The place `id` stands and waits on its caller for `why`.
-fn waits(world: &World, id: &PlaceId, why: Waits) -> Outcome {
+pub(super) fn waits(world: &World, id: &PlaceId, why: Waits) -> Outcome {
     ensure_eq!(
         world.held(id).map(|held| held.phase),
         Some(Phase::Live),

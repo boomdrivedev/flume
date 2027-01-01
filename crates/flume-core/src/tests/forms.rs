@@ -216,6 +216,7 @@ fn an_earlier_submission_with_no_record_goes() {
             id: "5".into(),
             replaced: false,
             verdict: None,
+            sent: None,
         }];
     });
     submits.expect("the submit after it");
@@ -513,6 +514,7 @@ fn a_replaced_submission_with_no_record_is_not_withdrawn() {
         id: "5".into(),
         replaced: true,
         verdict: None,
+        sent: None,
     };
     let submits = engine.turned(&id, |next| {
         next.submission.submitting = true;

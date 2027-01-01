@@ -617,6 +617,8 @@ pub(crate) fn held() -> HeldState {
                 at: 126,
                 words: "the push got no answer".into(),
             }),
+            sent: Some(Revision::new("c7")),
+            past_refusal: true,
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -1037,6 +1039,40 @@ fn a_statechart_kind() {
 }
 
 #[test]
+fn a_place_of_an_older_flume_reads() {
+    // One that says neither the commit that its submission holds, nor whether
+    // its caller went past a refused landing, nor the last stages of its
+    // statechart, reads with none of them known.
+    let mut place = held();
+    place.chart = Some(ChartHeld {
+        again: None,
+        last: vec!["stages.test".into()],
+        state: ObjectHeld::default(),
+        template: String::new(),
+        answers: vec![],
+        stages: BTreeMap::new(),
+        words: None,
+        over: false,
+        decisions: vec![],
+    });
+    let mut json = serde_json::to_value(&place).expect("held state as JSON");
+    let newer = [
+        ("submission", "sent"),
+        ("submission", "past_refusal"),
+        ("chart", "last"),
+    ];
+    for (of, field) in newer {
+        let of = json[of].as_object_mut().expect("an object");
+        assert!(of.remove(field).is_some(), "{field} was not written");
+    }
+    let read: HeldState = serde_json::from_value(json).expect("an older place");
+    place.submission.sent = None;
+    place.submission.past_refusal = false;
+    place.chart.as_mut().expect("a chart").last = vec![];
+    assert_eq!(read, place);
+}
+
+#[test]
 fn a_statechart_places_held_state() {
     // A statechart place's held state, its engine state, an answer, a
     // stage's entry and two sessions held as its stages, reads back as
@@ -1064,6 +1100,7 @@ fn a_statechart_places_held_state() {
     chart.stages = vec![session(1, "personas/a.md"), session(2, "personas/b.md")];
     chart.chart = Some(ChartHeld {
         again: Some("test#1/1".into()),
+        last: vec!["stages.test".into()],
         state: ObjectHeld {
             regions: BTreeMap::from([
                 ("stages".into(), "test".into()),
@@ -8590,12 +8627,14 @@ fn an_earlier_submission_round_trips() {
             id: "5".into(),
             replaced: true,
             verdict: None,
+            sent: Some(Revision::new("c5")),
         },
         EarlierSubmission {
             submit: 2,
             id: "6".into(),
             replaced: false,
             verdict: Some(Verdict::Withdrawn),
+            sent: None,
         },
     ];
     let end = EndOf::Submission {

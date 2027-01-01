@@ -4,7 +4,9 @@
 //!
 //! The drop asks the merge queue, through its seam, to withdraw each entry of
 //! the place before the place's end is written. A submission that landed first
-//! is the place's landing, and the place is over as landed
+//! is the place's landing, and the place is over as landed, where the branch
+//! holds nothing past it; else the drop stands, and the submission's end alone
+//! says that it landed
 //! (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
 //! What the merge queue did not take out then is owed: the drop stands, the
 //! place is kept with words that say so, and each settle asks again until the
@@ -59,6 +61,12 @@ impl Engine {
             return Ok(None);
         }
         self.ask_or_why(&place.id, WithdrawBegins)?;
+        // A landing that is not known to hold the whole branch leaves the drop
+        // as it was asked.
+        let whole = |at: Option<&Revision>| {
+            let at = at.or(ours.sent.as_ref());
+            self.holds_more(held, queue.as_ref(), at) == Ok(false)
+        };
         let mut landed = None;
         for (of, id) in entries {
             let left = self.leaves(place, queue.as_ref(), of, &id);
@@ -67,7 +75,7 @@ impl Engine {
             }
         }
         if landed.is_some() || !unnamed {
-            return Ok(landed);
+            return Ok(landed.filter(|_| whole(None)));
         }
         let SubmissionRead::Found { submission } = self.read_over(held, queue.as_ref()) else {
             return Ok(None);
@@ -76,13 +84,15 @@ impl Engine {
             return Ok(None);
         }
         if let SubmissionState::Landed { commit } = submission.state {
-            return Ok(Some(commit));
+            return Ok(whole(submission.head.as_ref()).then_some(commit));
         }
         if !in_queue(&submission.state) {
             return Ok(None);
         }
         match self.leaves(place, queue.as_ref(), Of::Submission, &submission.id) {
-            Left::Ended(Verdict::Landed { commit, .. }) => Ok(Some(commit)),
+            Left::Ended(Verdict::Landed { commit, .. }) => {
+                Ok(whole(submission.head.as_ref()).then_some(commit))
+            }
             _ => Ok(None),
         }
     }

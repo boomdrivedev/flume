@@ -107,6 +107,14 @@ pub struct EntryBefore {
     pub own: Option<String>,
 }
 
+/// `ExternalCallFinished.result_file` of a `submit` that the merge queue
+/// took: the commit that the submission holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sent {
+    pub sent: Revision,
+}
+
 /// The file of an `ExternalCallFinished` of an `open_agent` whose command passed its
 /// program settings of its own: how it passed them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

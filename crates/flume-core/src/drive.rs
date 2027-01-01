@@ -300,7 +300,7 @@ pub(crate) fn asks_of(key: &str, why: Waits, stage: &str) -> bool {
 /// any. They are whole: the event that holds them is given them cleaned and
 /// cut, in that order.
 pub fn wait_words(on: &WaitingOn) -> String {
-    let word = crate::line::wait_word(on.why);
+    let word = crate::line::move_word(on);
     match on.words.as_deref().filter(|words| !words.is_empty()) {
         Some(own) => format!("{word}: {own}"),
         None => word.to_string(),

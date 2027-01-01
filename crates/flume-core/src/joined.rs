@@ -12,7 +12,7 @@ use crate::machine::closing::Closing;
 use crate::machine::computer::{self, Documents};
 use crate::machine::materials::{self, Material};
 use crate::machine::setup::SETUP;
-use crate::machine::state::{OpenAct, PlaceState, Reads};
+use crate::machine::state::{OpenAct, PlaceState, Reads, StandingRead};
 use crate::machine::turn::{Given, Turn};
 use crate::machine::words::{Known, LiveSecrets};
 use crate::unread::UnreadPlace;
@@ -23,10 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// What reads the decisions that stand in a statechart, and whether its run
-/// is over ([`Reads::standing`]).
-pub type Standing =
-    Arc<dyn Fn(&Kind, &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> + Send + Sync>;
+/// What reads what stands in a statechart ([`Reads::standing`]).
+pub type Standing = Arc<dyn Fn(&Kind, &ChartHeld) -> Option<StandingRead> + Send + Sync>;
 
 /// Gives the time now, a new id of what causes a change, and the home folder
 /// of the host's user.
@@ -506,7 +504,7 @@ impl Reads for Materials {
         None
     }
 
-    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> {
+    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<StandingRead> {
         (self.standing)(kind, chart)
     }
 }

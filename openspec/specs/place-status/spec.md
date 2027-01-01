@@ -75,6 +75,15 @@ Status SHALL give a stop-short's words and whether it needs an answer or found w
 - **WHEN** status is asked of a fix whose submission a settle at a time t read held, the fake merge queue's record holding the forge's words
 - **THEN** it gives the submission held with the record's words, and the move waited on as a retry of code for `forge_refused`, since t, with the words the wait was written with, in the JSON form and the person's (56, 99, 112, 130)
 
+### Requirement: Status says which commit was sent and which landed
+
+The person's form SHALL give under the submission the commit that its entry holds and, once it landed, the commit that the merge queue made of it. Where the place is still live after the landing, it SHALL say on a line of its own what comes yet: the branch's head where that is another commit, which has not landed, and when it is sent. It SHALL say none of this of an entry that names no head.
+
+#### Scenario: The commit sent and the commit landed
+
+- **WHEN** the unit test `a_submissions_lines_name_the_commit_sent_and_the_one_landed` prints an entry waiting, one landed with the place over, and one landed with the place live, its branch at another commit and at the same one
+- **THEN** each names the commit sent, the landed ones the landed commit too, and the live ones what is sent once the stages are over
+
 ### Requirement: Status reads where each fact lives and writes nothing
 
 Status SHALL read each fact of a deliverable, a change or a submission

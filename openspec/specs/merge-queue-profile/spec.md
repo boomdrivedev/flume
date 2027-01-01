@@ -708,7 +708,7 @@ A place SHALL take as its submission the entry that the answer to its submit nam
 
 ### Requirement: A number used for another commit is passed over
 
-Where the merge queue has a submission's number for another commit than the branch's head, flume SHALL ask again under the next number, and `SubmissionQueued` SHALL hold the number that was taken. After 20 such numbers the place SHALL wait on its caller with words that say so. An entry that a cut-off submit made of an earlier commit SHALL be neither the place's submission nor the end of its work.
+Where the merge queue has a submission's number for another commit than the branch's head, flume SHALL ask again under the next number, and `SubmissionQueued` SHALL hold the number that was taken. After 20 such numbers the place SHALL wait on its caller with words that say so. An open entry that a cut-off submit made of an earlier commit SHALL not be the place's submission, and a landed one SHALL end the place's work only where its base holds each change of the branch.
 
 #### Scenario: A commit made after a submit that a stop cut off
 

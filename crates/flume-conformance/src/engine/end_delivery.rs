@@ -1010,13 +1010,15 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
     world.reads("ops");
     world.settle(&id);
     deliver_fix(&world, &id);
+    let second = world.git.branch_head(REPOSITORY, "fix/one");
+    let second = second.ok_or("no fix/one")?;
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place stands");
     let landed = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
     for what in [
         "code delivered".to_string(),
         "submission failed".to_string(),
-        format!("submission landed {landed}"),
+        format!("submission landed {landed}, sent at {second}"),
     ] {
         let sent = world.noticed("ops", &format!("flume: fix--one (mend it) {what} ["));
         let once = if what == "code delivered" { 2 } else { 1 };

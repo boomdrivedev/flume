@@ -228,6 +228,11 @@ impl FakePlace {
             .insert(location.into(), reason.into());
     }
 
+    /// The place at `location` reads again.
+    pub fn readable(&self, location: &str) {
+        lock(&self.state).unreadable.remove(location);
+    }
+
     /// Every make refused with `reason`, as a full disk would.
     pub fn refuse_makes(&self, reason: &str) {
         lock(&self.state).refusal = Some(reason.into());

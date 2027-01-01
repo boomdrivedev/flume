@@ -1584,6 +1584,9 @@ fn left_at_its_end(_: &()) -> Outcome {
         Some(head),
         "it"
     );
+    // No landing ends the work while the agent runs.
+    let stopped = world.engine().stop(&id, true);
+    ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
     settles(&world, &id, 3);
     world.confirm_every("ops");
     world.engine().settle(None);

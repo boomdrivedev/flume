@@ -71,7 +71,7 @@ happens:
 | End | What it says |
 |---|---|
 | `<stage> delivered` | the stage's deliverable exists and its agent is quiet |
-| `<stage> finished` | a conversation, or a `manual` stage that waited on its question, ended by `flume finish` |
+| `<stage> finished` | a conversation, or a `manual` stage that waited on its question or for your finish, ended by `flume finish` |
 | `<stage> finished with no deliverable made` | a stage that waited on its question, ended by `flume finish --owes-nothing`; its words name who said that it owes nothing |
 | `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer; the inbox adds both ways on, `flume retry <place> --words "<answer>"` and, where what stands is right as it is, `flume finish <place>` |
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
@@ -81,7 +81,7 @@ happens:
 | `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; the inbox adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
 | `<stage>'s session does not go on, ended short by flume` | a retry of an elaboration's lost talk could not go on in its session; its words say why, and one more retry tries the session again, or starts a new agent where it still can't go on |
 | `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered |
-| `submission landed <commit>` | the merge queue landed the place's work |
+| `submission landed <commit>` | the merge queue landed the place's submission; its notice adds the commit that was sent, and says that the work goes on where the branch holds more or a stage runs again |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |
 | `submission refused` | the merge queue refused the submission |
@@ -286,7 +286,7 @@ The caller then collects and confirms them by naming the place:
 ```console
 $ flume inbox fix--the-parser-reads-tabs --recipient ci --confirm
 fix--the-parser-reads-tabs code delivered [stage/code/1/delivered]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
-fix--the-parser-reads-tabs submission landed d185a879b51dba33555c036392b50443f4dfc5e8 [submission/1/landed]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
+fix--the-parser-reads-tabs submission landed d185a879b51dba33555c036392b50443f4dfc5e8, sent at 5b0f3c7e92a41d86c0e7f1b2a9d4836e57c1f02a [submission/1/landed]; read: flume status ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs; confirmed
 ```
 
 An inbox naming a place collects that place's ends alone, from the
@@ -771,7 +771,13 @@ A retry ends the place's agent first; `--force` ends one that is not
 quiet. A retry never ends an agent whose stage has started or begun:
 it is refused, forced or not, naming the agent, and
 `flume stop <place>` ends it first. `flume retry <place> --submission`
-submits the place's head again and starts no agent. A message answers a
+submits the place's head again and starts no agent. It is refused while
+a stage of the kind is still to come, even where no agent is live, and
+flume submits the place by itself once each stage has delivered. A stage
+that your retry of a later one passed over is still to come too: the
+place then waits for your retry of it, and `flume status` names it.
+Where a fix round's stage waits on an answer and owes nothing more,
+`flume finish <place> --owes-nothing` ends it. A message answers a
 stage only while its agent is kept open; otherwise only a retry
 restarts a stage that ended.
 
@@ -1166,7 +1172,7 @@ for room on the host is never stalled.
 | `flume stop <place>` | ends the place's agent and nothing else; the stage waits for a retry or a drop |
 | `flume drop <place>` | gives the work up: ends its agent, starts nothing more, and tidies the place, keeping a branch with commits not landed |
 | `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place; such a place needs it only where its last stage is `manual`, or to end it early |
-| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made |
+| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. Where the `manual` last stage of a kind that lands delivered, it submits the place, and where a statechart's `manual` stage with another after it delivered, the next stage starts |
 | `flume priority <place> <n>` | sets the place's priority in the host's queue |
 | `flume message <target> <words>` | leaves your words at the address of a place's agent or at a role's, where a notice tells the agent and it reads them by `flume inbox` ([a message to an agent](#a-message-to-an-agent)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |
 
