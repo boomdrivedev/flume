@@ -307,12 +307,14 @@ pull request is taken in.
 - **Landed.** flume records the landing commit and delivers
   `submission landed <commit>, sent at <commit>` to each recipient,
   since sluice may write the commit anew. Where the base now holds each
-  change of the branch, the work is over and flume tidies the place: the
-  worktree goes, and the branch with it. Where the branch holds a later
-  change, or a stage runs again, the place goes on, and flume submits
-  its head once its stages are over. A base place waits for your
-  `flume retry <place> --submission` instead. `flume status <place>`
-  names the commit sent, the commit landed and what comes yet.
+  change of the branch and no stage goes on, the work is over and flume
+  tidies the place: the worktree goes, and the branch with it. Where the
+  branch holds a later change, a stage runs, or a stage that waits on you
+  left files it hasn't committed, the place goes on, and flume submits
+  its head once its stages are over. That holds for a landing by hand
+  too. A base place waits for your `flume retry <place> --submission`
+  instead. `flume status <place>` names the commit sent, the commit
+  landed and what comes yet.
 - **Failed.** flume starts the kind's fix round: the stage the kind's
   last stage names for a failure, `code` for the built-in kinds, with
   sluice's words, naming the failed check, in its prompt. The stages

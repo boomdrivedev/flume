@@ -170,7 +170,7 @@ Once a landing kind's last stage has delivered and its agent has ended, a settle
 
 #### Scenario: A landing before flume submits
 
-- **WHEN** a hand submits and lands a place's own branch before its last stage has ended
+- **WHEN** a hand submits and lands a place's own branch before its last stage has ended, and that stage then ends with no later commit
 - **THEN** the core reads the work over, submits nothing, and tidies the place (S30, 63)
 
 #### Scenario: Another place's landing
@@ -185,12 +185,21 @@ Once a landing kind's last stage has delivered and its agent has ended, a settle
 
 ### Requirement: A place's work is over once its head has landed
 
-A landing of the place's branch on its base SHALL end the place's work only where the base then holds each change of the branch, whether flume finds the landing in the merge queue's record, in the inbox or in the read before a submit. While the branch's head cannot be read, flume SHALL do nothing for the landing.
+A landing of the place's branch on its base SHALL end the place's work only where the base then holds each change of the branch and no stage of the place goes on, whether flume finds the landing in the merge queue's record, in the inbox or in the read before a submit. While the branch's head cannot be read, flume SHALL do nothing for the landing.
 
 #### Scenario: A commit made after the submit
 
 - **WHEN** the engine scenario `a_landing_behind_the_head` commits to a fix whose submission is open, and the entry lands, read from the inbox in one run and from the record in another
 - **THEN** the place is submitted a second time at the new commit, and its work is over once that one landed
+
+### Requirement: A submission with no known commit is compared by its entry
+
+Where flume kept no commit of its submission, as of one that an older flume made, it SHALL compare the branch with the head that the merge queue's record of the entry names, also where the inbox tells of the landing.
+
+#### Scenario: No commit known to be sent
+
+- **WHEN** the engine scenario `a_landing_told_by_the_inbox_with_no_commit_known_to_be_sent` has the inbox tell the landing of a submission whose commit flume does not know, after another commit on the branch, its entry read by its id in one run and not in another
+- **THEN** the place is submitted again at that commit, and the landing is told once
 
 ### Requirement: The changes say whether a landing holds the whole branch
 
@@ -225,6 +234,29 @@ Where the branch holds more than what landed, the place SHALL stay live, the lan
 - **WHEN** the engine scenario `a_drop_past_a_landing` drops a place whose submission landed behind its branch's head
 - **THEN** the place is over as dropped, and its branch is kept
 
+### Requirement: No landing ends the work while a stage goes on
+
+Whoever sent the entry, a landing SHALL NOT end the place's work while a stage of it runs, or comes with no move of its caller's, since an agent may have written what no commit holds. While a stage waits on the caller, a landing SHALL NOT end the work where the place's worktree holds a file that is changed or new.
+
+#### Scenario: A hand's landing under a working agent
+
+- **WHEN** the engine scenario `a_hand_landing_while_the_stage_has_committed_nothing_more` has a hand land a fix's branch at its head while the agent of code works, and the agent then commits
+- **THEN** code runs on past the landing, and the fix is submitted at the new commit
+
+#### Scenario: Files that no commit holds
+
+- **WHEN** the engine scenario `a_held_landing_that_lands_while_the_retry_holds_uncommitted_files` lands a held entry while the worktree of the place's retry holds a changed file, its agent at work in one run and stopped in another
+- **THEN** the place stays live with its stage as it stood, the landing is told once, and the commit made of the file is submitted
+
+### Requirement: Each settle reads again whether a stage goes on
+
+While the worktree of a stage that waits on the caller cannot be read, flume SHALL do nothing for a landing. Each settle SHALL read again whether a stage goes on, so that the landing ends the work once none does and the branch holds nothing more.
+
+#### Scenario: A worktree that cannot be read
+
+- **WHEN** the engine scenario `a_landing_with_the_worktree_unread` lands the held entry of a place whose retry was stopped, while its worktree cannot be read
+- **THEN** the place stays live, and its work is over once the worktree reads with no change
+
 ### Requirement: A landing while a stage runs again ends nothing
 
 Where a stage of the place runs again while its submission is open, a landing of that submission SHALL be recorded and told, and SHALL end neither the stage nor the place. Once the last stage has ended, the place SHALL be submitted at its head, or be over where the base holds each change of the branch.
@@ -236,12 +268,12 @@ Where a stage of the place runs again while its submission is open, a landing of
 
 ### Requirement: A refused landing that lands ends its retry
 
-A retry past a landing that the forge refused SHALL end with that landing where the branch holds nothing more (`a-held-landing-that-lands-during-a-retry-ends-the-retry`). Where the retry has committed, the place SHALL go on and its head SHALL be submitted.
+Once a held landing that the forge refused lands, the place's work SHALL be over as soon as its retry no longer goes on and the branch holds nothing more, with no submission made. Where the retry has committed, the place SHALL go on and its head SHALL be submitted.
 
 #### Scenario: A refused landing that lands during the retry
 
 - **WHEN** the engine scenario `a_held_landing_that_lands_during_a_retry` lands a held entry while its place's retry runs, once with no commit of the retry and once with one
-- **THEN** the first place's work is over, and the second is submitted again at its head
+- **THEN** the first place's retry runs on, its work is over once the retry is stopped, and nothing is submitted; the second is submitted again at its head
 
 ### Requirement: A request's entry is the place's only at the commit sent
 

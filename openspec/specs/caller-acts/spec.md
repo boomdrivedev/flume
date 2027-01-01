@@ -823,6 +823,20 @@ A stage that a retry of a later one passed over SHALL be still to come. Where th
 - **WHEN** the engine scenario `a_submission_before_a_run_is_over` asks for the submission of a statechart place whose stage `main.test` works
 - **THEN** the ask is refused naming `main.test`, and nothing is submitted
 
+### Requirement: Status names the retry of a stage passed over
+
+Once the last stage of a place delivered past a stage that a retry passed over, status SHALL name the retry of that stage whenever the merge queue has no submission of the place, also once an earlier submission of it landed, and where the last stage is manual, since a finish would submit nothing.
+
+#### Scenario: A stage passed over, and the submission landed
+
+- **WHEN** the engine scenario `a_passed_over_stage_whose_submission_lands` lands the submission that an older flume made of a place whose code was passed over
+- **THEN** the place stays live, and status says that it waits on a retry of code
+
+#### Scenario: A stage passed over before a manual last one
+
+- **WHEN** the engine scenario `a_passed_over_stage_before_a_manual_last_one` has the manual check of a fix deliver past its stopped code
+- **THEN** status says that the place waits on a retry of code, and names no finish
+
 ### Requirement: One decision says which commit may be sent
 
 Which commit of a place may go to the merge queue SHALL be one decision, made from what the place holds: the head of its branch, once each stage before the submission has delivered and its caller has finished each manual one that waits for that word (`a-stages-end-takes-the-policy-auto-or-manual`). Each way to the merge queue SHALL ask it, and none SHALL read the head for itself.

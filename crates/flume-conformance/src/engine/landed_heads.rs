@@ -10,7 +10,7 @@ use super::settling::{
 };
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::Retry;
+use flume_core::{Act, Retry};
 use flume_fakes::Plan;
 use flume_seams::*;
 
@@ -50,9 +50,29 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_change_the_base_holds,
         },
         Scenario {
-            name: "landed heads: a landing the forge refused that lands while its place's retry runs ends the work where the branch holds nothing more, and not where the retry has committed",
+            name: "landed heads: a landing the forge refused that lands while its place's retry runs leaves the retry running, and ends the work once the retry ended with nothing made, and not where it has committed",
             cites: &["112", "113"],
             run: a_held_landing_that_lands_during_a_retry,
+        },
+        Scenario {
+            name: "landed heads: a landing the forge refused that lands while its place's retry holds files it has not committed, its agent at work or stopped, ends nothing and is told once, and the commit made of them is submitted",
+            cites: &["63", "112", "113"],
+            run: a_held_landing_that_lands_while_the_retry_holds_uncommitted_files,
+        },
+        Scenario {
+            name: "landed heads: a landing by a hand at the head while a stage runs that has committed nothing more leaves the stage running, and the commit it makes is submitted",
+            cites: &["63", "111"],
+            run: a_hand_landing_while_the_stage_has_committed_nothing_more,
+        },
+        Scenario {
+            name: "landed heads: while the worktree of a stage that waits on its caller cannot be read, a landing ends nothing",
+            cites: &["63"],
+            run: a_landing_with_the_worktree_unread,
+        },
+        Scenario {
+            name: "landed heads: a landing that the inbox tells of a submission whose commit flume does not know is compared by the head of its entry, and ends nothing while that entry cannot be read by its id",
+            cites: &["63", "124"],
+            run: a_landing_told_by_the_inbox_with_no_commit_known_to_be_sent,
         },
         Scenario {
             name: "landed heads: a base place that landed behind its branch's head stays live and is submitted again at its caller's retry alone",
@@ -83,6 +103,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "stages to come: a place whose last stage delivered past one that a retry passed over is not submitted, and waits on its caller to retry that one",
             cites: &["49", "111"],
             run: a_stage_that_a_retry_passed_over,
+        },
+        Scenario {
+            name: "stages to come: a place whose submission lands with a stage passed over waits on its caller to retry that one, and says so",
+            cites: &["49", "130"],
+            run: a_passed_over_stage_whose_submission_lands,
+        },
+        Scenario {
+            name: "stages to come: a place whose manual last stage delivered past one that a retry passed over names the retry of that one, and no finish that submits nothing",
+            cites: &["49", "130"],
+            run: a_passed_over_stage_before_a_manual_last_one,
         },
         Scenario {
             name: "stages to come: a submission asked for before a manual last stage is refused naming that stage until it delivered, then naming its caller's finish, which submits the place",
@@ -336,9 +366,149 @@ fn a_held_landing_that_lands_during_a_retry(_: &()) -> Outcome {
         world.settle(&id);
         world.settle(&id);
         match later {
-            None => ensure!(world.held(&id).is_none(), "the retry outlived the landing"),
+            None => {
+                still_begun(&world, &id, 2)?;
+                stop(&world, &id)?;
+                world.settle(&id);
+                ensure!(world.held(&id).is_none(), "the landed fix is kept");
+                ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
+            }
             Some(later) => submitted_at(&world, &id, &later, 2)?,
         }
+    }
+    Ok(())
+}
+
+/// The place is live, its code begun in its start number `starts`.
+fn still_begun(world: &World, id: &PlaceId, starts: u32) -> Outcome {
+    let held = world.held(id).ok_or("the landing ended the place")?;
+    ensure_eq!(held.phase, Phase::Live, "the place");
+    ensure_eq!(
+        (held.stages[0].state, held.stages[0].starts),
+        (StageState::Begun, starts),
+        "code"
+    );
+    Ok(())
+}
+
+fn stop(world: &World, id: &PlaceId) -> Outcome {
+    let stopped = world.engine().stop(id, true);
+    ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
+    Ok(())
+}
+
+/// The worktree of `id` holds `changed`, which no commit does.
+fn holds_uncommitted(world: &World, id: &PlaceId, changed: &[&str]) {
+    let holds = Holds {
+        uncommitted: changed.iter().map(ToString::to_string).collect(),
+        ..Holds::default()
+    };
+    world.place.set_holds(&id.0, holds);
+}
+
+fn landings_told(world: &World) -> usize {
+    let owing = world.owing();
+    let landed = owing.in_order().filter(|one| one.key.ends_with("landed"));
+    landed.count()
+}
+
+fn a_held_landing_that_lands_while_the_retry_holds_uncommitted_files(_: &()) -> Outcome {
+    for stopped in [false, true] {
+        let world = World::new();
+        let id = fix_waiting_on_a_held_landing(&world)?;
+        retry(&world, &id, Retry::Stage("code".into()))?;
+        world.settle(&id);
+        holds_uncommitted(&world, &id, &["code.rs"]);
+        if stopped {
+            stop(&world, &id)?;
+        }
+        world
+            .queue
+            .push_again(REPOSITORY, FIX)
+            .ok_or("no held landing to push again")?;
+        world.queue.plan_submits(vec![Plan::Hold]);
+        for _ in 0..3 {
+            world.settle(&id);
+            match stopped {
+                false => still_begun(&world, &id, 2)?,
+                true => ensure_eq!(
+                    world.stage_state(&id, "code"),
+                    Some(StageState::Stopped),
+                    "code"
+                ),
+            }
+        }
+        ensure_eq!(landings_told(&world), 1, "the landings told");
+        ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
+
+        if stopped {
+            retry(&world, &id, Retry::Stage("code".into()))?;
+            world.settle(&id);
+        }
+        holds_uncommitted(&world, &id, &[]);
+        let later = world.commit(FIX, &["code.rs"]);
+        world.settle(&id);
+        world.settle(&id);
+        submitted_at(&world, &id, &later, 2)?;
+    }
+    Ok(())
+}
+
+fn a_hand_landing_while_the_stage_has_committed_nothing_more(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_for_ops(&world, "one")?;
+    world.settle(&id);
+    world.git.commit(REPOSITORY, FIX, &["first.rs"]);
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.queue.hand_landing(REPOSITORY, FIX, "main");
+    for _ in 0..3 {
+        world.settle(&id);
+        still_begun(&world, &id, 1)?;
+    }
+    let later = world.commit(FIX, &["fix.rs"]);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.settle(&id);
+    world.settle(&id);
+    submitted_at(&world, &id, &later, 1)
+}
+
+fn a_landing_with_the_worktree_unread(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_waiting_on_a_held_landing(&world)?;
+    retry(&world, &id, Retry::Stage("code".into()))?;
+    world.settle(&id);
+    stop(&world, &id)?;
+    world
+        .queue
+        .push_again(REPOSITORY, FIX)
+        .ok_or("no held landing to push again")?;
+    world.place.unreadable(&id.0, "the disk is away");
+    world.settle(&id);
+    let phase = world.held(&id).map(|held| held.phase);
+    ensure_eq!(phase, Some(Phase::Live), "the place, its worktree unread");
+    world.place.readable(&id.0);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    Ok(())
+}
+
+fn a_landing_told_by_the_inbox_with_no_commit_known_to_be_sent(_: &()) -> Outcome {
+    for unread in [false, true] {
+        let world = World::new();
+        let (id, _) = in_the_queue(&world)?;
+        // As a flume that kept no commit of a submit left it.
+        world.store.again(&id, |held| held.submission.sent = None);
+        let later = world.commit(FIX, &["later.rs"]);
+        world.queue.decide(REPOSITORY, FIX, Plan::Land);
+        world.queue.plan_submits(vec![Plan::Hold]);
+        if unread {
+            world.queue.refuse_entry_reads(Some("the record is locked"));
+        }
+        world.settle(&id);
+        submitted_at(&world, &id, &later, 2)?;
+        ensure_eq!(landings_told(&world), 1, "the landings told");
     }
     Ok(())
 }
@@ -449,9 +619,17 @@ fn refused_before(world: &World, id: &PlaceId, stage: &str, when: &str) -> Outco
 /// flume's own fix with a stage `check` after its code, which waits on its
 /// caller's word to start where `word`.
 fn has_a_check(world: &World, word: bool) {
+    has_a_check_by(world, word, false);
+}
+
+/// [`has_a_check`], the check itself manual where `manual`.
+fn has_a_check_by(world: &World, word: bool, manual: bool) {
     world.with_own("fix", |fix| {
         let mut check = fix.stages[0].clone();
         check.name = "check".into();
+        if manual {
+            check.policy = Policy::Manual;
+        }
         if word {
             fix.stages[0].policy = Policy::Manual;
         }
@@ -557,14 +735,81 @@ fn a_stage_that_a_retry_passed_over(_: &()) -> Outcome {
     submitted_at(&world, &id, &last, 1)
 }
 
+/// A fix whose check delivered though its code was stopped, which a retry of
+/// the check passed over; the check is manual where `word`.
+fn passed_over(world: &World, word: bool) -> Result<PlaceId, String> {
+    has_a_check_by(world, false, word);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_for_ops(world, "one")?;
+    stop(world, &id)?;
+    retry(world, &id, Retry::Stage("check".into()))?;
+    world.settle(&id);
+    world.commit(FIX, &["checked.rs"]);
+    for _ in 0..3 {
+        world.settle(&id);
+    }
+    Ok(id)
+}
+
+/// The place waits on its caller's retry of code, with why.
+fn waits_on_code(world: &World, id: &PlaceId) -> Outcome {
+    let waits = world.status(id)?.waiting_on.ok_or("it waits on nobody")?;
+    ensure_eq!(
+        (waits.act, waits.stage.as_deref()),
+        (Act::Retry, Some("code")),
+        "the move"
+    );
+    let words = waits.words.unwrap_or_default();
+    ensure!(
+        words.contains("code is still to come") && !words.contains("flume finish"),
+        "the wait: {words}"
+    );
+    Ok(())
+}
+
+fn a_passed_over_stage_whose_submission_lands(_: &()) -> Outcome {
+    let world = World::new();
+    let id = passed_over(&world, false)?;
+    // A flume that asked for no more than the last stage submitted it.
+    world.queue.hand_landing(REPOSITORY, FIX, "main");
+    let entry = newest(&world, FIX)?;
+    world.store.again(&id, |held| {
+        held.submission.id = Some(entry.id.clone());
+        held.submission.submits = 1;
+        held.submission.due = false;
+        // No event holds these two.
+        held.waiting = None;
+        if let Some(start) = held.stages[0].start.as_mut() {
+            start.stop_asked = false;
+        }
+    });
+    for _ in 0..2 {
+        world.settle(&id);
+        let held = world.held(&id).ok_or("the landing ended the place")?;
+        ensure!(
+            matches!(held.submission.verdict, Some(Verdict::Landed { .. })),
+            "the landing is not recorded: {:?}",
+            held.submission
+        );
+        waits_on_code(&world, &id)?;
+    }
+    Ok(())
+}
+
+fn a_passed_over_stage_before_a_manual_last_one(_: &()) -> Outcome {
+    let world = World::new();
+    let id = passed_over(&world, true)?;
+    ensure_eq!(
+        world.stage_state(&id, "check"),
+        Some(StageState::Delivered),
+        "check"
+    );
+    waits_on_code(&world, &id)
+}
+
 fn a_submission_before_a_manual_last_stage(_: &()) -> Outcome {
     let world = World::new();
-    world.with_own("fix", |fix| {
-        let mut check = fix.stages[0].clone();
-        check.name = "check".into();
-        check.policy = Policy::Manual;
-        fix.stages.push(check);
-    });
+    has_a_check_by(&world, false, true);
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);

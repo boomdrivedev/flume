@@ -116,6 +116,20 @@ impl Engine {
         })
     }
 
+    /// The commit of `held` that may be sent now, or that may be once its
+    /// stages are over; none where the branch is gone, or why it cannot be
+    /// read. What a landing is compared with, so that the submission after it
+    /// is made of that same commit.
+    pub(crate) fn may_come(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+    ) -> Result<Option<Revision>, String> {
+        match may_send(held) {
+            Ok(MaySend::Head) | Err(_) => self.head_held(&held.place, queue),
+        }
+    }
+
     /// Whether an entry made at `made_at` holds another commit of `held` than
     /// the one that may be sent now, or why that one cannot be read. No while
     /// nothing may be sent.
@@ -125,10 +139,10 @@ impl Engine {
         made_at: &Revision,
         queue: &dyn MergeQueue,
     ) -> Result<bool, String> {
-        let Ok(MaySend::Head) = may_send(held) else {
+        if may_send(held).is_err() {
             return Ok(false);
-        };
-        let now = self.head_held(&held.place, queue)?;
+        }
+        let now = self.may_come(held, queue)?;
         Ok(now.is_some_and(|now| now != *made_at))
     }
 }

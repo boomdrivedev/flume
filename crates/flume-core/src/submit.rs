@@ -11,9 +11,9 @@
 //! merge queue so no later settle is given it. An outcome a settle could
 //! not act on is left unconfirmed for the next
 //! (flume-confirms-an-outcome-only-once-it-acted-on-it). A landing makes
-//! the work over where the base then holds each change of the branch; else
-//! the head is submitted too, once the place's stages are over
-//! ([`Engine::holds_more`]). A failure or a conflict starts the kind's fix round, as
+//! the work over where the base then holds each change of the branch and no
+//! stage goes on; else the head is submitted too, once the place's stages
+//! are over ([`Engine::work_left`]). A failure or a conflict starts the kind's fix round, as
 //! found work from its last stage does where the fix round is a stage
 //! before it, and every going-back counts together up to the kind's
 //! bound. A withdrawal, and a landing before flume submits, are read from
@@ -299,12 +299,12 @@ impl Engine {
     }
 
     /// The landing of `entry` on the place's base as `commit`, which makes the
-    /// work over where the base holds each change of the branch. Else the
+    /// work over where nothing of it is left ([`Engine::work_left`]). Else the
     /// place goes on: the landing is its submission's end where the entry is
     /// its own, and its head is submitted once its stages are over. A landing
-    /// while a stage runs again ends nothing, since the stage's commits come
-    /// yet. While the head cannot be read, nothing is done. True when it
-    /// changed something
+    /// while a stage runs ends nothing, whoever sent the entry, since the
+    /// stage's commits come yet. While the head or the worktree cannot be
+    /// read, nothing is done. True when it changed something
     /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
     fn landed(
         &self,
@@ -317,7 +317,7 @@ impl Engine {
         let own = is_ours(ours, entry);
         if !(own && runs_again(held)) {
             let at = entry.head.as_ref().or(ours.sent.as_ref().filter(|_| own));
-            match self.holds_more(held, queue, at) {
+            match self.work_left(held, queue, at) {
                 Err(reason) => {
                     self.landing_unread(id, &reason);
                     return false;
@@ -354,6 +354,76 @@ impl Engine {
         }
     }
 
+    /// Whether work of the live place is left once an entry at the commit `at`
+    /// landed: a stage goes on ([`Engine::stage_goes_on`]), or the branch holds more
+    /// ([`Engine::holds_more`]); or why that cannot be read.
+    fn work_left(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+        at: Option<&Revision>,
+    ) -> Result<bool, String> {
+        Ok(self.stage_goes_on(held)? || self.holds_more(held, queue, at)?)
+    }
+
+    /// Whether a stage of the live place goes on, so that no landing ends the
+    /// work, or why its worktree cannot be read. A stage that runs, or that
+    /// comes with no move of the caller's, does: its agent may have written
+    /// what no commit holds yet. One that waits on the caller does only while
+    /// the worktree holds a file that is changed or new. Read at each settle,
+    /// since nothing of it is written.
+    fn stage_goes_on(&self, held: &HeldState) -> Result<bool, String> {
+        if !stages_to_come(held) {
+            return Ok(false);
+        }
+        if crate::status::waiting_on(held, None).is_none() {
+            return Ok(true);
+        }
+        let place = &held.place;
+        match self.bound(place)?.place.read(&place.place_ref()) {
+            PlaceRead::Live { holds, .. } => {
+                Ok(!holds.uncommitted.is_empty() || !holds.untracked.is_empty())
+            }
+            PlaceRead::Gone => Ok(false),
+            PlaceRead::CouldNotRead { reason } => Err(format!(
+                "the worktree of {} could not be read: {reason}",
+                place.id
+            )),
+        }
+    }
+
+    /// The commit that the place's own submission was made at: the one that
+    /// flume sent, else the head that the merge queue's record of the entry
+    /// names, as of a submission that an older flume made. None where the
+    /// record names none, or why it cannot be read.
+    fn made_at(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+    ) -> Result<Option<Revision>, String> {
+        let (ours, place) = (&held.submission, &held.place);
+        if ours.sent.is_some() {
+            return Ok(ours.sent.clone());
+        }
+        let read = match &ours.id {
+            Some(id) => queue.read_entry(&place.repository, &place.base, id),
+            None => own_read(
+                held,
+                queue.read_submission(&place.repository, &place.branch),
+            ),
+        };
+        match read {
+            SubmissionRead::Found { submission } if is_ours(ours, &submission) => {
+                Ok(submission.head)
+            }
+            SubmissionRead::Found { .. } | SubmissionRead::None => Ok(None),
+            SubmissionRead::CouldNotRead { reason } => Err(format!(
+                "the entry of {} could not be read: {reason}",
+                place.branch
+            )),
+        }
+    }
+
     /// Whether the place's branch holds a change that its base lacks once an
     /// entry at the commit `at` landed, or why its head cannot be read. A
     /// merge queue may write the commit anew, so the changes say it and never
@@ -372,7 +442,7 @@ impl Engine {
         let Some(at) = at else {
             return Ok(false);
         };
-        let head = self.head_held(place, queue).map_err(|reason| {
+        let head = self.may_come(held, queue).map_err(|reason| {
             format!("the head of {} could not be read: {reason}", place.branch)
         })?;
         let Some(head) = head.filter(|head| head != at) else {
@@ -474,6 +544,7 @@ impl Engine {
             || ours.submitting
             || ours.before.as_ref() != Some(&newest.id)
             || held.live_start().is_some()
+            || self.stage_goes_on(held) != Ok(false)
         {
             return None;
         }
@@ -1264,7 +1335,7 @@ impl Engine {
             if let Some(commit) = landed_on(entry, &held.place.base) {
                 let own = is_ours(&held.submission, entry);
                 let sent = held.submission.sent.as_ref().filter(|_| own);
-                let more = self.holds_more(&held, queue.as_ref(), entry.head.as_ref().or(sent));
+                let more = self.work_left(&held, queue.as_ref(), entry.head.as_ref().or(sent));
                 if !more.map_err(unread)? {
                     return landed(commit, OverWith::EntryMade(entry.clone()));
                 }
@@ -1801,7 +1872,10 @@ impl Engine {
         }
         if !runs_again(&held) {
             let queue = self.bound(&held.place).ok()?.merge_queue?;
-            match self.holds_more(&held, queue.as_ref(), ours.sent.as_ref()) {
+            let left = self
+                .made_at(&held, queue.as_ref())
+                .and_then(|at| self.work_left(&held, queue.as_ref(), at.as_ref()));
+            match left {
                 Ok(false) => return None,
                 Ok(true) => {}
                 Err(reason) => {
@@ -2139,10 +2213,20 @@ pub(crate) fn stages_over(held: &HeldState) -> bool {
         && may_send(held).is_ok()
 }
 
+/// Whether a stage of the place runs or comes still, or the run of its
+/// statechart is not over.
+fn stages_to_come(held: &HeldState) -> bool {
+    let runs = held.chart.as_ref().is_some_and(|chart| !chart.over);
+    crate::sending::stage_to_come(held).is_some()
+        || (runs && !crate::elaborations::runs_nothing_more(held))
+}
+
 /// Whether a stage of the place runs again, or comes, since flume submitted
-/// it, so that a landing of that submission ends nothing: the stage's commits
-/// are sent when it ends. A retry past a landing that the forge refused is
-/// none, since that landing is what its caller asked for
+/// it, so that a landing of that submission ends nothing, also while the stage
+/// waits on the caller: its commits are sent when it ends. A retry past a
+/// landing that the forge refused is none, since that landing is what its
+/// caller asked for: it ends the work once [`Engine::stage_goes_on`] says that
+/// nothing goes on
 /// (a-held-landing-that-lands-during-a-retry-ends-the-retry).
 fn runs_again(held: &HeldState) -> bool {
     let ours = &held.submission;

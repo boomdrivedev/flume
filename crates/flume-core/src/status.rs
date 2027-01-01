@@ -1501,7 +1501,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
             );
         }
         // A retry of the submission alone would be refused.
-        if let Some(owed) = crate::amendments::owed(held) {
+        if let Some(owed) = crate::amendments::owed(held).or_else(|| on_passed_over(held)) {
             return Some(owed);
         }
         return waits(
@@ -1550,16 +1550,8 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
             // whose kind lands is submitted, after its caller's finish where
             // that stage is manual, and after the retry of a stage that a
             // retry of a later one passed over.
-            let passed = crate::sending::stage_to_come(held).filter(|_| submission.due);
-            if let Some(passed) = passed {
-                let words = crate::sending::may_send(held).err();
-                waits(
-                    Act::Retry,
-                    Some(passed),
-                    Waits::Submission,
-                    stage.since,
-                    words,
-                )
+            if let Some(passed) = on_passed_over(held) {
+                Some(passed)
             } else if place.kind.lands {
                 on_finish(held)
             } else if at_its_end(held) {
@@ -1747,6 +1739,35 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     let entered = chart.state.entered_at.iter();
     let regions = entered.filter(|(path, _)| !path.contains('.'));
     Some(waits_for_done(regions.map(|(_, at)| *at).max()))
+}
+
+/// The wait of a place whose kind lands on its caller's retry of a stage that a
+/// retry of a later one passed over, once the last one ended: nothing of the
+/// place is submitted before, a finish of the last one submits nothing, and no
+/// landing ends the work. None while the merge queue has a submission of it.
+fn on_passed_over(held: &HeldState) -> Option<WaitingOn> {
+    let last = held.stages.len().checked_sub(1)?;
+    let stage = &held.stages[last];
+    let ended = matches!(stage.state, StageState::Delivered | StageState::Finished);
+    if held.chart.is_some()
+        || !held.place.kind.lands
+        || held.current != Some(last)
+        || !ended
+        || held.submission.in_merge_queue()
+    {
+        return None;
+    }
+    let passed = crate::sending::stage_to_come(held)?;
+    Some(WaitingOn {
+        act: Act::Retry,
+        stage: Some(held.stages[passed].name.clone()),
+        why: Waits::Submission,
+        since: stage.since,
+        words: crate::sending::may_send(held).err(),
+        open_until: None,
+        closed: None,
+        cut_off_by: None,
+    })
 }
 
 /// The wait of a place whose kind lands on its caller's finish of its manual
