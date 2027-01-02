@@ -1527,9 +1527,8 @@ impl PlaceState {
                 self.asked_anew(&of.question_key, at(&of.at));
                 // The end of a question that was asked anew is read here.
                 crate::held::record_ends(&mut self.held, at(&of.at));
-                if let Some(set) = &of.question_set {
-                    self.asked_as(&of.question_key, &set.into());
-                }
+                let set = of.question_set.as_ref().map(QuestionSet::from);
+                self.asked_as(&of.question_key, set);
                 at(&of.at)
             }
             V10QuestionAnswered(of) => {
@@ -2963,9 +2962,10 @@ impl PlaceState {
         })
     }
 
-    /// The stop-short of the question `key` asked `set`: no other event says
-    /// it of the end, which the same turn made.
-    fn asked_as(&mut self, key: &str, set: &QuestionSet) {
+    /// The stop-short of the question `key` asked `set`, or one text and no
+    /// set: no other event says it of the end, which the same turn made, and
+    /// which can have the words of the set before it.
+    fn asked_as(&mut self, key: &str, set: Option<QuestionSet>) {
         let HeldState { ends, stages, .. } = &mut self.held;
         let of = ends.iter_mut().rev().map(|end| &mut end.of);
         for of in of.filter(|of| of.end_key().to_string() == key) {
@@ -2975,14 +2975,14 @@ impl PlaceState {
             else {
                 continue;
             };
-            end.set = Some(set.clone());
+            end.set.clone_from(&set);
             let ours = stages.iter_mut().find(|held| {
                 held.name == *stage
                     && held.state == StageState::EndedShort
                     && held.start.as_ref().is_some_and(|held| held.n == *start)
             });
             if let Some(end) = ours.and_then(|held| held.end.as_mut()) {
-                end.set = Some(set.clone());
+                end.set = set;
             }
             return;
         }

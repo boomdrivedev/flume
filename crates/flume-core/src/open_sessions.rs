@@ -449,6 +449,18 @@ pub(crate) fn agent_asks(held: &HeldState, index: usize) -> bool {
     unanswered(held, index).is_some_and(|end| !flumes_own(end))
 }
 
+/// Whether the stop-short `end` of the stage at `index` waits for an answer:
+/// it asks for one, or its found work sends the place back nowhere.
+pub(crate) fn needs_answer(held: &HeldState, index: usize, end: &StageEnd) -> bool {
+    match end.needs {
+        Some(StopKind::NeedsAnswer) => true,
+        Some(StopKind::FoundWork) => {
+            held.chart.is_none() && !crate::submit::found_goes_back(held, index)
+        }
+        None => false,
+    }
+}
+
 /// The newest stop-short of the start of the stage at `index`, since its
 /// last answer, that nobody answered yet.
 fn unanswered(held: &HeldState, index: usize) -> Option<&EndHeld> {
@@ -466,13 +478,7 @@ fn unanswered(held: &HeldState, index: usize) -> Option<&EndHeld> {
         else {
             return false;
         };
-        let asks = match ended.needs {
-            Some(StopKind::NeedsAnswer) => true,
-            Some(StopKind::FoundWork) => {
-                held.chart.is_none() && !crate::submit::found_goes_back(held, index)
-            }
-            None => false,
-        };
+        let asks = needs_answer(held, index, ended);
         let ours = *name == stage.name && *n == start.n && *answered == start.answered;
         ours && asks && end.answer.is_none()
     })

@@ -155,12 +155,32 @@ An open question of an agent SHALL stay open under its id until it is answered, 
 
 ### Requirement: The same question asked again is the open one
 
-A stop-short with the words, parts, reason and role of its agent's open question, letter by letter, SHALL be that question. flume SHALL take it, SHALL write no end, no question and no wait for it, and SHALL keep each answer on its way to it. Once a question has its answer, the same words SHALL be a question of their own (`each-wait-of-a-place-on-its-caller-is-one-question`).
+A stop-short with the words, parts, reason and role of its agent's open question, as a person sees them, SHALL be that question. What nobody sees SHALL make no difference: each text is compared in Unicode's normal form NFC, with each run of white space as one space and none at either end, and the options of a part in any order. Each other difference SHALL make another question, such as a word, a letter's case, a punctuation mark, an option more or less, an option's id, a stake, an advice or a file, and so SHALL a set and its text asked as plain words. The question that stands SHALL keep its words and the order of its options. flume SHALL take the stop-short, SHALL write no end, no question and no wait for it, and SHALL keep each answer on its way to it. Once a question has its answer, the same words SHALL be a question of their own (`each-wait-of-a-place-on-its-caller-is-one-question`).
 
 #### Scenario: The same question twice
 
 - **WHEN** the engine scenario `the_same_question_twice` has an answered code agent ask, and ask the same again five seconds after
 - **THEN** the store holds one end, one question and one wait of it, with the id and the time of the first asking, and the answer given to that id is taken
+
+#### Scenario: What nobody sees
+
+- **WHEN** the engine scenario `what_nobody_sees` asks an open question again with a letter in another Unicode form, and with other spaces and line breaks
+- **THEN** the question stands and nothing is written, and the same with another case, mark, accent or word is another question
+
+#### Scenario: A set with its options in another order
+
+- **WHEN** the engine scenario `a_set_in_another_order` asks an open set again with its options turned round
+- **THEN** the set stands with its own order, and one with a stake, an advice, a file or an option less is another question
+
+#### Scenario: A set and then its text
+
+- **WHEN** the engine scenario `a_set_and_then_its_text` asks an open set, and then its text as plain words
+- **THEN** the second is a question of its own with no parts, also after a restart, and the first keeps its parts
+
+#### Scenario: The same question after a stall
+
+- **WHEN** the engine scenario `the_same_after_a_stall` asks an open question again once its place stalled on it
+- **THEN** nothing is written, and the place stays stalled since the first asking until the question is answered
 
 #### Scenario: The same words after an answer
 
@@ -181,14 +201,24 @@ Any other stop-short of an agent whose question is open SHALL be an end of its o
 - **WHEN** a code agent kept open stops short again with other words, nobody having answered its first question
 - **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
 
+#### Scenario: A log of an earlier flume
+
+- **WHEN** the engine scenario `a_log_of_an_earlier_flume` reads a log whose ends count each replaced question as answered, and which holds the same words asked twice
+- **THEN** each question keeps its key and its id, the open one takes its answer, and the next end counts the answers alone
+
 ### Requirement: An answer and another question that meet are told why
 
-An answer to a question that another one replaced, by a command or by a member's move, SHALL be refused, saying that the agent asked another question in its place and naming that one. While an answer to the open question is being taken, another question SHALL be refused, naming that answer (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+An answer to a question that another one replaced, by a command or by a member's move, SHALL be refused, saying that the agent asked another question in its place. The refusal SHALL name that one by the first line of its words and no question by its key, and SHALL say whether it waits for its answer or was answered already. Of several that were asked since, it SHALL name the first that took an answer, or else the newest. While an answer to the open question is being taken, another question SHALL be refused, naming that answer (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
 
 #### Scenario: An answer to the earlier question
 
 - **WHEN** the engine scenario `another_question` answers the first question, by a command and by a member's move, once the agent asked another
-- **THEN** each is refused, naming the question that took its place, the second still waits, and its end counts no answer
+- **THEN** each is refused with the first line of the question that took its place, the second still waits, and its end counts no answer
+
+#### Scenario: An answer once the later question was answered
+
+- **WHEN** the engine scenario `answered_in_its_place` answers the first question after the one in its place took its answer
+- **THEN** it is refused with the first line of that one, which was answered already, also once the agent asked a further question
 
 #### Scenario: Another question while an answer is on its way
 

@@ -753,15 +753,20 @@ pub(crate) enum Stopped {
 }
 
 impl StoppedShort {
-    /// Whether this is the question that `end` asked: the same words, parts,
-    /// reason and role, letter by letter.
+    /// Whether this is the question that `end` asked: the same reason and
+    /// role, and the same words or parts as a person sees them. A set and its
+    /// one text are two questions, since each is answered in its own way.
     fn same_as(&self, end: &EndHeld) -> bool {
         let EndOf::Stage { end, .. } = &end.of else {
             return false;
         };
+        let same = match (&end.set, &self.set) {
+            (Some(open), Some(asked)) => open.asks_the_same(asked),
+            (None, None) => end.words.as_deref().map(as_seen) == Some(as_seen(&self.words)),
+            _ => false,
+        };
         !end.is_flumes_own()
-            && end.words.as_ref() == Some(&self.words)
-            && end.set == self.set
+            && same
             && end.needs == Some(self.kind)
             && end.addressee == self.addressee
     }

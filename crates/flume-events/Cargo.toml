@@ -16,6 +16,9 @@ livestore-schema.workspace = true
 # `check`, `Event::read` and `Event::input` call
 # (weir-instance-holds-the-one-check-of-a-value-against-its-version).
 weir-instance.workspace = true
+# The one form of a letter that Unicode writes in several, by which two
+# questions that read alike are compared.
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 # weir's check, which holds the committed Rust to what weir's generator

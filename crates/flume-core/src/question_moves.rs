@@ -168,10 +168,10 @@ pub(crate) fn taking(held: &HeldState, key: &str, made: &str) -> Result<HeldQues
             "the question {key} takes {} now, and no {made}",
             and_list(asked.facts.moves)
         )),
-        _ => Err(match crate::acts::replaced_by(held, key) {
-            Some(other) => format!(
-                "the question {key} takes no {made}: its agent asked another question in its place, {other}, and nobody was given this one's {made}"
-            ),
+        _ => Err(match crate::acts::replaced(held, key) {
+            Some(why) => {
+                format!("the question takes no {made}: {why}, so nothing was done of this {made}")
+            }
             None => format!("the question {key} takes no move now, so it takes no {made}"),
         }),
     }

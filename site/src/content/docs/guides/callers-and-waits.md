@@ -650,11 +650,13 @@ that commits, or proposes a version, while its question is open is sent
 back once, to record your answer or to ask again.
 
 A question stays open under its id until it is answered, its place ends,
-or its agent asks another one. An agent that asks the same again, letter
-by letter, has asked nothing new: the same question waits for you, since
-the same time. Another question takes the place of the open one. An
-answer to the earlier one is then refused, and the refusal names the
-question that took its place.
+or its agent asks another one. An agent that asks the same again has
+asked nothing new: the same question waits for you, since the same time.
+Other spaces or line breaks, and the same options in another order, make
+no new question. Any difference that you can see does, and that question
+takes the place of the open one. An answer to the earlier one is then
+refused. The refusal gives the first line of the question that took its
+place, and says whether that one was answered already.
 
 To talk to an agent that hibernated on its question, wake it with
 `flume resume <place>`. Its question stays open.

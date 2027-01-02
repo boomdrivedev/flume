@@ -32,7 +32,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: what_ends_no_wait,
         },
         Scenario {
-            name: "standing questions: a set asked again letter by letter is the same question, and one with another option takes its place",
+            name: "standing questions: a set asked again as it was is the same question, and one with another option takes its place",
             cites: &["41", "42"],
             run: a_set_twice,
         },
@@ -42,7 +42,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: another_question,
         },
         Scenario {
-            name: "standing questions: what nobody sees makes no other question, another form of a letter and other white space, and a letter's case, a mark, a word and a role each make one",
+            name: "standing questions: what nobody sees makes no other question, another form of a letter and other white space, and a letter's case, a mark, an accent and a word each make one",
             cites: &["41", "42"],
             run: what_nobody_sees,
         },

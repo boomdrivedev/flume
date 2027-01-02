@@ -55,7 +55,7 @@ impl Engine {
     /// where the terminal its start opened in hands a running agent
     /// words, and records that time on the end; none is kept open
     /// otherwise. A stop-short from an agent whose question is open is that
-    /// question where it says the same, letter by letter, and nothing of it
+    /// question where it reads the same to a person, and nothing of it
     /// changes (each-wait-of-a-place-on-its-caller-is-one-question). Any
     /// other takes its place, under a key of its own
     /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
