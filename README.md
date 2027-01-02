@@ -125,26 +125,25 @@ gives them.
 | `deny.toml` | the licenses that a crate of flume's build may carry, which `root:lint` reads each crate's license against with cargo-deny |
 | `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
 
-moon runs the checks (`.moon/workspace.yml`). sluice's gate on main
-requires `check-static`, every check that reads only what a
-change declares, with no key and no network: each project's format,
-lint and typecheck, `events:schema-generated`, and the root's reads of
-the policies, the workflows, the manifests and the commits;
-`check-openspec`, the specs and the open changes, by plugin-openspec's
-program of that name; `check-fast` (every crate's format, lint and
-tests, the plugin's, the site's build, and the root's checks over the
-whole tree); and `check-tools` (the profiles against the real programs at
-the versions the tree pins, and the walkthroughs), which runs again only
-where a file it reads changed. A bolt's gate requires `check-static` and
-`check-openspec` of these. One layer is run by hand: `check-live` (the
-walkthroughs with the pinned Claude Code under herdr, with a test
-account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
+moon runs the checks (`.moon/workspace.yml`). `.config/policy.toml` extends
+the preset `boomdrive/prototype`, and sluice's gates ask what it asks. A
+bolt's gate requires `check-static`: every check that reads files alone
+and runs none of flume, which are each project's format, lint and
+typecheck, the specs and the open changes, the site's build, the
+evaluation of the flake, and the root's reads of the policies, the
+workflows, the manifests and the commits. main's gate requires
+`check-unit` and `check-subcutaneous` too, each crate's tests and the
+plugins'. No merge waits for `check-contract` and `check-e2e`, the
+profiles against the real programs at the versions the tree pins, and the
+walkthroughs: the preset asks for them before stable. One layer is run by
+hand: `check-live` (the walkthroughs with the pinned Claude Code under
+herdr, with a test account's token in
+`FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
 
 ```sh
 devenv shell -- moon run :#check-static
-devenv shell -- moon run :#check-fast
-devenv shell -- moon run :#check-tools
-devenv shell -- moon run :#check-openspec
+devenv shell -- moon run :#check-unit :#check-subcutaneous
+devenv shell -- moon run :#check-contract :#check-e2e
 devenv shell -- site-build   # the site, through moon
 devenv shell -- prose        # the prose, through Vale, for its writers
 ```

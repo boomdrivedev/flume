@@ -2,11 +2,11 @@
 
 ### Requirement: The root project checks what spans the tree and reads no Markdown
 
-The root project SHALL hold one check-fast task per check that spans
+The root project SHALL hold one check-static task per check that spans
 the tree, `format`, `lint` (the license of each crate the workspace's
 build resolves), `commits` and `marketplace` (the marketplace manifest
 and each plugin it lists) among them, and `openspec`, tagged
-`check-openspec`, for the specs and the open changes; no task SHALL read a
+`check-openspec` too, for the specs and the open changes; no task SHALL read a
 Markdown file for its words or its form, a record's number among them
 (core.21; record 0074).
 

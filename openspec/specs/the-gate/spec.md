@@ -3,8 +3,8 @@
 ## Purpose
 The checks a change to flume is held to and how they run: treefmt, the
 root project and each crate's and part's moon
-project, the tools the tree pins, the layers `check-fast`,
-`check-openspec`, `check-tools` and `check-live` and the branches that require each, and the check that
+project, the tools the tree pins, the layers `check-static`,
+`check-unit`, `check-subcutaneous`, `check-contract`, `check-e2e` and `check-live` and the branches that require each, and the check that
 each gate adds on the pool.
 
 ## Requirements
@@ -13,7 +13,7 @@ each gate adds on the pool.
 
 treefmt SHALL fail on a tracked file no formatter claims and no exclude
 names, every exclude SHALL carry a comment saying why, and the root
-project's `format` task SHALL run treefmt over the tree in the check-fast
+project's `format` task SHALL run treefmt over the tree in the check-static
 layer (core.21).
 
 #### Scenario: A file of a new type
@@ -53,30 +53,29 @@ among them. The devenv shell SHALL refuse to evaluate where
 - **THEN** the two are one version
 - **AND** where `.moon/toolchains.yml` names another version, the case fails and names proto and the two versions
 
-### Requirement: Three layers and the gate
+### Requirement: The layers and the gate
 
-Each check but `root:pins` SHALL carry one layer, `check-fast`, `check-openspec`,
-`check-tools` or `check-live`, and each that reads only what a change declares, with no
-key and no network, `check-static` beside it.
-`.config/sluice.toml` SHALL require `#check-static` and
-`#check-openspec` of every branch, `#check-fast` and `#check-tools` of
-`main` alone, and no other tag
-(`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
-core.21, core.22).
+Each check but `root:pins` SHALL carry the tag of each layer that it
+touches: `check-static`, `check-unit`, `check-subcutaneous`,
+`check-contract`, `check-e2e` or `check-live`. `.config/policy.toml`
+SHALL extend `boomdrive/prototype`. `.config/sluice.toml` SHALL require
+`#check-static` of every branch, `#check-unit` and `#check-subcutaneous`
+of `main` alone, and no other tag
+(`a-preset-is-a-policy-that-a-repository-extends`).
 
 #### Scenario: A candidate's checks
 
 - **WHEN** main's gate tests a candidate
-- **THEN** it runs each task that carries `check-static`, `check-fast`, `check-tools` or `check-openspec` of the projects the candidate affects, and none that carries `check-live`
+- **THEN** it runs each task that carries `check-static`, `check-unit` or `check-subcutaneous` of the projects the candidate affects, and none for carrying `check-contract`, `check-e2e` or `check-live`
 
 #### Scenario: A bolt's candidate
 
 - **WHEN** a bolt's gate tests a candidate
-- **THEN** it runs each task that carries `check-static` or `check-openspec` of the projects the candidate affects, and no task for carrying `check-fast` or `check-tools` alone
+- **THEN** it runs each task that carries `check-static` of the projects the candidate affects, and no other
 
 ### Requirement: The tools layer runs the programs the tree pins
 
-Each `check-tools` task SHALL fail before its tests where a program that
+Each task tagged `check-tools` SHALL fail before its tests where a program that
 it runs is not the one the devenv shell gives from the tree's pins, and
 SHALL name the program (`tools-at-their-pinned-versions`). Its inputs
 SHALL hold each file of the tree that it reads, the pins among them, so
@@ -89,8 +88,8 @@ it runs again only where one of them changed.
 
 #### Scenario: A change that the layer does not read
 
-- **WHEN** main's gate tests a candidate that changes the site alone
-- **THEN** it runs no `check-tools` task again
+- **WHEN** `moon run :#check-contract` runs after a pass and a change of the site alone
+- **THEN** it replays `flume:tools` and `plugin-herdr:install`, and runs neither again
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
@@ -124,13 +123,13 @@ The `check-live` layer SHALL have the pinned Claude Code propose one rule to the
 
 The flake SHALL be the moon project `nix`, at `nix/`, listed in
 `.moon/workspace.yml` with `language: 'nix'`. Its `format`, `lint`,
-`typecheck` and `test` tasks SHALL be in the check-fast layer. Its
+`typecheck` and `test` tasks SHALL be in the check-static layer. Its
 `build` task SHALL be in no layer and no gate, with a comment above it
 saying that it runs by hand (core.21).
 
 #### Scenario: The build task's layer
 
-- **WHEN** `moon run :#check-fast` runs
+- **WHEN** `moon run :#check-static` runs
 - **THEN** it runs the `nix` project's `format`, `lint`, `typecheck` and `test`, and not its `build`
 
 ### Requirement: The flake's checks need neither the network nor the daemon
@@ -232,11 +231,11 @@ Linux and heavy tests on GitHub's pool"
 #### Scenario: Where a candidate's checks run
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** the hosts run `#check-static`, `#check-openspec` and, for main, `#check-fast` and `#check-tools`, and the pool `forge`, set up by proto, runs `site:release` where the gate requires it
+- **THEN** the hosts run each check that the gate requires of them, and the pool `forge`, set up by proto, runs `site:release` where the gate requires it
 
 ### Requirement: The gate checks the commits' messages with git-cliff
 
-`root:commits`, tagged `check-static` beside `check-fast`, SHALL run
+`root:commits`, tagged `check-static`, SHALL run
 git-cliff under `cliff.toml`, whose `require_conventional` is set, over
 each commit since the newest `v*` tag that `HEAD` reaches, and SHALL
 fail where one is not conventional. A parser of `cliff.toml` SHALL skip
@@ -255,10 +254,10 @@ a merge commit and a commit `git revert` wrote, its first line starting
 
 ### Requirement: The root project checks what spans the tree and reads no Markdown
 
-The root project SHALL hold one check-fast task per check that spans
+The root project SHALL hold one check-static task per check that spans
 the tree, `format`, `commits` and `marketplace` (the marketplace manifest
 and each plugin it lists) among them, and `openspec`, tagged
-`check-openspec`, for the specs and the open changes; no task SHALL read
+`check-openspec` too, for the specs and the open changes; no task SHALL read
 a Markdown file for its words or its form, a record's number among them
 (core.21; record 0074).
 
@@ -303,7 +302,7 @@ until the gate can reach GitHub
 
 ### Requirement: The pins' check reads every lock and names every producer
 
-`root:pins-declared`, tagged `check-static` beside `check-fast`, SHALL
+`root:pins-declared`, tagged `check-static`, SHALL
 fail naming each repository of `boomdrivedev` that `Cargo.lock`,
 `devenv.lock` or `flake.lock` records and `.config/headwater.toml` does
 not name. It SHALL fail naming each tracked lock, manifest or workflow
@@ -321,7 +320,7 @@ that is no input of `root:pins`. It SHALL ask nothing outside the tree.
 
 ### Requirement: check-openspec checks the specs and the open changes
 
-`root:openspec`, tagged `check-openspec`, SHALL run plugin-openspec's
+`root:openspec`, tagged `check-static` and `check-openspec`, SHALL run plugin-openspec's
 program `check-openspec`, which `devenv.yaml` pins at a version, with the
 `openspec` that `devenv.nix` pins. The repository SHALL keep no script,
 case or task of its own for what the program checks
@@ -365,7 +364,7 @@ program while another task starts it (core.21).
 
 ### Requirement: The gate counts the calls to a remote
 
-The tasks `conformance:test` and `flume:test`, tagged `check-fast`,
+The tasks `conformance:test` and `flume:test`, tagged `check-subcutaneous`,
 SHALL run the count of the calls to a remote under load among their
 crate's tests, over the fakes on the fake host's clock and over real git
 with an `origin` that counts each `upload-pack`. The count SHALL hold the reads, which ask the
@@ -374,12 +373,12 @@ host's fetcher nothing, and the acts, each of which asks it once
 
 #### Scenario: The counts in the gate
 
-- **WHEN** `moon run :#check-fast` runs
+- **WHEN** `moon run :#check-subcutaneous` runs
 - **THEN** it runs `conformance:test` and `flume:test`, and the count of each passes: the reads with a count of 0, each act with one ask of the fetcher, the sluice fetcher with no call to `origin`, and the git fetcher with one call for the launches within one floor
 
 ### Requirement: The gate fences the files that run git's calls to a remote
 
-The task `root:fence`, tagged `check-static` beside `check-fast`, SHALL
+The task `root:fence`, tagged `check-static`, SHALL
 prove each rule of `.config/ast-grep/rules/git-remote-calls.yml` by its
 cases, then fail, naming the file and the line, where a file the rules
 do not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`.
@@ -425,15 +424,15 @@ and a shell test's its own scratch folder
 
 ### Requirement: A task that needs the devenv shell carries devenv
 
-Each check-fast task that runs a tool, or reads a variable, that only
-the devenv shell gives SHALL carry the tag `devenv` beside `check-fast`,
+Each task of a gate that runs a tool, or reads a variable, that only
+the devenv shell gives SHALL carry the tag `devenv` beside its layer,
 so it is known to run in a host's devenv shell and on no pool set up by
 proto alone.
 
 #### Scenario: The devenv tag
 
 - **WHEN** `moon run :#devenv` runs in the devenv shell
-- **THEN** each task it runs carries `check-fast` too
+- **THEN** each task it runs carries the tag of a layer too
 
 ### Requirement: The gate refuses a schema file of flume's own
 

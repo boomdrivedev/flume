@@ -6,25 +6,25 @@ tasks:
   format:
     script: 'nixfmt --check flake.nix $(find nix -name "*.nix" | sort)'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   lint:
     script: 'statix check flake.nix && statix check nix && deadnix --fail flake.nix $(find nix -name "*.nix" | sort)'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # Evaluated against no store, from the inputs in FLUME_FLAKE_INPUTS.
   typecheck:
     command: 'sh nix/check.sh typecheck'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # A script, to which moon passes no argument after `--`, so it always runs the
   # whole suite.
   test:
     script: 'sh nix/check.sh test'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/.moon/toolchains.yml', '/crates/**/*']
-    tags: [check-fast, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer and no gate: by hand, since it needs the nix daemon.
   build:

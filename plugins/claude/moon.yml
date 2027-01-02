@@ -16,25 +16,25 @@ tasks:
       cp -RP "$copy/a/." "$copy/b" || exit 1
       (cd "$copy/b" && treefmt --ci plugins/claude) || { cd "$copy" && git --no-pager diff --no-index --no-prefix a b; exit 1; }
     inputs: ['/plugins/claude/**/*', '/treefmt.nix', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # Over a copy whose manifest names a version, which the tree's does not.
   validate:
     command: 'bash ../validate.sh .'
     inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'commands/**/*', 'skills/**/*', '.mcp.json', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
   # The engine types are what the pinned Claude Code writes, byte for byte.
   engine-types:
     command: 'bash tests/engine-types.sh'
     inputs: ['engine-types/**/*', 'tests/engine-types.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, devenv]
+    tags: [check-contract, check-fast, devenv]
   typecheck:
     command: 'tsc -p .'
     inputs: ['hooks/**/*', 'tests/**/*', 'engine-types/**/*', 'tsconfig.json', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
   # A script, to which moon passes no argument after `--`, so it always runs the
   # whole suite. flume:test runs tests/hooks.sh, over the binary that it builds.
   test:
     script: '../claude.sh plugin test .'
     inputs: ['**/*', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, devenv]
+    tags: [check-subcutaneous, check-fast, devenv]

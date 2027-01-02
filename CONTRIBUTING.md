@@ -6,25 +6,25 @@ flume takes changes from anyone, as pull requests on
 
 ## The tests with the real programs
 
-The layer `check-tools` runs flume against the real programs it drives:
-sluice, herdr, Rex, boom, Claude Code and Codex. You need not think of it:
+The layers `check-contract` and `check-e2e` run flume against the real
+programs it drives: sluice, herdr, Rex, boom, Claude Code and Codex.
 
-- **When it runs.** The merge queue runs it before each landing on
-  `main`, and only where a file that it reads changed since it last
-  passed. A landing on a bolt, a branch `bolt/<name>`, does not wait for
-  it.
-- **How to run it.** In the devenv shell, which gives each program:
+- **When they run.** No landing waits for them, on a bolt, a branch
+  `bolt/<name>`, or on `main`. The preset that `.config/policy.toml`
+  extends asks for them before stable. Run them by hand where you change
+  a profile or move a program's pin.
+- **How to run them.** In the devenv shell, which gives each program:
 
   ```sh
-  devenv shell -- moon run :#check-tools
+  devenv shell -- moon run :#check-contract :#check-e2e
   devenv shell -- moon run flume:tools   # the profiles and the walkthroughs alone
   ```
 
-- **Which versions it runs.** Those that `devenv.nix`, `devenv.yaml` and
+- **Which versions they run.** Those that `devenv.nix`, `devenv.yaml` and
   `devenv.lock` pin. Where `PATH` gives another copy of a program,
-  the layer fails and names it. To test a new version, move its pin.
+  the task fails and names it. To test a new version, move its pin.
 
-It needs no account and no key.
+They need no account and no key.
 
 ## A commit of another repository
 
