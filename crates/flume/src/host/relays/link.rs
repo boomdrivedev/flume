@@ -8,7 +8,7 @@
 
 use super::seal::{Opening, Sealing};
 use super::{relay_frame, End, Now, Verdict};
-use flume_core::{GivenLine, GivenRefused, RelayLine, RelayLink, RelayNext};
+use flume_core::{RelayLine, RelayLink, RelayNext};
 use flume_host_socket::v10;
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -115,23 +115,6 @@ impl Pace {
     }
 }
 
-/// What goes in place of `line`, whose `size` in bytes is past
-/// [`LINE_LIMIT`]: a start's texts are refused with where they stand whole.
-fn too_large(line: &RelayLine, size: usize) -> RelayLine {
-    let RelayLine::Given(GivenLine::Given(given)) = line else {
-        return RelayLine::Unread(TOO_LARGE.into());
-    };
-    let (stage, start) = (&given.stage, given.start);
-    RelayLine::Given(GivenLine::Refused(GivenRefused {
-        stage: stage.clone(),
-        start,
-        refused: format!(
-            "what it was given is {size} bytes, and a relay carries {LINE_LIMIT} at most: on its computer, `flume prompt {} {stage} --start {start}` gives it whole",
-            given.place
-        ),
-    }))
-}
-
 /// What a line of the page's says beside the person's input.
 fn seen(line: &str) -> Option<u64> {
     let line: Value = serde_json::from_str(line).ok()?;
@@ -149,8 +132,7 @@ impl PageLink {
         let mut drawn = matches!(line, RelayLine::Screen(_));
         if written.len() > LINE_LIMIT {
             drawn = false;
-            let instead = too_large(line, written.len());
-            written = serde_json::to_vec(&instead).unwrap_or_default();
+            written = serde_json::to_vec(&RelayLine::Unread(TOO_LARGE.into())).unwrap_or_default();
         }
         let Some((number, sealed)) = self.sealing.seal(&written) else {
             return false;
@@ -195,14 +177,13 @@ impl PageLink {
 
 impl RelayLink for PageLink {
     /// A screen, or a read that was not answered, takes the place of the
-    /// one held and goes once it can; an input not typed, and what a start
-    /// was given, go at once.
+    /// one held and goes once it can; an input not typed is said at once.
     fn give(&mut self, line: &RelayLine) -> bool {
         if !self.offered() {
             return false;
         }
         match line {
-            RelayLine::Untyped(_) | RelayLine::Given(_) => self.send(line),
+            RelayLine::Untyped(_) => self.send(line),
             RelayLine::Screen(_) | RelayLine::Unread(_) => {
                 self.pace.held = Some(line.clone());
                 self.flush()
@@ -276,8 +257,7 @@ mod tests {
     use super::super::seal::tests::{offer, vector};
     use super::super::seal::{Point, RelayKey};
     use super::*;
-    use flume_core::{GivenAsked, SessionGiven, StartGiven};
-    use flume_seams::{PlaceId, Typed};
+    use flume_seams::Typed;
     use std::sync::mpsc::{sync_channel, SyncSender};
     use std::sync::Arc;
     use tokio::sync::mpsc;
@@ -504,51 +484,6 @@ mod tests {
         assert_eq!(page.line().unwrap()["unread"], TOO_LARGE);
         assert!(link.give(&RelayLine::Untyped("no".into())));
         assert_eq!(page.line().unwrap()["untyped"], "no");
-    }
-
-    /// A page asks for a start's texts and gets them at once, whether or not
-    /// it has drawn the last screen; texts past the limit are refused with
-    /// their size and the command that gives them.
-    #[test]
-    fn a_start_goes_to_the_page_that_asked_for_it() {
-        let (mut link, mut page) = linked(1000);
-        assert!(link.give(&screen("one")));
-        assert_eq!(page.line().unwrap()["screen"], "one");
-        page.say(r#"{"given":{"stage":"code","start":2}}"#);
-        let asked = GivenAsked {
-            stage: "code".into(),
-            start: 2,
-        };
-        assert_eq!(link.next(Duration::from_secs(1)), RelayNext::Given(asked));
-        let given = |text: String| {
-            RelayLine::Given(GivenLine::Given(StartGiven {
-                place: PlaceId::new("/r/places/fix--one"),
-                stage: "code".into(),
-                start: 2,
-                secrets_hidden: false,
-                sessions: vec![SessionGiven {
-                    resume: 0,
-                    started_at: 0,
-                    standing: None,
-                    standing_not_kept: false,
-                    text,
-                    parts: vec![],
-                    sent_at: None,
-                }],
-                messages: vec![],
-            }))
-        };
-        assert!(link.give(&given("Mend it.".into())));
-        let line = page.line().unwrap();
-        assert_eq!(line["given"]["sessions"][0]["text"], "Mend it.");
-        assert!(link.give(&given("x".repeat(LINE_LIMIT))));
-        let line = page.line().unwrap();
-        assert_eq!(line["given"]["start"], 2);
-        let refused = line["given"]["refused"].as_str().unwrap();
-        assert!(
-            refused.contains("`flume prompt /r/places/fix--one code --start 2`"),
-            "{refused}"
-        );
     }
 
     /// The offer goes before the first line, once.

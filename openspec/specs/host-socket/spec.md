@@ -763,28 +763,14 @@ Before any word of the place, `flume host` SHALL check that the touch was made l
 - **WHEN** 64 keys are made for relays
 - **THEN** version 10's schema takes each
 
-### Requirement: A page that may open a terminal reads what its place's starts were given
-
-On a relay that it was offered, a page SHALL ask for one start by the line `{"given":{"stage":…,"start":…}}`, and `flume host` SHALL answer with one `given` line at once. The line is of the sealed talk alone, and no published schema holds it. An answer over 262,144 bytes SHALL be refused on that line with its size and the command that gives it whole. A member whose ask for the terminal is refused SHALL get no such line (`a-launchs-terminal-is-relayed-encrypted-end-to-end`).
-
-#### Scenario: Who may open the terminal, and who may not
-
-- **WHEN** a member whom the computer refuses a terminal sends the ask, and then one whom it offers the terminal asks for the start 1 and for one that the stage has not had
-- **THEN** the first gets nothing beside the refusal, the other gets the start's prompt and then why the other start is not given, and the agent is typed nothing
-
-#### Scenario: Texts past a line's limit
-
-- **WHEN** the unit test `a_start_goes_to_the_page_that_asked_for_it` has a page ask for a start and gives it texts within the limit and past it
-- **THEN** the first go at once, whatever the page has drawn, and the second are refused naming `flume prompt` and the start
-
 ### Requirement: A page asks for its terminal's size
 
-On a relay that it was offered, a page SHALL ask for a size by the line `{"size":{"columns":…,"rows":…}}`, whole numbers from 20 to 500 and from 5 to 300, and the next `screen` line SHALL say the size that holds. Any other numbers SHALL get an `untyped` line with those bounds, and ask the terminal for nothing. The line is of the sealed talk alone.
+On a relay that it was offered, a page SHALL ask for a size by the line `{"size":{"columns":…,"rows":…}}`, whole numbers from 20 to 500 and from 5 to 300. A `screen` line SHALL follow, changed or not, with the size that holds. Any other numbers SHALL get an `untyped` line with those bounds, and ask the terminal for nothing.
 
 #### Scenario: A size taken, and one that is none
 
 - **WHEN** a page on an open relay asks for 2 columns and 1 row, and then for 120 columns and 40 rows
-- **THEN** the first gets an `untyped` line naming the bounds, and after the second the next screen has 120 columns and 40 rows
+- **THEN** the first gets an `untyped` line naming the bounds, and after the second a screen has 120 columns and 40 rows
 
 ### Requirement: A relay to a page keeps nothing it carried
 

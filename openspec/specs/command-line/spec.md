@@ -496,7 +496,7 @@ program, naming the field and the forms (7, 32, 198, 212).
 `flume relay <place>` SHALL name its place as status does and relay
 that place's live agent through the core, writing one JSON object a
 line to standard output whatever `--json` says: `{"screen": …}`,
-`{"unread": …}`, `{"untyped": …}` and `{"given": …}` for each line the core gives, and,
+`{"unread": …}` and `{"untyped": …}` for each line the core gives, and,
 last, the core's answer as `--json` gives it, exiting 0 for a relay
 ended and 1 for a refusal, which is then the only line (61, 221;
 core.14).
@@ -526,7 +526,8 @@ where the terminal gives it.
 
 `flume relay` SHALL read standard input one line at a time on a thread
 of the command's own, typing each `{"text": …}` and `{"keys": [ … ]}` as
-it comes, giving the core each ask, `{"given": …}` or `{"size": …}`, passing over an empty line, and writing `{"untyped": …}` for
+it comes, giving the core each ask `{"size": …}`, passing over an empty
+line, and writing `{"untyped": …}` for
 a line that is none of these or names a key flume does not name; it SHALL take
 the input's close, or an output no longer read, as the caller's close
 (120, 221, 222; core.13).

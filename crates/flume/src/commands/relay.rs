@@ -4,17 +4,16 @@
 //! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing). Out, each
 //! line the core gives, `{"screen": …}` with `columns`, `rows` and `cursor`
 //! beside it where the terminal gives them, `{"unread": …}` or
-//! `{"untyped": …}`, `{"given": …}` to one that asked for it, and last the
-//! core's answer as `--json` gives it; in, one input a line, `{"text": …}`
-//! or `{"keys": [ … ]}` by flume's key names, or an ask, `{"given": …}`
-//! or `{"size": …}`, read on a thread of the command's own and ended with
-//! it. The
+//! `{"untyped": …}`, and last the core's answer as `--json` gives it; in,
+//! one input a line, `{"text": …}` or `{"keys": [ … ]}` by flume's key
+//! names, or an ask for a size, `{"size": …}`, read on a thread of the
+//! command's own and ended with it. The
 //! input's close, or an output no longer read, is the caller's close. The
 //! command computes nothing of the relay itself: the core relays
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 
 use super::place;
-use flume_core::{Answer, Engine, GivenAsked, RelayLine, RelayLink, RelayNext, SizeAsked};
+use flume_core::{Answer, Engine, RelayLine, RelayLink, RelayNext, SizeAsked};
 use flume_seams::{Key, Typed};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -25,7 +24,7 @@ use std::time::{Duration, Instant};
 /// What a line of input that is no input of either form is given back
 /// as.
 const NO_INPUT: &str =
-    "a line of input is one JSON object, {\"text\": \"<text>\"}, {\"keys\": [\"<key>\", …]}, {\"given\": {\"stage\": \"<stage>\", \"start\": <n>}} or {\"size\": {\"columns\": <n>, \"rows\": <n>}}";
+    "a line of input is one JSON object, {\"text\": \"<text>\"}, {\"keys\": [\"<key>\", …]} or {\"size\": {\"columns\": <n>, \"rows\": <n>}}";
 
 /// Relays the place `named` to `output` and from `input` until the
 /// input closes, the output is no longer read or the agent's terminal
@@ -126,11 +125,6 @@ pub(crate) fn said(line: &str) -> Result<RelayNext, String> {
     let Some(object) = read.as_object().filter(|object| object.len() == 1) else {
         return Err(NO_INPUT.into());
     };
-    if let Some(asked) = object.get("given") {
-        return serde_json::from_value::<GivenAsked>(asked.clone())
-            .map(RelayNext::Given)
-            .map_err(|_| NO_INPUT.into());
-    }
     if let Some(asked) = object.get("size") {
         let size: SizeAsked =
             serde_json::from_value(asked.clone()).map_err(|_| NO_INPUT.to_string())?;
@@ -189,13 +183,6 @@ mod tests {
                 "enter".parse().unwrap()
             ]))
         );
-        assert_eq!(
-            said(r#"{"given":{"stage":"code","start":2}}"#),
-            Ok(RelayNext::Given(GivenAsked {
-                stage: "code".into(),
-                start: 2
-            }))
-        );
         for (columns, rows) in [(20, 5), (500, 300)] {
             assert_eq!(
                 said(&format!(
@@ -219,11 +206,9 @@ mod tests {
             r#"{"keys":"enter"}"#,
             r#"{"keys":[1]}"#,
             r#"{"text":"a","keys":[]}"#,
-            r#"{"given":"code"}"#,
+            r#"{"given":{"stage":"code","start":2}}"#,
             r#"{"size":{"columns":80}}"#,
             r#"{"size":{"columns":80.5,"rows":24}}"#,
-            r#"{"given":{"stage":"code"}}"#,
-            r#"{"given":{"stage":"code","start":-1}}"#,
         ] {
             assert_eq!(typed(no), Err(NO_INPUT.to_string()), "{no}");
         }

@@ -653,13 +653,11 @@ enum Command {
     /// …]} by flume's key names: enter, tab, esc, backspace, delete,
     /// insert, home, end, pageup, pagedown, up, down, left, right, space,
     /// f1 to f12 or one printable character, each led by any of ctrl+,
-    /// alt+ and shift+ in that order. {"given": {"stage": "<stage>",
-    /// "start": <n>}} asks for what a start of the place was given, and is
-    /// answered by one such line. {"size": {"columns": <n>, "rows":
+    /// alt+ and shift+ in that order. {"size": {"columns": <n>, "rows":
     /// <n>}}, from 20 to 500 and from 5 to 300, asks the terminal to take
     /// that size, which it does only where nobody has it open at this
-    /// computer; the next screen says the size that holds. An empty line
-    /// is passed over. It
+    /// computer; a screen follows with the size that holds, changed or
+    /// not. An empty line is passed over. It
     /// ends when its input closes, or its output is no longer read, or
     /// once the agent's terminal goes; a place with no live agent, and a
     /// terminal that offers no relay, are refused. It settles, writes and

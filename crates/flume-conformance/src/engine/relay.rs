@@ -11,10 +11,7 @@
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{
-    Answer, GivenAsked, GivenLine, RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands, Retry,
-    SizeAsked,
-};
+use flume_core::{Answer, RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands, SizeAsked};
 use flume_seams::*;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -75,11 +72,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "place relay: an agent closed while the relay (221) runs reads gone at the next read, which ends it gone",
             cites: &["96"],
             run: the_agent_closed,
-        },
-        Scenario {
-            name: "place relay: a relay (221) gives what each start of its place was given, one that ended among them, to a caller that asks, and types nothing of the ask",
-            cites: &["221", "28"],
-            run: what_each_start_was_given,
         },
         Scenario {
             name: "place relay: a relay (221) asks the terminal for the newest size its caller asked for, once a tick, and its next screen says the size that holds, given or not",
@@ -569,59 +561,6 @@ fn the_newest_size_is_asked_for(_: &()) -> Outcome {
         ],
         "the sizes that the terminal was asked for"
     );
-    Ok(())
-}
-
-fn what_each_start_was_given(_: &()) -> Outcome {
-    let world = World::new();
-    let (id, first) = a_live_fix(&world)?;
-    let before = world.prompt(&id, &first);
-    world.terminal.set_state(&first, AgentState::Stopped);
-    let words = Some("Mind the tabs.".to_string());
-    let retry = world.engine().retry(&id, Retry::Current, words, true);
-    ensure!(retry.refusal().is_none(), "the retry: {retry:?}");
-    world.settle(&id);
-    let second = World::identity("fix", "one", "code", 2);
-    let asked = |start: u32| {
-        Step::Next(RelayNext::Given(GivenAsked {
-            stage: "code".into(),
-            start,
-        }))
-    };
-    let sent = world.terminal.sent_to(&second);
-    let mut link = Script::new(vec![asked(1), asked(2), asked(3)]);
-    ensure_eq!(
-        relayed(&world.engine().relay(&id, &mut link))?,
-        (id.clone(), second.to_string(), RelayEnded::Caller),
-        "the answer"
-    );
-    let lines: Vec<&GivenLine> = link
-        .given
-        .iter()
-        .filter_map(|line| match line {
-            RelayLine::Given(given) => Some(given),
-            _ => None,
-        })
-        .collect();
-    ensure_eq!(lines.len(), 3, "the lines for the asks");
-    let prompts = [(&first, before), (&second, world.prompt(&id, &second))];
-    for (line, (agent, prompt)) in lines.iter().zip(prompts) {
-        let GivenLine::Given(given) = line else {
-            return Err(format!("{agent} is refused: {line:?}"));
-        };
-        ensure_eq!(given.start, agent.start, "the start");
-        ensure_eq!(
-            Some(given.sessions[0].text.clone()),
-            prompt,
-            format!("the prompt of {agent}")
-        );
-    }
-    ensure!(
-        matches!(lines[2], GivenLine::Refused(of) if of.start == 3 && of.refused.contains("its last is 2")),
-        "a start that the stage has not had: {:?}",
-        lines[2]
-    );
-    ensure_eq!(world.terminal.sent_to(&second), sent, "what was typed");
     Ok(())
 }
 
