@@ -82,6 +82,7 @@ mod spent;
 mod standing;
 mod standing_role;
 mod start;
+mod start_given;
 mod start_record;
 mod status;
 mod subject;
@@ -137,6 +138,7 @@ pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
 pub use repository::{KindLands, MergeQueueBound, RepositoryPart, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::{Settled, WatchBegun};
+pub use start_given::{MessageGiven, MessageKind, SessionGiven, StartGiven, SECRETS_HIDDEN};
 pub use start_record::{
     read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
     OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,

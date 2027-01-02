@@ -610,6 +610,7 @@ or flume's core could not be built.
 
 ```sh
 flume prompt <place> <stage>
+flume prompt <place> <stage> --start <n>
 ```
 
 The [standing prompt](/guides/agent-settings/#what-an-agent-starts-with)
@@ -619,6 +620,22 @@ started, sent, settled or written. With `--json` they are apart, as
 `standing` and `text`; for a program with no way to take a standing
 prompt, `text` begins with it. A prompt that asks for a part with nothing
 to fill it is refused, naming the part.
+
+With `--start`, what the agent of an earlier start was given, as it was
+sent: the standing prompt and the first prompt of its first session and of
+each resume, then each message, amendment and answer that it got later,
+with its time and who sent it. No source is asked again, so a text stands
+as the agent got it even where its source changed since. The place's own
+folder holds these texts, and they go with the place. A start of an older
+Flume that kept no standing prompt says so.
+
+Flume shows `<secret>` in place of each secret that it finds, and says so:
+the agent got the whole text. In a text that no member signed, it also
+hides what only looks like a secret. A secret of no known form can still
+stand.
+
+It is what Flume gave the agent, and no more: the agent program's own
+instructions and tools aren't in it.
 
 ## `flume intent`
 

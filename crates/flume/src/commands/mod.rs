@@ -163,8 +163,21 @@ enum Command {
         repository: String,
     },
     /// The exact prompt a stage would be sent at its next start, and the
-    /// standing prompt its agent would start with, apart from it.
-    Prompt { place: String, stage: String },
+    /// standing prompt its agent would start with, apart from it. With
+    /// `--start`, what the agent of an earlier start was given, as it was
+    /// sent: both prompts, and each message that it got later.
+    ///
+    /// It is what Flume gave the agent, and no more: the agent program's own
+    /// instructions and tools aren't in it. Each secret that is found in what
+    /// an agent was given is shown as `<secret>`.
+    Prompt {
+        place: String,
+        stage: String,
+        /// The start of the stage by its number, from 1. Its sources are not
+        /// asked again, so its texts stand as the agent got them.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+        start: Option<u32>,
+    },
     /// The intent that a place serves: its name, its words as the place
     /// keeps them, and the claims accepted under it now. An agent that is
     /// unsure what its work is for runs it with no place. It changes
@@ -1935,9 +1948,16 @@ fn act(
         }
         Command::List { all } => build()?.list(*all),
         Command::Clone { repository } => build()?.clone_of(repository),
-        Command::Prompt { place, stage } => {
+        Command::Prompt {
+            place,
+            stage,
+            start,
+        } => {
             let place = named(place)?;
-            build()?.prompt(&place, stage)
+            match start {
+                Some(start) => build()?.start_given(&place, stage, *start),
+                None => build()?.prompt(&place, stage),
+            }
         }
         Command::Intent { place } => {
             let place = match place {
@@ -2985,6 +3005,28 @@ mod tests {
                 assert!(said.contains(words), "{words:?} is not in: {said}");
             }
         }
+    }
+
+    /// command-line's "The start's number and the help".
+    #[test]
+    fn prompt_takes_a_starts_number_and_its_help_says_what_it_is_not() {
+        use clap::{CommandFactory, Parser};
+        let start = |args: &[&str]| {
+            let given = ["flume", "prompt", "fix--one", "code"];
+            match Cli::try_parse_from(given.iter().chain(args)).map(|cli| cli.command) {
+                Ok(Command::Prompt { start, .. }) => Some(start),
+                _ => None,
+            }
+        };
+        assert_eq!(start(&[]), Some(None));
+        assert_eq!(start(&["--start", "2"]), Some(Some(2)));
+        assert_eq!(start(&["--start", "0"]), None, "starts count from 1");
+        let cli = Cli::command();
+        let prompt = cli.find_subcommand("prompt").expect("flume prompt");
+        let help = prompt.get_long_about().expect("its help").to_string();
+        let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        let not = "the agent program's own instructions and tools aren't in it";
+        assert!(help.contains(not), "{not:?} is not in: {help}");
     }
 
     /// command-line's "What the help says of a rule": the help of `--rule`

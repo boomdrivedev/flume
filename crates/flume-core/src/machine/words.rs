@@ -140,6 +140,56 @@ pub(crate) fn without_secrets(words: &str, known: &Known) -> String {
     shown
 }
 
+/// Words as a reader is shown them, and whether a secret was hidden in them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub words: String,
+    pub hidden: bool,
+}
+
+/// `words` with each secret hidden, and all else byte for byte as it stands:
+/// one of `known`'s, a sure one and, unless a member `signed` the words, a run
+/// that only looks like one. A member was asked about such a run before they
+/// signed, and let it through
+/// (boom-keeps-written-words-whole-and-refuses-a-secret-before-a-key-signs,
+/// no-tool-repeats-a-secret-or-a-private-name). Words in which a secret would
+/// still be found are hidden whole.
+pub(crate) fn hiding(words: &str, known: &Known, signed: bool) -> Shown {
+    let sure = |words: &str| sure_secret(words, &Known::default());
+    let find = |words: &str| match signed {
+        true => shaped_secret(words, &sure),
+        false => shaped_secret(words, &shaped_as_secret),
+    };
+    let named = known.secrets.iter().filter(|secret| !secret.is_empty());
+    let mut found: Vec<(usize, usize)> = named
+        .flat_map(|secret| words.match_indices(secret.as_str()))
+        .map(|(at, secret)| (at, at + secret.len()))
+        .collect();
+    let mut from = 0;
+    while let Some((start, end)) = find(&words[from..]).filter(|(start, end)| start < end) {
+        found.push((from + start, from + end));
+        from += end;
+    }
+    found.sort_unstable();
+    let (mut shown, mut at) = (String::new(), 0);
+    for (start, end) in &found {
+        // One that begins within the last is hidden with it.
+        if *start >= at {
+            shown.push_str(&words[at..*start]);
+            shown.push_str(SECRET);
+        }
+        at = at.max(*end);
+    }
+    shown.push_str(&words[at..]);
+    if find(&shown).is_some() || named_secret(&shown, known).is_some() {
+        shown = SECRET.to_string();
+    }
+    Shown {
+        hidden: shown != words,
+        words: shown,
+    }
+}
+
 fn named_secret(words: &str, known: &Known) -> Option<(usize, usize)> {
     known
         .secrets

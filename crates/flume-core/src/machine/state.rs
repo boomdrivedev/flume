@@ -46,7 +46,7 @@ pub trait Reads {
     fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<StandingRead>;
 }
 
-type Files<'a> = &'a dyn Reads;
+pub(crate) type Files<'a> = &'a dyn Reads;
 
 /// One run of a stage: its stage by its index, and its number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,7 +254,7 @@ impl std::ops::Deref for PlaceState {
 }
 
 /// The time of an event, zero where it reads as none.
-fn at(time: &str) -> Seconds {
+pub(crate) fn at(time: &str) -> Seconds {
     rfc3339_read(time).unwrap_or_default()
 }
 
@@ -337,7 +337,7 @@ fn whole(files: Files, words: &str, file: &Option<String>) -> String {
         .unwrap_or_else(|| words.to_string())
 }
 
-fn text(files: Files, of: &v10::Text) -> String {
+pub(crate) fn text(files: Files, of: &v10::Text) -> String {
     whole(files, &of.text, &of.full_text_file)
 }
 

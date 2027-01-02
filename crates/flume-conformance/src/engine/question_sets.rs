@@ -441,7 +441,7 @@ fn picks_that_nothing_takes(_: &()) -> Outcome {
 
 /// A person's sentence with a name that only looks like a secret, and with a
 /// path of a computer.
-const LOOKS_ALIKE: &str =
+pub(super) const LOOKS_ALIKE: &str =
     "The key is 3rd-Party-Logins2-And-TheRestOfThem99, as /home/ann/notes/keys.md says.\n  Keep  both.";
 
 fn signed_words_are_handed_on_whole(_: &()) -> Outcome {

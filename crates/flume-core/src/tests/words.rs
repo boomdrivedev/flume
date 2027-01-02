@@ -175,3 +175,30 @@ proptest! {
         prop_assert_eq!(&clean(&cleaned.words, &known).words, &cleaned.words);
     }
 }
+
+/// command-line's "A secret in what an agent was given": each secret hidden
+/// and all else as it stands, a path among it, and a run that only looks like
+/// a secret hidden unless a member signed the words.
+#[test]
+fn what_is_shown_hides_each_secret_and_keeps_the_rest() {
+    let (token, run) = (token(), "3rd-Party-Logins2-And-TheRestOfThem99");
+    let words = format!(
+        "see /home/ann/notes.md\n{token} then {SECRET_OF_A_START}\n\tand {token} again\n  {run} "
+    );
+    let rest = "see /home/ann/notes.md\n<secret> then <secret>\n\tand <secret> again\n  ";
+    let signed = hiding(&words, &known(), true);
+    assert_eq!(signed.words, format!("{rest}{run} "));
+    assert!(signed.hidden);
+    let unsigned = hiding(&words, &known(), false);
+    assert!(unsigned.words.starts_with(rest), "{}", unsigned.words);
+    assert!(!unsigned.words.contains("TheRestOfThem99"));
+    for signed in [true, false] {
+        let plain = "nothing to hide\n\tin /home/ann ";
+        let shown = hiding(plain, &known(), signed);
+        assert_eq!((shown.words.as_str(), shown.hidden), (plain, false));
+    }
+    assert!(
+        !hiding(run, &known(), true).hidden,
+        "a member let it through"
+    );
+}

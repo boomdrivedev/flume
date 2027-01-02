@@ -8,11 +8,12 @@ use flume_core::amendments::AmendmentStatus;
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
     ContextSourceStatus, CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus,
-    LastReadStatus, LaunchOrEnd, Listed, MessageState, MessageWaits, MessageWaitsUntil, OwnStatus,
-    OwnTaskStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus,
-    Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StageWait, StandingFound,
-    StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom,
-    UnreadPlace, WaitingPlace, WindowOutcome, Woke,
+    LastReadStatus, LaunchOrEnd, Listed, MessageKind, MessageState, MessageWaits,
+    MessageWaitsUntil, OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus,
+    RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus,
+    StageWait, StandingFound, StandingStatus, StartGiven, StreamControls, StreamOpened,
+    StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace, WaitingPlace, WindowOutcome, Woke,
+    SECRETS_HIDDEN,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, Amendment, AmendmentBy, AnswerHeld, BaseFrom, BindingHeld,
@@ -164,6 +165,7 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             lines.push(format!("the prompt {place}'s {stage} would be sent:"));
             lines.push(text.clone());
         }
+        Answer::Given(given) => lines.extend(given_lines(given)),
         Answer::Acted {
             act,
             place,
@@ -3624,6 +3626,53 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
             lines
         }
     }
+}
+
+/// What one start was given, each text whole under a line that says what it
+/// is, with one line first where a secret is hidden in any.
+fn given_lines(given: &StartGiven) -> Vec<String> {
+    let time = flume_seams::rfc3339_of;
+    let mut lines = vec![];
+    if given.secrets_hidden {
+        lines.push(SECRETS_HIDDEN.to_string());
+    }
+    let (place, stage, start) = (&given.place, &given.stage, given.start);
+    for session in &given.sessions {
+        let at = time(session.started_at);
+        lines.push(match session.resume {
+            0 => format!("start {start} of {place}'s {stage}, {at}"),
+            resume => format!("resume {resume} of start {start}, {at}"),
+        });
+        if session.standing_not_kept {
+            lines.push("an older Flume started it and kept no standing prompt of it".into());
+        }
+        if let Some(standing) = &session.standing {
+            lines.push("its standing prompt:".into());
+            lines.push(standing.clone());
+        }
+        lines.push(match session.sent_at {
+            Some(sent) => format!("its first prompt, sent {}:", time(sent)),
+            None => "its first prompt, never sent:".into(),
+        });
+        lines.push(session.text.clone());
+    }
+    for message in &given.messages {
+        let what = match message.kind {
+            MessageKind::Message => "a message",
+            MessageKind::Amendment => "an amendment",
+            MessageKind::Answer => "the answer to its question",
+            MessageKind::Typed => "typed in its terminal",
+        };
+        let from = message.from.as_ref();
+        let from = from.map_or(String::new(), |from| format!(" from {from}"));
+        let read = match message.read_at {
+            Some(read) => format!("read {}", time(read)),
+            None => "which the agent has not read".into(),
+        };
+        lines.push(format!("{what}{from}, {}, {read}:", time(message.at)));
+        lines.push(message.words.clone());
+    }
+    lines
 }
 
 /// What a drop took back of `count` versions that waited.
@@ -9968,6 +10017,64 @@ mod tests {
         let lines = agent_lines(&agent, "work", "change");
         let line = format!("    context.2 = {value} (from repository)");
         assert!(lines.contains(&line), "{lines:?}");
+    }
+
+    /// command-line's "A start for a person": each session's two prompts, then
+    /// each message, and the line on secrets only where one is hidden.
+    #[test]
+    fn what_a_start_was_given_in_the_persons_form() {
+        use flume_core::{MessageGiven, SessionGiven};
+        let session = |resume, standing: Option<&str>, text: &str| SessionGiven {
+            resume,
+            started_at: 0,
+            standing: standing.map(str::to_string),
+            standing_not_kept: resume == 1,
+            text: text.into(),
+            sent_at: (resume == 0).then_some(0),
+        };
+        let message = |kind, from: Option<&str>, words: &str, read_at| MessageGiven {
+            kind,
+            at: 60,
+            from: from.map(str::to_string),
+            words: words.into(),
+            read_at,
+        };
+        let mut given = StartGiven {
+            place: flume_seams::PlaceId::new("/r/places/fix--one"),
+            stage: "code".into(),
+            start: 2,
+            secrets_hidden: true,
+            sessions: vec![
+                session(0, Some("Every rule."), "Mend it."),
+                session(1, None, "Go on."),
+            ],
+            messages: vec![
+                message(MessageKind::Message, Some("ops"), "Hurry.", None),
+                message(MessageKind::Typed, None, "The lexer.", Some(60)),
+            ],
+        };
+        let at = "1970-01-01T00:0";
+        let due = [
+            "Secrets are hidden here. The agent got the whole text.".to_string(),
+            format!("start 2 of /r/places/fix--one's code, {at}0:00Z"),
+            "its standing prompt:".into(),
+            "Every rule.".into(),
+            format!("its first prompt, sent {at}0:00Z:"),
+            "Mend it.".into(),
+            format!("resume 1 of start 2, {at}0:00Z"),
+            "an older Flume started it and kept no standing prompt of it".into(),
+            "its first prompt, never sent:".into(),
+            "Go on.".into(),
+            format!("a message from ops, {at}1:00Z, which the agent has not read:"),
+            "Hurry.".into(),
+            format!("typed in its terminal, {at}1:00Z, read {at}1:00Z:"),
+            "The lexer.".into(),
+        ];
+        let shown = person(&Answer::Given(given.clone()));
+        assert_eq!(shown.trim_end(), due.join("\n"));
+        given.secrets_hidden = false;
+        let shown = person(&Answer::Given(given));
+        assert_eq!(shown.trim_end(), due[1..].join("\n"));
     }
 
     /// command-line's "For a person": the standing prompt ahead of the
