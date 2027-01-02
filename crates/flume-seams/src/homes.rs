@@ -311,7 +311,7 @@ pub const HOMES: &[Fact] = &[
     row(244, "EndOf.Stage", "start", Home::Drive, "StageStarted.run_number", ""),
     row(245, "EndOf.Stage", "state", Home::Drive, "StageEnded.outcome", ""),
     row(246, "EndOf.Stage", "quiet_from", Home::Drive, "StageStuck.quiet_since_at", "2"),
-    row(247, "EndOf.Stage", "answered", Home::Drive, "StageEnded.answer_count", "2"),
+    row(247, "EndOf.Stage", "answered", Home::Drive, "QuestionAsked.question_key", "2"),
     row(248, "EndOf.Stage", "end", Home::Drive, "StageEnded.end_number and its other fields, as the rows of StageEnd give them", "2"),
     row(249, "EndOf.Submission", "submit", Home::Drive, "SubmissionEnded.submission_number", "4"),
     row(250, "EndOf.Submission", "verdict", Home::Drive, "SubmissionEnded.outcome", "4"),

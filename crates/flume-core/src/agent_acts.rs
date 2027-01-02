@@ -11,7 +11,7 @@
 //! (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 
 use crate::joined::SharedState;
-use crate::machine::asks::requests::StoppedShort;
+use crate::machine::asks::requests::{Stopped, StoppedShort};
 use crate::machine::words::unsayable;
 use crate::open_sessions::open_question;
 use crate::prompt::{addressed, group_text, listed_names};
@@ -54,12 +54,17 @@ impl Engine {
     /// agent open for the answer until now and the start's `keep_open`,
     /// where the terminal its start opened in hands a running agent
     /// words, and records that time on the end; none is kept open
-    /// otherwise. A stop-short from an agent whose question is open takes
-    /// the place of that question, under a key of its own
+    /// otherwise. A stop-short from an agent whose question is open is that
+    /// question where it reads the same to a person, and nothing of it
+    /// changes (each-wait-of-a-place-on-its-caller-is-one-question). Any
+    /// other takes its place, under a key of its own
     /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
-    /// Where an answer to it is being taken, it first waits for the act
-    /// that handed the answer to record it, as [`Engine::once_answered`]
-    /// reads it, and is refused where the take still holds.
+    /// Where an answer to the open one is being taken, it first waits for
+    /// the act that handed the answer to record it, as
+    /// [`Engine::once_answered`] reads it, and any question is refused,
+    /// saying so, where the take still holds. The open question asked again is
+    /// refused too where it took its answer since this ask began, and is no
+    /// new one.
     pub fn needs(&self, identity: &str, secret: &str, words: &str, kind: StopKind) -> Answer {
         self.needs_to(identity, secret, words, kind, None)
     }
@@ -134,6 +139,12 @@ impl Engine {
         kind: StopKind,
         to: Option<&str>,
     ) -> Answer {
+        // The question that is open as its agent asks: an answer to it can be
+        // recorded from here on, before this ask is.
+        let asked_on = self.current_start(identity).and_then(|(held, index)| {
+            let open = open_question(&held, index)?;
+            Some(open.of.end_key())
+        });
         self.settle_attended();
         let Some((held, index)) = self.current_start(identity) else {
             return Answer::refused(format!(
@@ -218,17 +229,22 @@ impl Engine {
                 set,
                 kind,
                 addressee,
+                asked_on,
                 made,
                 group: start.group.clone(),
                 keep_open,
             },
         );
         match taken {
-            Ok(Some(true)) => {
+            Ok(Some(Stopped::Short)) => {
                 self.note_question(&id, &start.identity);
                 self.acted(Act::Needs, &id)
             }
-            Ok(_) => Answer::refused(format!("the stage of {identity} is not running")),
+            // What was noted of the question stays: the prompts typed to its
+            // agent since, and each answer that waits in its session.
+            Ok(Some(Stopped::Stands)) => self.acted(Act::Needs, &id),
+            Ok(Some(Stopped::Refused(why))) => Answer::refused(why),
+            Ok(None) => Answer::refused(format!("the stage of {identity} is not running")),
             Err(why) => {
                 let words = format!("nothing of {identity} was recorded: {why}");
                 self.log(&words);

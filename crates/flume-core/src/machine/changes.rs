@@ -535,7 +535,8 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
     let (Some(held), Some(start)) = (&was.start, &stage.start) else {
         return;
     };
-    // The same words asked again are a question of their own, by its count.
+    // Another question, or the same words asked after an answer, is one of its
+    // own, by its key's count.
     let why = |of: &StartHeld| of.hibernated.as_ref().map(|of| of.why);
     // A stage that hibernates for another reason hibernates anew.
     let anew = stage.state == StageState::Hibernating && why(held) != why(start);
@@ -592,11 +593,26 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
                     }
                     _ => None,
                 });
-                turn.stage_ended(index, state, end, last_words, start.answered);
+                let answers = answers_taken(next, &stage.name, start.n);
+                turn.stage_ended(index, state, end, last_words, answers);
             }
         }
         _ => {}
     }
+}
+
+/// How many answers the run `n` of `stage` took: no question that another
+/// took the place of, and none that a person asked back on.
+fn answers_taken(held: &HeldState, stage: &str, n: u32) -> usize {
+    let answered = held.ends.iter().filter(|end| {
+        let ours = matches!(&end.of, EndOf::Stage { stage: of, start, .. }
+            if of == stage && *start == n);
+        ours && end
+            .answer
+            .as_ref()
+            .is_some_and(|answer| !answer.asks_back())
+    });
+    answered.count()
 }
 
 /// The facts of a run's end that its `StageEnded` says.
@@ -1721,9 +1737,11 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
         }
     }
     // The words of the wait on the caller, before they were cut to what an
-    // event holds: worked out from the stage at each read.
+    // event holds: worked out from the stage at each read. Another question is
+    // the same move, and has words and a time of its own.
     if let (Some(held), Some(told)) = (&held.waiting, &mut told.waiting) {
-        if held.on.same_move(&told.on) {
+        let another = told.on.why == Waits::Answer && held.on.since != told.on.since;
+        if held.on.same_move(&told.on) && !another {
             told.on = held.on.clone();
         }
     }

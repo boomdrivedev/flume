@@ -789,7 +789,7 @@ pub(crate) fn asleep_asking(held: &HeldState) -> Option<(usize, String)> {
 /// yet.
 fn woken_told(question: &str) -> String {
     format!(
-        "{WOKEN_ASKING}for the messages below. Your question is still open, and nobody has answered it: {question}\n\nA message is no answer to it. Read the messages, and do what they ask where that needs no answer to your question. Where they change what you ask, ask it again, which takes the place of the open question. {TOLD_LAST}"
+        "{WOKEN_ASKING}for the messages below. Your question is still open, and nobody has answered it: {question}\n\nA message is no answer to it. Read the messages, and do what they ask where that needs no answer to your question. Where they change what you ask, ask it anew, which takes the place of the open question. {TOLD_LAST}"
     )
 }
 

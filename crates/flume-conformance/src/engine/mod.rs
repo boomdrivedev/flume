@@ -84,6 +84,7 @@ pub mod settling;
 pub mod stage_context;
 pub mod stage_runs;
 pub mod standing_prompt;
+pub mod standing_questions;
 pub mod standing_roles;
 pub mod start_integrity;
 pub mod starts;
@@ -187,6 +188,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(titles::scenarios());
     every.extend(stage_context::scenarios());
     every.extend(piece_rules::scenarios());
+    every.extend(standing_questions::scenarios());
     every.extend(typed_answers::scenarios());
     every
 }
