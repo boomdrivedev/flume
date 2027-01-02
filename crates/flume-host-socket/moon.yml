@@ -25,9 +25,9 @@ tasks:
   # whole suite. After schema-generated, whose program it builds again.
   test:
     deps: ['~:schema-generated']
-    script: 'cargo test -p flume-host-socket'
+    script: 'cargo test -p flume-host-socket --no-fail-fast 2>&1'
     inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, devenv]
+    tags: [check-contract, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:

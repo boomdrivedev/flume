@@ -14,7 +14,7 @@ tasks:
     inputs: ['src/**/*', 'public/**/*', 'astro.config.mjs', 'package.json', 'bun.lock', 'packages.nix', 'scripts/install.sh', 'tsconfig.json', '/devenv.nix', '/devenv.lock', '/.prototools']
     outputs: ['dist']
     deps: ['~:install']
-    tags: [check-fast, devenv]
+    tags: [check-contract, devenv]
   # In no layer: it checks nothing, and build runs it first.
   install:
     command: 'sh scripts/install.sh'

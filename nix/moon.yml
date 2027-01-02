@@ -24,7 +24,7 @@ tasks:
   test:
     script: 'sh nix/check.sh test'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/.moon/toolchains.yml', '/crates/**/*']
-    tags: [check-fast, devenv]
+    tags: [check-contract, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer and no gate: by hand, since it needs the nix daemon.
   build:
