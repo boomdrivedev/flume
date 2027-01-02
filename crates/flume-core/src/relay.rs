@@ -246,6 +246,7 @@ impl Engine {
                         if let Some(size) = relaying.size.take() {
                             let _ = relay.size(size.columns, size.rows);
                             relaying.last = None;
+                            relaying.unread_given = false;
                         }
                         if let Goes::Ends(ended) =
                             relaying.read(relay.as_mut(), terminal.as_ref(), identity, link)

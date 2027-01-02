@@ -237,9 +237,12 @@ impl RelayLink for PageLink {
             }
             match crate::commands::relay::said(opened) {
                 Ok(next) => {
-                    if matches!(next, RelayNext::Typed(_)) {
-                        self.pace.keyed = Some(Instant::now());
+                    // An ask for a size is answered as soon as the keys are,
+                    // and by no screen that was read before it.
+                    if matches!(next, RelayNext::Sized(_)) {
+                        self.pace.held = None;
                     }
+                    self.pace.keyed = Some(Instant::now());
                     return next;
                 }
                 Err(why) => {
@@ -484,6 +487,28 @@ mod tests {
         assert_eq!(page.line().unwrap()["unread"], TOO_LARGE);
         assert!(link.give(&RelayLine::Untyped("no".into())));
         assert_eq!(page.line().unwrap()["untyped"], "no");
+    }
+
+    /// A screen that waits when a size is asked for does not go after it:
+    /// the one read after the ask does, as soon as the page has drawn the
+    /// last, and within the time between two screens.
+    #[test]
+    fn a_size_is_answered_by_a_screen_read_after_it() {
+        let (mut link, mut page) = linked(1000);
+        assert!(link.give(&screen("one")));
+        assert_eq!(page.line().unwrap()["screen"], "one");
+        assert!(link.give(&screen("before")));
+        page.say(r#"{"size":{"columns":120,"rows":40}}"#);
+        let size = flume_core::SizeAsked {
+            columns: 120,
+            rows: 40,
+        };
+        assert_eq!(link.next(Duration::from_secs(1)), RelayNext::Sized(size));
+        page.say(r#"{"seen":0}"#);
+        assert_eq!(link.next(Duration::from_secs(1)), RelayNext::Tick);
+        assert!(page.frame().is_none(), "a screen read before the ask went");
+        assert!(link.give(&screen("one")));
+        assert_eq!(page.line().unwrap()["screen"], "one");
     }
 
     /// The offer goes before the first line, once.

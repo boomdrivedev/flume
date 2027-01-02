@@ -168,6 +168,46 @@ fn typed(object: &serde_json::Map<String, Value>) -> Result<Typed, String> {
 mod tests {
     use super::*;
 
+    /// How a flume before `size` read a line of its caller's or
+    /// of a page's: as its own code did, word for word but for its refusal.
+    fn older_typed(line: &str) -> Result<Typed, String> {
+        let no_input = || "no input".to_string();
+        let read: Value = serde_json::from_str(line).map_err(|_| no_input())?;
+        let Some(object) = read.as_object().filter(|object| object.len() == 1) else {
+            return Err(no_input());
+        };
+        if let Some(text) = object.get("text") {
+            return text
+                .as_str()
+                .map(|text| Typed::Text(text.to_string()))
+                .ok_or_else(no_input);
+        }
+        let Some(keys) = object.get("keys").and_then(Value::as_array) else {
+            return Err(no_input());
+        };
+        keys.iter()
+            .map(|key| {
+                key.as_str()
+                    .ok_or_else(no_input)
+                    .and_then(|name| name.parse::<Key>())
+            })
+            .collect::<Result<Vec<Key>, String>>()
+            .map(Typed::Keys)
+    }
+
+    /// An older flume types nothing of an ask for a size, and answers it
+    /// as a line that is no input, after which its relay goes on.
+    #[test]
+    fn an_older_flume_takes_no_size_for_input() {
+        let ask = r#"{"size":{"columns":120,"rows":40}}"#;
+        assert!(said(ask).is_ok());
+        assert_eq!(older_typed(ask), Err("no input".into()));
+        assert_eq!(
+            older_typed(r#"{"text":"yes"}"#),
+            Ok(Typed::Text("yes".into()))
+        );
+    }
+
     #[test]
     fn a_line_of_input_read_as_text_keys_or_why_not() {
         let typed = |line: &str| match said(line) {
