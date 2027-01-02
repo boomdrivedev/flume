@@ -43,8 +43,8 @@ setup = "proto"
 [branches."bolt/*"]
 required = [
   "#check-static",
-  # A bolt's slow tests run elsewhere before it goes to main, and main still
-  # asks for them.
+  # A bolt's slow tests run elsewhere before it goes to main. main runs the
+  # tools' tests after the merge.
   # "#check-fast",
   # "#check-tools",
   "#check-openspec",
@@ -65,7 +65,6 @@ remote = "origin"
 required = [
   "#check-static",
   "#check-fast",
-  "#check-tools",
   "#check-openspec",
   # Off since 30 December 2026, until GitHub's jobs run the newer Sluice.
   # Then they come back here, all together.
@@ -74,6 +73,8 @@ required = [
   # main held each commit: the executor above gives a check localhost alone.
   # "root:pins",
 ]
+# The slow tests run at each merged commit, and no merge waits for them.
+after_merge = ["#check-tools"]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
 parallel = 2
