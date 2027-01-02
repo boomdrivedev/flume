@@ -82,11 +82,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: what_each_start_was_given,
         },
         Scenario {
-            name: "place relay: a place whose agent has ended (221) is relayed for what its starts were given alone: a line that says so, each start asked for, no input typed and no terminal asked",
-            cites: &["221"],
-            run: an_ended_places_starts,
-        },
-        Scenario {
             name: "place relay: a relay (221) asks the terminal for the newest size its caller asked for, once a tick, and its next screen says the size that holds, given or not",
             cites: &["221", "222"],
             run: the_newest_size_is_asked_for,
@@ -523,47 +518,6 @@ fn the_caller_closes(_: &()) -> Outcome {
         "the lines it took"
     );
     ensure_eq!(full.asked.len(), 1, "the link asked for its next once");
-    Ok(())
-}
-
-fn an_ended_places_starts(_: &()) -> Outcome {
-    let world = World::new();
-    let (id, code) = a_live_fix(&world)?;
-    let prompt = world.prompt(&id, &code);
-    world.terminal.set_state(&code, AgentState::Stopped);
-    world.settle(&id);
-    let held = world.held(&id).ok_or("no held state")?;
-    let store = flume_core::drive::store_id(held.trace.as_ref()).ok_or("no trace")?;
-    ensure_eq!(
-        world.engine().relay_stands(&held.place.drive, &store),
-        RelayStands::Ended(id.clone()),
-        "how the place stands"
-    );
-    world.terminal.log.clear();
-    let mut link = Script::new(vec![
-        Step::Next(RelayNext::Given(GivenAsked {
-            stage: "code".into(),
-            start: 1,
-        })),
-        typed(Typed::Text("yes".into())),
-        tick(),
-    ]);
-    world.engine().relay_ended(&id, &mut link);
-    let [RelayLine::Ended(_), RelayLine::Given(GivenLine::Given(given)), RelayLine::Untyped(_)] =
-        link.given.as_slice()
-    else {
-        return Err(format!("the lines: {:?}", link.given));
-    };
-    ensure_eq!(
-        Some(given.sessions[0].text.clone()),
-        prompt,
-        "the start's prompt"
-    );
-    ensure!(
-        world.terminal.log.of("relay").is_empty(),
-        "a terminal was asked: {:?}",
-        world.terminal.log.calls()
-    );
     Ok(())
 }
 

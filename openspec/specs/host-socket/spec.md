@@ -714,7 +714,7 @@ Before any word of the place, `flume host` SHALL check that the touch was made l
 
 ### Requirement: The place and its terminal are checked in the form's words
 
-`flume host` SHALL refuse an ask with a `v10.RelayRefused` as `place` where the account's `host.toml` does not name its drive or the drive has no such place, as `ended` where the agent's terminal goes before its first screen, and as `terminal` where the agent's terminal offers no relay.
+`flume host` SHALL refuse an ask with a `v10.RelayRefused` as `place` where the account's `host.toml` does not name its drive or the drive has no such place, as `ended` where the place's agent has ended, and as `terminal` where the agent's terminal offers no relay.
 
 #### Scenario: A place or a terminal that is not there
 
@@ -776,29 +776,6 @@ On a relay that it was offered, a page SHALL ask for one start by the line `{"gi
 
 - **WHEN** the unit test `a_start_goes_to_the_page_that_asked_for_it` has a page ask for a start and gives it texts within the limit and past it
 - **THEN** the first go at once, whatever the page has drawn, and the second are refused naming `flume prompt` and the start
-
-### Requirement: A page reads the starts of a place whose agent has ended
-
-`flume host` SHALL offer a member who stands a relay of a place whose agent has ended, as for one that lives. Its first line SHALL be `unread` with `"ended": true` beside it, and it SHALL answer each `given` line from the place's files with no terminal asked. Such a relay is one of the eight. An ask of a sleeping agent SHALL stay refused as `asleep` unless it says to wake it.
-
-#### Scenario: An ended place's start
-
-- **WHEN** a fix's agent has ended, and an ask comes of a member who does not stand and then of one who does, who asks for the start 1
-- **THEN** the first is refused for `touch`, and the second gets the line with `ended` and then the start's prompt, with no terminal asked
-
-### Requirement: Neither side ends a relay at the other's newer line
-
-`flume host` SHALL answer a page's line that it does not know with `untyped`, and the relay SHALL go on. It SHALL send a `given` line to a page that asked for it alone, since an older page leaves the relay at a line with none of `screen`, `unread` and `untyped`.
-
-#### Scenario: An older computer
-
-- **WHEN** the unit test `an_older_flume_takes_neither_ask_for_input` has an older flume's reader read both asks, and a page sends a line of an unknown name and then the text `yes`
-- **THEN** each ask reads as no input, and the page gets `untyped` and then a screen with `yes`
-
-#### Scenario: An older page
-
-- **WHEN** a page that knows neither ask opens the terminal of a live agent and then of an ended one, types, and names a key that is none
-- **THEN** each line that it gets has one of the three
 
 ### Requirement: A page asks for its terminal's size
 

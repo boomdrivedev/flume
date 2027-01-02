@@ -458,9 +458,6 @@ struct Asking {
 /// A relay that every check let through.
 struct Ready {
     place: PlaceId,
-    /// Whether an agent of the place lives, whose terminal is relayed. Else
-    /// what its starts were given is read alone.
-    live: bool,
     ends_at: i64,
     offer: String,
     ways: (Sealing, Opening),
@@ -533,16 +530,16 @@ impl Asking {
         .map_err(|_| Refused::Place)
     }
 
-    /// The place, and whether an agent of it lives, woken first where it
-    /// sleeps and the ask says so, with none of the member's words. A
-    /// question that it waits on stays open
+    /// The place whose agent lives, woken first where it sleeps and the ask
+    /// says so, with none of the member's words. A question that it waits on
+    /// stays open
     /// (a-resume-goes-on-with-the-hibernating-stages-own-session,
     /// words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
-    async fn live(&self) -> Result<(PlaceId, bool), Refused> {
+    async fn live(&self) -> Result<PlaceId, Refused> {
         let asleep = match self.place().await? {
-            RelayStands::Live(place) => return Ok((place, true)),
+            RelayStands::Live(place) => return Ok(place),
             RelayStands::NoPlace => return Err(Refused::Place),
-            RelayStands::Ended(place) => return Ok((place, false)),
+            RelayStands::Ended(_) => return Err(Refused::Ended),
             RelayStands::Asleep(_) if !self.asked.wake => return Err(Refused::Asleep),
             RelayStands::Asleep(place) => place,
         };
@@ -557,7 +554,7 @@ impl Asking {
         }
         // A session that waits for room has not woken yet.
         match self.place().await? {
-            RelayStands::Live(place) => Ok((place, true)),
+            RelayStands::Live(place) => Ok(place),
             _ => Err(Refused::Wake),
         }
     }
@@ -612,10 +609,9 @@ impl Asking {
         let ways = key
             .agree(&offer.key, &signed.context)
             .ok_or(Refused::Touch)?;
-        let (place, live) = self.live().await?;
+        let place = self.live().await?;
         Ok(Ready {
             place,
-            live,
             ends_at,
             offer: relay_frame(
                 v10::RelayOffered::NAME,
@@ -657,18 +653,8 @@ impl Asking {
         let cores = self.relays.cores.clone();
         let relaying = crate::resident::core(&self.tasks, move || {
             let _room = room;
-            // What ended it, none where the core refused it.
-            let ended = cores().map(|core| {
-                if !ready.live {
-                    core.relay_ended(&ready.place, &mut link);
-                    return Some(RelayEnded::Caller);
-                }
-                match core.relay(&ready.place, &mut link) {
-                    Answer::Relayed { ended, .. } => Some(ended),
-                    _ => None,
-                }
-            });
-            (ended.ok().flatten(), link.offer.is_none())
+            let answer = cores().map(|core| core.relay(&ready.place, &mut link));
+            (answer, link.offer.is_none())
         });
         let standing = async {
             loop {
@@ -683,18 +669,24 @@ impl Asking {
             ran = relaying => ran,
             () = standing => return None,
         };
-        let (ended, offered) = ran.unwrap_or((None, true));
+        let (answer, offered) = ran.unwrap_or_else(|why| (Err(why), true));
         if !offered {
             // A terminal that went before its first read has ended.
-            let reason = match ended {
-                Some(_) => Refused::Ended,
-                None => Refused::Terminal,
+            let reason = match answer {
+                Ok(Answer::Relayed { .. }) => Refused::Ended,
+                _ => Refused::Terminal,
             };
             return Some(refused_frame(relay, reason));
         }
-        let reason = match (self.verdict.reason(), ended) {
+        let reason = match (self.verdict.reason(), answer) {
             (Some(reason), _) => reason,
-            (None, Some(RelayEnded::Caller)) => return None,
+            (
+                None,
+                Ok(Answer::Relayed {
+                    ended: RelayEnded::Caller,
+                    ..
+                }),
+            ) => return None,
             (None, _) => End::Gone,
         };
         Some(ended_frame(relay, reason))

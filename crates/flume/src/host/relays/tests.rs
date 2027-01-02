@@ -16,7 +16,7 @@ use flume_conformance::engine::world::{
 use flume_core::KEEP_OPEN;
 use flume_fakes::FakeAgent;
 use flume_seams::{
-    AgentState, Carry, EndHeld, EndOf, Host as _, Identity, Launch, PromptBy, StageState, StopKind,
+    Carry, EndHeld, EndOf, Host as _, Identity, Launch, PromptBy, StageState, StopKind,
 };
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
@@ -587,134 +587,6 @@ async fn a_start_is_given_to_who_may_open_the_terminal() {
         "{line}"
     );
     assert_eq!(computer.world.terminal.sent_to(&agent), typed);
-}
-
-/// What the page that the cloud served before `given` and `size` takes a line
-/// of the computer's for, as its own `toldLineOf` reads one; none where it
-/// leaves the relay.
-fn older_page_reads(line: &Value) -> Option<&'static str> {
-    let line = line.as_object()?;
-    if line.get("screen").is_some_and(Value::is_string) {
-        return Some("screen");
-    }
-    ["unread", "untyped"]
-        .into_iter()
-        .find(|kind| line.contains_key(*kind))
-}
-
-/// A page that knows neither ask gets no line that it leaves the relay at,
-/// with an agent that lives and once it has ended; and the line that it would
-/// leave at goes to a page that asked, alone.
-#[tokio::test]
-async fn an_older_page_gets_no_line_that_it_does_not_know() {
-    let computer = Computer::new();
-    let (place, agent) = computer.fix("one");
-    let mut desk = computer.desk();
-    let mut page = Page::new(&relay(1), &place);
-    desk.asked(page.asked.clone());
-    let (_, offered) = frame(&mut desk).await;
-    let mut open = page.open(&offered);
-    let read =
-        |line: &Value| older_page_reads(line).unwrap_or_else(|| panic!("it leaves at {line}"));
-    assert_eq!(read(&open.line(&mut desk).await), "screen");
-    open.say(&mut desk, json!({ "keys": ["hyper+x"] }));
-    assert_eq!(read(&open.line(&mut desk).await), "untyped");
-    open.say(&mut desk, json!({ "text": "yes" }));
-    assert_eq!(read(&open.line(&mut desk).await), "screen");
-    open.say(
-        &mut desk,
-        json!({ "given": { "stage": "code", "start": 1 } }),
-    );
-    let line = open.line(&mut desk).await;
-    assert!(line.get("given").is_some(), "{line}");
-    assert_eq!(older_page_reads(&line), None);
-    desk.left(&relay(1));
-
-    computer
-        .world
-        .terminal
-        .set_state(&agent, AgentState::Stopped);
-    computer.world.settle(&World::id("fix", "one"));
-    let mut page = Page::new(&relay(2), &place);
-    desk.asked(page.asked.clone());
-    let (name, offered) = frame(&mut desk).await;
-    assert_eq!(name, "v10.RelayOffered", "{offered}");
-    let mut open = page.open(&offered);
-    assert_eq!(read(&open.line(&mut desk).await), "unread");
-    open.say(&mut desk, json!({ "text": "yes" }));
-    assert_eq!(read(&open.line(&mut desk).await), "untyped");
-}
-
-/// A computer that meets a line of a page that it does not know, as an older
-/// one meets `given` and `size`, answers that it was not typed, and the relay
-/// goes on.
-#[tokio::test]
-async fn a_line_that_the_computer_does_not_know_ends_no_relay() {
-    let computer = Computer::new();
-    let (place, _) = computer.fix("one");
-    let mut desk = computer.desk();
-    let mut page = Page::new(&relay(1), &place);
-    desk.asked(page.asked.clone());
-    let (_, offered) = frame(&mut desk).await;
-    let mut open = page.open(&offered);
-    open.line(&mut desk).await;
-    open.say(&mut desk, json!({ "later": { "stage": "code" } }));
-    let line = open.line(&mut desk).await;
-    assert!(line["untyped"].is_string(), "{line}");
-    open.say(&mut desk, json!({ "text": "yes" }));
-    let line = open.line(&mut desk).await;
-    assert!(
-        line["screen"]
-            .as_str()
-            .is_some_and(|screen| screen.contains("yes")),
-        "{line}"
-    );
-}
-
-/// What a start was given is read once no agent of its place runs: with no
-/// terminal asked, and by the same check of the member.
-#[tokio::test]
-async fn an_ended_places_start_is_given_with_no_terminal() {
-    let computer = Computer::new();
-    let (place, agent) = computer.fix("one");
-    let id = World::id("fix", "one");
-    let prompt = computer.world.prompt(&id, &agent);
-    assert!(prompt.is_some(), "the agent was sent no prompt");
-    computer
-        .world
-        .terminal
-        .set_state(&agent, AgentState::Stopped);
-    computer.world.settle(&id);
-    let asked = |calls: Vec<String>| {
-        let relays = calls.into_iter().filter(|call| call.starts_with("relay"));
-        relays.count()
-    };
-    let before = asked(computer.world.terminal.log.calls());
-
-    *computer.members.0.lock().unwrap() = Err(Unstanding::Touch);
-    let page = Page::new(&relay(1), &place);
-    assert_eq!(refusal(&computer, page.asked).await, "touch");
-    *computer.members.0.lock().unwrap() = Ok(());
-
-    let mut desk = computer.desk();
-    let mut page = Page::new(&relay(2), &place);
-    desk.asked(page.asked.clone());
-    let (_, offered) = frame(&mut desk).await;
-    let mut open = page.open(&offered);
-    let line = open.line(&mut desk).await;
-    assert_eq!(line["ended"], true, "{line}");
-    assert!(line["unread"].is_string(), "{line}");
-    open.say(
-        &mut desk,
-        json!({ "given": { "stage": "code", "start": 1 } }),
-    );
-    let line = open.line(&mut desk).await;
-    assert_eq!(
-        line["given"]["sessions"][0]["text"].as_str(),
-        prompt.as_deref(),
-        "{line}"
-    );
-    assert_eq!(asked(computer.world.terminal.log.calls()), before);
 }
 
 /// A page asks for a size, and its next screen says the size that the

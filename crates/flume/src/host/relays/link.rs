@@ -196,13 +196,13 @@ impl PageLink {
 impl RelayLink for PageLink {
     /// A screen, or a read that was not answered, takes the place of the
     /// one held and goes once it can; an input not typed, and what a start
-    /// was given or that the place has ended, go at once.
+    /// was given, go at once.
     fn give(&mut self, line: &RelayLine) -> bool {
         if !self.offered() {
             return false;
         }
         match line {
-            RelayLine::Untyped(_) | RelayLine::Given(_) | RelayLine::Ended(_) => self.send(line),
+            RelayLine::Untyped(_) | RelayLine::Given(_) => self.send(line),
             RelayLine::Screen(_) | RelayLine::Unread(_) => {
                 self.pace.held = Some(line.clone());
                 self.flush()
