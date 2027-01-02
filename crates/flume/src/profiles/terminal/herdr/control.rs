@@ -114,7 +114,7 @@ impl Shared {
         }
         let looked = Instant::now();
         // One that herdr ended is made again.
-        let mut control = match held.take() {
+        let control = match held.take() {
             Some(held) if !matches!(held.control.said(), Said::Closed(_)) => {
                 let mut control = held.control;
                 control.resize(columns, rows)?;
