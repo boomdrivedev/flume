@@ -1,11 +1,14 @@
-# The layers, one tag on each check:
-#   check-static  reads only what a change declares; carried beside
-#                 check-fast
-#   check-fast    each project's format, lint and tests
-#   check-openspec  the specs and the open changes, by root:openspec
-#   check-tools   the profiles against the pinned tools, by main's gate alone
-#   check-live    the walkthroughs with the pinned Claude Code, by hand,
-#                 outside the sandbox
+# The layers, a tag on each check for what it touches:
+#   check-static        reads files alone and runs none of flume
+#   check-unit          one rule of the logic
+#   check-subcutaneous  flume's own parts together over stand-ins
+#   check-contract      our side against another tool's real program
+#   check-e2e           the whole program from outside
+#   check-live          the walkthroughs with the pinned Claude Code, by hand,
+#                       outside the sandbox
+# A task that runs two kinds of test carries both tags. check-fast, check-tools
+# and check-openspec stand beside a layer only where [place] of
+# .config/sluice.toml names them; no gate asks for them.
 # devenv stands beside a layer where a task needs the devenv shell.
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 

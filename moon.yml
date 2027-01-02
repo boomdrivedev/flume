@@ -35,16 +35,15 @@ tasks:
       - '!/site/flume-site.tar.gz'
       - '/devenv.nix'
       - '/devenv.lock'
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # The licence of each crate the build resolves, against deny.toml.
   lint:
     command: 'cargo deny --locked --workspace --config deny.toml check licenses'
     inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
-  # The drawing of the structure: its references, its layout and its format. In
-  # check-static alone, since GitHub's machines have no LikeC4.
+  # The drawing of the structure: its references, its layout and its format.
   lint-structure:
     script: 'check-structure'
     inputs: ['/structure/**/*', '/devenv.nix', '/devenv.lock']
@@ -85,34 +84,34 @@ tasks:
       - '!/site/flume-site.tar.gz'
       - '/devenv.nix'
       - '/devenv.lock'
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   marketplace:
     command: 'bash check-marketplace.sh'
     inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/plugin.json', '/check-marketplace.sh', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # Reads the history and the tags, which are no inputs, so it never replays.
   release:
     command: 'sh check-release.sh'
     inputs: ['/.config/timber.toml', '/.github/workflows/**/*', '/nix/moon.yml', '/site/moon.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true, cache: false}
   release-cases:
     command: 'sh check-release-cases.sh'
     inputs: ['/.config/timber.toml', '/.github/workflows/**/*', '/nix/moon.yml', '/site/moon.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, devenv]
+    tags: [check-unit, check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # The specs and each open change, by the program that plugin-openspec gives.
   # devenv's files pin it and openspec.
   openspec:
     command: 'check-openspec'
     inputs: ['/openspec/**/*', '/devenv.nix', '/devenv.yaml', '/devenv.lock']
-    tags: [check-openspec]
+    tags: [check-static, check-openspec]
     options: {runFromWorkspaceRoot: true}
   # Each commit that flume takes of another repository of the family is on that
   # repository's main (each-pin-on-main-is-on-its-dependency-channel). It asks
-  # GitHub, and has no layer's tag, which a bolt requires too: main alone asks for
+  # GitHub, and has no layer's tag: main alone asks for
   # it, by its name. A commit that main held stays held, so a pass replays.
   pins:
     command: 'headwater check'
@@ -155,12 +154,12 @@ tasks:
       - '!/result/**/*'
       - '!/.structure/**/*'
       - '!/site/node_modules/**/*'
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # Each commit since the last v* tag, under cliff.toml's require_conventional.
   # cliff.toml is its input. The history it reads too is none, so it never replays.
   commits:
     command: "git-cliff --offline --unreleased --use-branch-tags --tag-pattern '^v[0-9]' --output /dev/null"
     inputs: ['/cliff.toml']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true, cache: false}

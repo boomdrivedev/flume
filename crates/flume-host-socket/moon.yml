@@ -8,18 +8,18 @@ tasks:
   format:
     command: 'cargo fmt --check -p flume-host-socket'
     inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p flume-host-socket --all-targets -- -D warnings'
     inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Fails where src/generated/ is not, byte for byte, what weir writes now.
   schema-generated:
     command: 'cargo run --quiet --locked -p flume-host-socket --example schema-generated'
     inputs: ['/crates/flume-host-socket/Cargo.toml', '/crates/flume-host-socket/src/**/*', '/crates/flume-host-socket/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # A script, to which moon passes no argument after `--`, so it always runs the
   # whole suite. After schema-generated, whose program it builds again.
@@ -27,7 +27,7 @@ tasks:
     deps: ['~:schema-generated']
     script: 'cargo test -p flume-host-socket'
     inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, devenv]
+    tags: [check-unit, check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:

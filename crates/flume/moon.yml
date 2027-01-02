@@ -5,40 +5,40 @@ layer: 'application'
 dependsOn: [events, host-socket, seams, core, fakes, conformance]
 
 # cargo writes the binary again at each build, so each task that builds it
-# beside `test` has a target folder of its own: main's gate runs `test` and
-# `tools` at once, and `tools` builds it with another feature.
+# beside `test` has a target folder of its own: `test` and `tools` may
+# run at once, and `tools` builds it with another feature.
 tasks:
   format:
     command: 'cargo fmt --check -p flume'
     inputs: ['/crates/flume/**/*', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p flume --all-targets --all-features -- -D warnings'
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # A script, to which moon passes no argument after `--`, so it always runs the
   # whole suite.
   test:
     script: 'cargo test -p flume'
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, devenv]
+    tags: [check-unit, check-subcutaneous, check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:
     command: 'cargo test -p flume'
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
-  # The profiles against the real programs, which main's gate requires and a
-  # bolt's doesn't. tests/pinned.sh fails it where a program is not the tree's.
+  # The profiles against the real programs, which no merge waits for and the
+  # preset asks for before stable. tests/pinned.sh fails it where a program is not the tree's.
   # These tests wait on sessions rather than on a processor, so they run all at
   # once, not at the share of the cores a sluice run is handed.
   tools:
     script: 'unset RUST_TEST_THREADS; sh tests/pinned.sh boom claude codex herdr rex sluice && cargo test -p flume --features tools --test tools'
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/tests/pinned.sh', '/plugins/herdr/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: 'target/tools'}
-    tags: [check-tools, devenv]
+    tags: [check-contract, check-e2e, check-tools, devenv]
     options: {runFromWorkspaceRoot: true}
   live:
     command: 'cargo test -p flume --features live --test live -- --nocapture'

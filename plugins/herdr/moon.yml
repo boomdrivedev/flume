@@ -7,18 +7,18 @@ tasks:
   manifest:
     command: 'sh tests/manifest.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/manifest.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-fast, check-static]
+    tags: [check-static]
   lint:
     command: 'shellcheck -x bin/startup.sh bin/places.sh bin/open.sh lib/common.sh lib/procs.sh tests/run.sh tests/test.sh tests/manifest.sh tests/install.sh tests/config.sh tests/fake/herdr tests/fake/flume'
     inputs: ['bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-fast, check-static, devenv]
+    tags: [check-static, devenv]
   # A script, to which moon passes no argument after `--`, so it always runs the
   # whole suite.
   test:
     script: 'sh tests/test.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-fast]
+    tags: [check-subcutaneous, check-fast]
   install:
     script: 'sh ../../tests/pinned.sh herdr && sh tests/install.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/install.sh', 'tests/config.sh', '/tests/pinned.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-tools, devenv]
+    tags: [check-contract, check-tools, devenv]

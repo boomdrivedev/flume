@@ -277,7 +277,7 @@ In a session flume started, `flume hook status-line` SHALL print, on one line, t
 
 ### Requirement: The engine the module rests on pinned to the release the tree holds
 
-The plugin SHALL keep the engine types the pinned Claude Code writes, a `check-fast` task SHALL fail where they differ from the pinned release's, and its modules and tests SHALL be typed against them, so `$.ui.status`, `$.clock.every`, `$.process.run`, `$.env.get`, `session.measure` with its `changed` and `rateLimits`, and the other events the module registers on are the pinned release's (C.4; core.22, core.39).
+The plugin SHALL keep the engine types the pinned Claude Code writes, a `check-contract` task SHALL fail where they differ from the pinned release's, and its modules and tests SHALL be typed against them, so `$.ui.status`, `$.clock.every`, `$.process.run`, `$.env.get`, `session.measure` with its `changed` and `rateLimits`, and the other events the module registers on are the pinned release's (C.4; core.22, core.39).
 
 #### Scenario: A release that moves the engine
 

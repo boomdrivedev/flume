@@ -40,14 +40,10 @@ setup = "proto"
 
 # site:release too, so a bolt's version carries the files a version of main
 # does.
+# What .config/policy.toml's preset asks of a bolt, and of main below.
 [branches."bolt/*"]
 required = [
   "#check-static",
-  # A bolt's slow tests run elsewhere before it goes to main, and main still
-  # asks for them.
-  # "#check-fast",
-  # "#check-tools",
-  "#check-openspec",
   # Off since 30 December 2026, until GitHub's jobs run the newer Sluice.
   # Then they come back here, all together.
   # "site:release",
@@ -64,9 +60,8 @@ remote = "origin"
 [branches.main]
 required = [
   "#check-static",
-  "#check-fast",
-  "#check-tools",
-  "#check-openspec",
+  "#check-unit",
+  "#check-subcutaneous",
   # Off since 30 December 2026, until GitHub's jobs run the newer Sluice.
   # Then they come back here, all together.
   # "site:release",

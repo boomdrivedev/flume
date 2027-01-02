@@ -41,14 +41,16 @@ context: |
   pages' writers run and no check does (no-task-reads-markdown). Every
   tool runs through the shell, one command at a time: devenv shell --
   <command>. Each check is a moon task tagged with its layer; CLAUDE.md
-  names the layers, and check-fast runs in seconds. Every crate, every
+  names the layers. Every crate, every
   directory under plugins/, and site/ is a moon project of its own in
   .moon/workspace.yml (each-part-is-a-moon-project), and every tool a
   task runs is the version the tree pins (tools-at-their-pinned-versions).
   sluice gates every merge into a bolt and onto main on the tasks tagged
-  check-static and check-openspec, the last the specs and the open
-  changes by plugin-openspec's program, and a merge onto main on
-  check-fast and check-tools too; check-live is run by hand. treefmt
+  check-static, the specs and the open changes by plugin-openspec's
+  program among them, and a merge onto main on check-unit and
+  check-subcutaneous too, as .config/policy.toml's preset asks;
+  check-contract and check-e2e wait for stable, and check-live is run by
+  hand. treefmt
   fails on a tracked file no formatter claims and no exclude names
   (treefmt.nix).
 
@@ -67,7 +69,7 @@ rules:
     - "The design holds no proof list of any name, no *Proof in dev*, no *Proof on real work*: a change is proved by flume's checks, named task by task."
   tasks:
     - "Each task says what must be true and names the narrowest check that shows that task done: one test by name, run as `devenv shell -- cargo test -p <crate> <test>` with the features and target its crate's moon task gives, where a test shows it; else one project's task, its tests or the lint of what the task touched, run as `sluice exec <base> -- moon run <project>:<task>`, `<base>` written as is for the branch the place running it was cut from and lands on, as CLAUDE.md's Checks has it, never `main` or another branch's name. No task is a step done by hand, a deploy or work after the landing."
-    - "A task that adds a crate adds it to the cargo workspace's `members`, and a task that adds a crate or a directory under plugins/ adds it as a moon project of its own in .moon/workspace.yml, with its language declared and check-fast tasks that validate, lint and test it, one task per check, each tagged with its layer and declaring its inputs, /devenv.nix, /devenv.lock and /.prototools among them (each-part-is-a-moon-project, one-task-per-check)."
+    - "A task that adds a crate adds it to the cargo workspace's `members`, and a task that adds a crate or a directory under plugins/ adds it as a moon project of its own in .moon/workspace.yml, with its language declared and tasks that validate, lint and test it, one task per check, each tagged with its layer and declaring its inputs, /devenv.nix, /devenv.lock and /.prototools among them (each-part-is-a-moon-project, one-task-per-check)."
     - "A task that adds a tool pins its version in devenv.nix or .prototools, never a range, and runs it from there in every task (tools-at-their-pinned-versions)."
     - "A task that adds a file type has treefmt.nix claim it with a formatter or name it in an exclude, with its reason, in the same task (each-tracked-file-has-a-formatter)."
     - "No task runs the repository's whole checks, `sluice exec <base>` or a layer of them, and no task checks a task group or the projects the change touches: a group is a heading, for reading, and the change's verify runs the repository's whole checks once, before sluice runs its gate at the merge (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify)."
