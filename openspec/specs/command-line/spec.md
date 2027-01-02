@@ -1293,12 +1293,12 @@ Each prompt that `flume prompt --start` gives SHALL have its parts in their orde
 
 ### Requirement: flume prompt --start gives each message that came after the prompt
 
-`flume prompt --start` SHALL give each message and amendment that the start's agent was told of, each answer handed to its session, and each prompt typed in its terminal that the agent took as its answer. Each SHALL have its time, its sender where that is known, and when the agent read it. What a prompt carried SHALL stand in the prompt and among no messages.
+`flume prompt --start` SHALL give each message and amendment that the start's agent was told of, each answer handed to its session, and each prompt typed in its terminal that the agent took as its answer. Each SHALL have its time, its sender where that is known, and when the agent read it. An amendment SHALL stand with the words that the agent's inbox gives: its new words, its claims and what to change, whole. What a prompt carried SHALL stand in the prompt and among no messages.
 
 #### Scenario: What came after the start
 
 - **WHEN** the engine scenarios "given starts: a message and an answer after the start" and "given starts: an amendment is a message of one start and in the prompt of the next" send an agent a message, an answer and an amendment
-- **THEN** each stands among the start's messages, the message with its time, its sender and when it was read, and the next start's prompt holds the amendment, which is none of its messages
+- **THEN** each stands among the start's messages, the message with its time, its sender and when it was read and the amendment with its new words, and the next start's prompt holds the amendment, which is none of its messages
 
 ### Requirement: flume prompt --start says what it does not hold
 

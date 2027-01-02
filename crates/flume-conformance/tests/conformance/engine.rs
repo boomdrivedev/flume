@@ -175,6 +175,16 @@ fn status_gives_each_amendment() {
     pass_all("amendments", &engine::amendments::status_of(), || ());
 }
 
+/// What is read again of an amendment that a start was given, run alone.
+#[test]
+fn a_start_was_given_its_amendment_whole() {
+    let amended = named(
+        engine::given_starts::scenarios(),
+        "an amendment is a message of one start and in the prompt of the next",
+    );
+    pass_all("given starts", &amended, || ());
+}
+
 /// A stage that proposes, run alone as the drive store's scenarios are
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[test]
