@@ -27,7 +27,7 @@ tasks:
   engine-types:
     command: 'bash tests/engine-types.sh'
     inputs: ['engine-types/**/*', 'tests/engine-types.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, devenv]
+    tags: [check-contract, devenv]
   typecheck:
     command: 'tsc -p .'
     inputs: ['hooks/**/*', 'tests/**/*', 'engine-types/**/*', 'tsconfig.json', '/devenv.nix', '/devenv.lock']
@@ -37,4 +37,4 @@ tasks:
   test:
     script: '../claude.sh plugin test .'
     inputs: ['**/*', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, devenv]
+    tags: [check-contract, devenv]

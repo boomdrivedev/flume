@@ -1,9 +1,12 @@
 # The layers, one tag on each check:
 #   check-static  reads only what a change declares; carried beside
 #                 check-fast
-#   check-fast    each project's format, lint and tests
+#   check-fast    the older tag, on the format and lint of each project and on
+#                 the root's checks
+#   check-contract  each project's tests, at GitHub before a merge to main
 #   check-openspec  the specs and the open changes, by root:openspec
-#   check-tools   the profiles against the pinned tools, by main's gate alone
+#   check-e2e     the profiles against the pinned tools, at GitHub after each
+#                 merge to main
 #   check-live    the walkthroughs with the pinned Claude Code, by hand,
 #                 outside the sandbox
 # devenv stands beside a layer where a task needs the devenv shell.

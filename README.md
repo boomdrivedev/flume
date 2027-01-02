@@ -131,11 +131,11 @@ change declares, with no key and no network: each project's format,
 lint and typecheck, `events:schema-generated`, and the root's reads of
 the policies, the workflows, the manifests and the commits;
 `check-openspec`, the specs and the open changes, by plugin-openspec's
-program of that name; `check-fast` (every crate's format, lint and
-tests, the plugin's, the site's build, and the root's checks over the
-whole tree); and `check-tools` (the profiles against the real programs at
-the versions the tree pins, and the walkthroughs), which runs again only
-where a file it reads changed. A bolt's gate requires `check-static` and
+program of that name; `check-fast` (every crate's format and lint, and the
+root's checks over the whole tree); `check-contract` (every crate's tests,
+the plugins' and the site's build), which GitHub runs before a landing on
+`main`; and `check-e2e` (the profiles against the real programs at the
+versions the tree pins, and the walkthroughs), which GitHub runs after it. A bolt's gate requires `check-static` and
 `check-openspec` of these. One layer is run by hand: `check-live` (the
 walkthroughs with the pinned Claude Code under herdr, with a test
 account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
@@ -143,7 +143,8 @@ account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
 ```sh
 devenv shell -- moon run :#check-static
 devenv shell -- moon run :#check-fast
-devenv shell -- moon run :#check-tools
+devenv shell -- moon run :#check-contract
+devenv shell -- moon run :#check-e2e
 devenv shell -- moon run :#check-openspec
 devenv shell -- site-build   # the site, through moon
 devenv shell -- prose        # the prose, through Vale, for its writers

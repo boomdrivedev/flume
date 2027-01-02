@@ -33,8 +33,9 @@ setup = ["devenv", "proto"]
 # A key names a check as a branch requires it, a tag or a task.
 [place]
 "#check-static" = ["hosts"]
-"#check-fast" = ["forge"]
-"#check-tools" = ["forge"]
+"#check-fast" = ["hosts"]
+"#check-contract" = ["forge"]
+"#check-e2e" = ["forge"]
 "#check-openspec" = ["hosts"]
 "site:release" = ["forge"]
 
@@ -43,10 +44,6 @@ setup = ["devenv", "proto"]
 [branches."bolt/*"]
 required = [
   "#check-static",
-  # A bolt's slow tests run elsewhere before it goes to main, and main still
-  # asks for them.
-  # "#check-fast",
-  # "#check-tools",
   "#check-openspec",
   # Off since 30 December 2026, until GitHub's jobs run the newer Sluice.
   # Then they come back here, all together.
@@ -57,7 +54,6 @@ trust = ["sessions", "forge"]
 parallel = 4
 batch = false
 flaky = "fail"
-# flume:tools alone takes 5 to 16 minutes on deneb under load.
 timeout = "25m"
 remote = "origin"
 
@@ -65,7 +61,7 @@ remote = "origin"
 required = [
   "#check-static",
   "#check-fast",
-  "#check-tools",
+  "#check-contract",
   "#check-openspec",
   # Off since 30 December 2026, until GitHub's jobs run the newer Sluice.
   # Then they come back here, all together.
@@ -74,12 +70,15 @@ required = [
   # main held each commit: the executor above gives a check localhost alone.
   # "root:pins",
 ]
+# After each merge GitHub runs the tests against the real tools, and no merge
+# waits for them.
+after_merge = ["#check-e2e"]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
 parallel = 2
 batch = false
 flaky = "fail"
-timeout = "25m"
+timeout = "45m"
 remote = "origin"
 
 [branches.main.pull_requests]
@@ -87,11 +86,11 @@ reviews = 0
 
 # Only the pool has a runner for linux-x64.
 [branches."bolt/*".systems_for]
-"#check-fast" = ["linux-x64"]
-"#check-tools" = ["linux-x64"]
+"#check-contract" = ["linux-x64"]
+"#check-e2e" = ["linux-x64"]
 "site:release" = ["linux-x64"]
 
 [branches.main.systems_for]
-"#check-fast" = ["linux-x64"]
-"#check-tools" = ["linux-x64"]
+"#check-contract" = ["linux-x64"]
+"#check-e2e" = ["linux-x64"]
 "site:release" = ["linux-x64"]

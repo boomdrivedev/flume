@@ -23,7 +23,7 @@ tasks:
   test:
     script: 'cargo test -p flume --no-fail-fast 2>&1'
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, devenv]
+    tags: [check-contract, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:
@@ -38,7 +38,7 @@ tasks:
     script: 'unset RUST_TEST_THREADS; sh tests/pinned.sh boom claude codex herdr rex sluice && cargo test -p flume --features tools --test tools --no-fail-fast 2>&1'
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/tests/pinned.sh', '/plugins/herdr/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: 'target/tools'}
-    tags: [check-tools, devenv]
+    tags: [check-e2e, devenv]
     options: {runFromWorkspaceRoot: true}
   live:
     command: 'cargo test -p flume --features live --test live -- --nocapture'

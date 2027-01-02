@@ -20,7 +20,7 @@ tasks:
   test:
     script: 'cargo test -p flume-fakes --no-fail-fast 2>&1'
     inputs: ['/crates/flume-fakes/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-contract]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:

@@ -6,17 +6,15 @@ flume takes changes from anyone, as pull requests on
 
 ## The tests with the real programs
 
-The layer `check-tools` runs flume against the real programs it drives:
+The layer `check-e2e` runs flume against the real programs it drives:
 sluice, herdr, Rex, boom, Claude Code and Codex. You need not think of it:
 
-- **When it runs.** The merge queue runs it before each landing on
-  `main`, and only where a file that it reads changed since it last
-  passed. A landing on a bolt, a branch `bolt/<name>`, does not wait for
+- **When it runs.** GitHub runs it after each landing on `main`. A landing on a bolt, a branch `bolt/<name>`, does not wait for
   it.
 - **How to run it.** In the devenv shell, which gives each program:
 
   ```sh
-  devenv shell -- moon run :#check-tools
+  devenv shell -- moon run :#check-e2e
   devenv shell -- moon run flume:tools   # the profiles and the walkthroughs alone
   ```
 

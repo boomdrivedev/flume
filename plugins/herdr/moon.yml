@@ -17,8 +17,8 @@ tasks:
   test:
     script: 'sh tests/test.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-fast]
+    tags: [check-contract]
   install:
     script: 'sh ../../tests/pinned.sh herdr && sh tests/install.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/install.sh', 'tests/config.sh', '/tests/pinned.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-tools, devenv]
+    tags: [check-e2e, devenv]
