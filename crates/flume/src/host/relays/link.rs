@@ -115,6 +115,16 @@ impl Pace {
     }
 }
 
+/// The asks that the computer answers on a relay whose first line is `line`,
+/// by the names that version 10's text gives them: of an ended place, which
+/// has no terminal, what a start was given alone.
+fn takes(line: &RelayLine) -> &'static [&'static str] {
+    match line {
+        RelayLine::Ended(_) => &["given"],
+        _ => &["given", "size"],
+    }
+}
+
 /// What goes in place of `line`, whose `size` in bytes is past
 /// [`LINE_LIMIT`]: a start's texts are refused with where they stand whole.
 fn too_large(line: &RelayLine, size: usize) -> RelayLine {
@@ -140,9 +150,23 @@ fn seen(line: &str) -> Option<u64> {
 }
 
 impl PageLink {
+    /// `line` as it goes: the relay's first with `takes` beside it, the asks
+    /// that the computer answers, so that a page asks only what it was told
+    /// that the computer knows. An older page takes no notice of it.
+    fn written(&self, line: &RelayLine) -> Option<Vec<u8>> {
+        if self.sealing.next() > 0 {
+            return serde_json::to_vec(line).ok();
+        }
+        let mut first = serde_json::to_value(line).ok()?;
+        first
+            .as_object_mut()?
+            .insert("takes".into(), takes(line).into());
+        serde_json::to_vec(&first).ok()
+    }
+
     /// Sends `line` now; false where it cannot go.
     fn send(&mut self, line: &RelayLine) -> bool {
-        let Ok(mut written) = serde_json::to_vec(line) else {
+        let Some(mut written) = self.written(line) else {
             return false;
         };
         // The page draws a screen, and says that it has seen it.
@@ -150,7 +174,7 @@ impl PageLink {
         if written.len() > LINE_LIMIT {
             drawn = false;
             let instead = too_large(line, written.len());
-            written = serde_json::to_vec(&instead).unwrap_or_default();
+            written = self.written(&instead).unwrap_or_default();
         }
         let Some((number, sealed)) = self.sealing.seal(&written) else {
             return false;
@@ -549,6 +573,30 @@ mod tests {
             refused.contains("`flume prompt /r/places/fix--one code --start 2`"),
             "{refused}"
         );
+    }
+
+    /// The first line alone says what the computer takes, whatever its kind:
+    /// a screen, one too large, and the line of an ended place, which has no
+    /// size to give.
+    #[test]
+    fn the_first_line_says_what_the_computer_takes() {
+        for (first, takes) in [
+            (screen("one"), serde_json::json!(["given", "size"])),
+            (
+                screen(&"x".repeat(LINE_LIMIT)),
+                serde_json::json!(["given", "size"]),
+            ),
+            (
+                RelayLine::Ended("over".into()),
+                serde_json::json!(["given"]),
+            ),
+        ] {
+            let (mut link, mut page) = linked(1000);
+            assert!(link.give(&first));
+            assert_eq!(page.line().unwrap()["takes"], takes);
+            assert!(link.give(&RelayLine::Untyped("no".into())));
+            assert!(page.line().unwrap().get("takes").is_none());
+        }
     }
 
     /// The offer goes before the first line, once.
