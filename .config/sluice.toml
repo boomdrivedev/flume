@@ -25,10 +25,10 @@ github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 # what it writes, so the version stands here, beside the hash, and not at
 # each step.
 [pools.forge]
-github = { workflow = ".github/workflows/sluice.yml", action = "b82aaa5baf80ff032b1fff0ff209e8b90b35089d" } # sluice-03e7f72
+github = { workflow = ".github/workflows/sluice.yml", action = "4e71149c7988746430c95e2d45870e3775527e7b" } # sluice-f06eab7
 signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04" }
-setup = "proto"
+setup = ["devenv", "proto"]
 
 # A key names a check as a branch requires it, a tag or a task.
 [place]
