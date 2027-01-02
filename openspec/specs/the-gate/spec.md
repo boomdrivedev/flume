@@ -267,6 +267,20 @@ a Markdown file for its words or its form, a record's number among them
 - **WHEN** `root:openspec` runs over an open change whose requirement has no scenario
 - **THEN** it fails naming the change and the requirement
 
+### Requirement: A license off the list passes for one named crate alone
+
+Where `deny.toml` allows a license that is not on its list, it SHALL allow it for one crate by its name, with the reason beside it, and `root:lint` SHALL fail any other crate under that license. A crate whose manifest names no license SHALL pass only where `deny.toml` names the crate, its license and the license file that says so (`a-license-check-passes-a-license-off-its-list-only-for-a-dependency-it-names`).
+
+#### Scenario: A second crate under an excepted license
+
+- **WHEN** `deny.toml` allows MPL-2.0 for `uluru` alone, and `root:lint` runs over a workspace that takes a second crate under MPL-2.0 alone
+- **THEN** cargo-deny passes `uluru` and fails naming the second crate
+
+#### Scenario: A crate that names no license in its manifest
+
+- **WHEN** `root:lint` runs over the tree, whose `livestore` crate names no license and is clarified to Apache-2.0 by its repository's `LICENSE`
+- **THEN** cargo-deny passes it as Apache-2.0
+
 ### Requirement: Main holds no commit that a producer's main lacks
 
 `root:pins` SHALL run `headwater check` over `.config/headwater.toml`,
