@@ -2885,6 +2885,41 @@ pub(crate) fn waited_key(held: &HeldState) -> Option<EndKey> {
     })
 }
 
+/// That another question of its agent's took the place of the unanswered
+/// question `key` of `held`, in words for a person, which name that question by
+/// its first line and no question by its key; none where none did. Of several,
+/// it is the first that took an answer, or else the newest.
+pub(crate) fn replaced(held: &HeldState, key: &str) -> Option<String> {
+    let of = held
+        .ends
+        .iter()
+        .position(|end| end.of.end_key().to_string() == key && end.answer.is_none())?;
+    let EndKey::Stage { stage, start, .. } = held.ends[of].of.end_key() else {
+        return None;
+    };
+    let index = held.stages.iter().position(|held| held.name == stage)?;
+    let mut since = held.ends[of + 1..].iter().filter(|end| {
+        matches!(&end.of, EndOf::Stage { stage: name, start: n, state: StageState::EndedShort, end, .. }
+            if *name == stage && *n == start && crate::open_sessions::needs_answer(held, index, end))
+    });
+    let newest = since.clone().next_back()?;
+    let other = since.find(|end| end.answer.is_some()).unwrap_or(newest);
+    let EndOf::Stage { end, .. } = &other.of else {
+        return None;
+    };
+    let words = end.words.as_deref().unwrap_or_default();
+    let line = crate::message::first_line(words.trim_start());
+    let now = match &other.answer {
+        Some(answer) if answer.asks_back() => ", which a person asked back on already",
+        Some(_) => ", which was answered already",
+        None if waited_key(held) == Some(other.of.end_key()) => ", which waits for its answer",
+        None => "",
+    };
+    Some(format!(
+        "its agent asked another question in its place, \u{201c}{line}\u{201d}{now}"
+    ))
+}
+
 /// Whether an answer naming `key` is taken: only while the place waits on
 /// the stop-short `key` names and no answer was recorded on it, where the
 /// answer names a stage or the submission, `stage`, that stop-short's, and
@@ -2917,7 +2952,10 @@ pub(crate) fn keyed(
                 answer.at,
                 answer.words
             ),
-            None => format!("the place {place} waits on no answer to the stop-short {key}: {now}"),
+            None => match replaced(held, &key.to_string()) {
+                Some(why) => format!("the question takes no answer: {why}, so nobody was given this answer"),
+                None => format!("the place {place} waits on no answer to the stop-short {key}: {now}"),
+            },
         });
     }
     let EndKey::Stage { stage: asked, .. } = key else {

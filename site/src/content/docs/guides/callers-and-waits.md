@@ -647,8 +647,18 @@ send back or drop work, approve a plan or start work, use its button.
 
 Each prompt starts the time that the agent is kept open anew. An agent
 that commits, or proposes a version, while its question is open is sent
-back once, to record your answer or to ask again. A new question takes
-the place of the open one.
+back once, to record your answer or to ask again. While your answer is
+on its way, flume tells the agent so, and refuses a question that it asks
+then.
+
+A question stays open under its id until it is answered, its place ends,
+or its agent asks another one. An agent that asks the same again has
+asked nothing new: the same question waits for you, since the same time.
+Other spaces or line breaks, and the same options in another order, make
+no new question. Any difference that you can see does, and that question
+takes the place of the open one. An answer to the earlier one is then
+refused. The refusal gives the first line of the question that took its
+place, and says whether that one was answered already.
 
 To talk to an agent that hibernated on its question, wake it with
 `flume resume <place>`. Its question stays open.

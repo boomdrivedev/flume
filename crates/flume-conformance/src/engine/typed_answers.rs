@@ -89,7 +89,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: typing_past_the_hour,
         },
         Scenario {
-            name: "typed answers: an agent that committed while its question is open is sent back once, to record the answer or to ask again, and a new question takes the place of the open one under a key of its own",
+            name: "typed answers: an agent that committed while its question is open is sent back once, to record the answer or to ask again, and another question takes the place of the open one under a key of its own",
             cites: &["41", "42", "198"],
             run: a_commit_while_it_is_open,
         },
@@ -756,6 +756,9 @@ fn typing_past_the_hour(_: &()) -> Outcome {
     Ok(())
 }
 
+/// A question that is not [`QUESTION`].
+const ANOTHER: &str = "I committed the log under docs. Is that its folder?";
+
 fn a_commit_while_it_is_open(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asking(&world, "one")?;
@@ -774,9 +777,13 @@ fn a_commit_while_it_is_open(_: &()) -> Outcome {
     }
     ensure_eq!(stop(&world)?, None, "the stop after it was sent back");
     open(&world, &id, &key(0))?;
-    // It asks again, in the same words.
+    // It asks again, in the same words, which is the question that is open.
     world.host.advance(60);
     stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
+    world.settle(&id);
+    open(&world, &id, &key(0))?;
+    // It asks another question.
+    stops_short(&world, &id, 0, &who, ANOTHER, StopKind::NeedsAnswer)?;
     world.settle(&id);
     open(&world, &id, &key(1))?;
     ensure_eq!(answer_to(&world, &id, &key(0))?, None, "the first question");
@@ -808,7 +815,7 @@ fn a_question_after_a_stall(_: &()) -> Outcome {
     ensure_eq!(stalls(&world)?, [first], "the stalls on the first question");
     world.host.advance(60);
     let who = code("one", 1);
-    let again = stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
+    let again = stops_short(&world, &id, 0, &who, ANOTHER, StopKind::NeedsAnswer)?;
     world.settle(&id);
     open(&world, &id, &key(1))?;
     let status = world.status(&id)?;

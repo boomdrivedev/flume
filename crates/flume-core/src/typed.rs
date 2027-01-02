@@ -55,6 +55,9 @@ struct Notes {
     /// Whether its agent was sent back for what it made while it is open.
     #[serde(default)]
     sent_back: bool,
+    /// Whether its agent was told that an answer to it is being taken.
+    #[serde(default)]
+    told_taken: bool,
     /// Each prompt that a person typed since.
     #[serde(default)]
     typed: Vec<TypedNote>,
@@ -688,19 +691,30 @@ impl Engine {
 
     /// What the stop check says to an agent that committed, or proposed a
     /// version, while its question is open, once for each question: record
-    /// the answer, or ask again; none otherwise
+    /// the answer, or ask again; or, while an answer to it is being taken,
+    /// which its agent can have read before flume records it, to ask nothing;
+    /// none otherwise
     /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
     pub(crate) fn open_words(&self, held: &HeldState, index: usize) -> Option<String> {
         let start = held.stages[index].start.as_ref()?;
         Kept::at(held, Some(index))?;
-        let question = open_question(held, index)?.of.end_key().to_string();
+        let open = open_question(held, index)?;
+        let question = open.of.end_key().to_string();
         let id = &held.place.id;
+        let taken = being_taken(open, id, self.host.now()).is_some();
         let mut notes = self.notes_of(id, &start.identity);
         if notes.question != question || notes.sent_back {
             return None;
         }
         let asked = notes.asked.clone()?;
         let made = self.made_while_open(held, index, &asked)?;
+        if taken {
+            let told = std::mem::replace(&mut notes.told_taken, true);
+            self.keep_notes(id, &start.identity, &notes);
+            return (!told).then(|| format!(
+                "An answer to your question {question} is being taken, so record none and do not ask again. Where you have read it here, finish what it asks of you. Where you have not, stop: it comes to you here."
+            ));
+        }
         let agent = self.agent(&start.program)?;
         notes.sent_back = true;
         self.keep_notes(id, &start.identity, &notes);
@@ -713,7 +727,7 @@ impl Engine {
             ),
         };
         Some(format!(
-            "You {made} while your question {question} is open, and no answer to it is recorded. {typed} Where they answered it, record the answer: `flume answered {question} --prompt <key>`, as `flume answered --help` says. Where they did not, ask again, and the new question takes the place of this one: {}",
+            "You {made} while your question {question} is open, and no answer to it is recorded. {typed} Where they answered it, record the answer: `flume answered {question} --prompt <key>`, as `flume answered --help` says. Where they did not, ask again: the same words keep this question open, and another question takes its place: {}",
             agent.stop_short(&start.identity)
         ))
     }

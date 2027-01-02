@@ -157,4 +157,4 @@ pub use places::{
     QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts,
 };
 
-pub use questions::{Answers, QuestionSet};
+pub use questions::{as_seen, Answers, QuestionSet};
