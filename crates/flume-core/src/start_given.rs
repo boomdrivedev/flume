@@ -15,8 +15,9 @@ use crate::machine::files::{ResumeFile, StartFile};
 use crate::machine::state::{at, text, Reads};
 use crate::machine::words::{hiding, Known};
 use crate::message::{is_message_key, sent};
+use crate::parted::{ANSWER, MESSAGE};
 use crate::{Answer, Engine};
-use flume_events::{v10, Event};
+use flume_events::{v10, Event, MoveFacts};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -56,6 +57,11 @@ pub struct SessionGiven {
     pub standing_not_kept: bool,
     /// The first prompt.
     pub text: String,
+    /// The parts of both, in their order, each with its source, that
+    /// source's version where it has one, and its place in the text as it is
+    /// shown here. None where an older Flume made the start and kept none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartHeld>,
     /// When the prompt was first sent, none where it never was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<Seconds>,
@@ -96,15 +102,43 @@ pub struct MessageGiven {
 /// hid one.
 struct Hiding {
     known: Known,
+    /// The answers and the messages of the place that a member signed.
+    signed: Vec<String>,
     hidden: bool,
 }
 
 impl Hiding {
     /// `words` as they are shown, `signed` where a member signed them.
     fn shown(&mut self, words: &str, signed: bool) -> String {
+        let whole = [(0, words.len())];
+        let signed = if signed { &whole[..] } else { &[] };
         let shown = hiding(words, &self.known, signed);
         self.hidden |= shown.hidden;
         shown.words
+    }
+
+    /// The prompt `words` as it is shown, and its `parts` at their places
+    /// there. What only looks like a secret stands in an answer and in a
+    /// message that a member signed, and nowhere else.
+    fn shown_parts(&mut self, words: &str, parts: &[PartHeld]) -> (String, Vec<PartHeld>) {
+        let read = |part: &PartHeld| words.get(part.at.0..part.at.1);
+        let signed: Vec<(usize, usize)> = parts
+            .iter()
+            .filter(|part| [ANSWER, MESSAGE].contains(&part.source.as_str()))
+            .filter(|part| read(part).is_some_and(|text| self.signed.iter().any(|of| of == text)))
+            .map(|part| part.at)
+            .collect();
+        let shown = hiding(words, &self.known, &signed);
+        self.hidden |= shown.hidden;
+        let parts = parts
+            .iter()
+            .filter(|part| read(part).is_some())
+            .filter_map(|part| {
+                let at = shown.place(part.at)?;
+                Some(PartHeld { at, ..part.clone() })
+            })
+            .collect();
+        (shown.words, parts)
     }
 }
 
@@ -201,12 +235,16 @@ impl Engine {
                 "the start {n} of the stage {stage} ran a command, and no agent was given a prompt"
             ));
         }
+        // The moves of members that the store holds.
+        let facts = self.drives.store(&told.drive).place(&told.id)?;
+        let moves = facts.map(|facts| facts.moves).unwrap_or_default();
         let mut hides = Hiding {
             known: self.known_words(&held),
+            signed: self.signed_words(&held, &moves),
             hidden: false,
         };
         let sessions = self.sessions_given(&told, &run, &mut hides)?;
-        let messages = self.messages_given(&held, &told, &run, &mut hides)?;
+        let messages = self.messages_given(&held, &told, &run, &moves, &mut hides)?;
         Ok(StartGiven {
             place: place.clone(),
             stage: stage.to_string(),
@@ -217,9 +255,26 @@ impl Engine {
         })
     }
 
-    /// The start's first session and each resume of it. Both prompts hold
-    /// texts that no member signed, so what only looks like a secret is
-    /// hidden in them too.
+    /// The words of each answer and each message of the place `held` that a
+    /// member signed.
+    fn signed_words(&self, held: &HeldState, moves: &[MoveFacts]) -> Vec<String> {
+        let address = Self::address_of(held);
+        let owing = self.owing();
+        let messages = owing
+            .in_order()
+            .filter(|delivery| is_message_key(&delivery.key) && of_a_member(&delivery.key))
+            .filter(|delivery| {
+                let address = address.as_ref();
+                address.is_some_and(|address| delivery.readers.contains(address))
+            })
+            .map(|delivery| sent(&delivery.message).1);
+        let answers = moves.iter().filter_map(|made| made.words.clone());
+        messages.chain(answers).collect()
+    }
+
+    /// The start's first session and each resume of it. What only looks like a
+    /// secret is hidden in each prompt but in the parts that a member signed,
+    /// so a prompt with no parts counts as signed by nobody.
     fn sessions_given(
         &self,
         told: &EventsTold,
@@ -243,21 +298,35 @@ impl Engine {
                 .find(|of| *of.resume_number == i64::from(resume));
             let text = sent
                 .and_then(|of| files.file(&of.prompt_file))
-                .unwrap_or(file.prompt);
+                .unwrap_or_else(|| file.prompt.clone());
+            let of = |kind: PromptKind| -> Vec<PartHeld> {
+                let parts = file.parts.iter().filter(|part| part.of == kind);
+                parts.cloned().collect()
+            };
+            // A part is a place in the prompt that the start was made with.
+            let parts = match text == file.prompt {
+                true => of(PromptKind::Prompt),
+                false => vec![],
+            };
             // A program with no way to take a standing prompt has it at the
             // head of its first prompt.
             let takes = self
                 .agent(&file.program)
                 .is_none_or(|agent| agent.parts().builds(Part::Instructions));
             let standing = file.standing.as_ref().and_then(|of| of.text.as_deref());
+            let standing = standing
+                .filter(|_| takes)
+                .map(|standing| hides.shown_parts(standing, &of(PromptKind::Standing)));
+            let (standing, mut all) = standing.unzip();
+            let (text, parts) = hides.shown_parts(&text, &parts);
+            all.get_or_insert_with(Vec::new).extend(parts);
             sessions.push(SessionGiven {
                 resume,
                 started_at,
-                standing: standing
-                    .filter(|_| takes)
-                    .map(|standing| hides.shown(standing, false)),
+                standing,
                 standing_not_kept: file.standing.is_none(),
-                text: hides.shown(&text, false),
+                text,
+                parts: all.unwrap_or_default(),
                 sent_at: sent.map(|of| at(&of.at)),
             });
         }
@@ -274,6 +343,7 @@ impl Engine {
         held: &HeldState,
         told: &EventsTold,
         run: &RunTold,
+        moves: &[MoveFacts],
         hides: &mut Hiding,
     ) -> Result<Vec<MessageGiven>, String> {
         let mut messages = vec![];
@@ -308,14 +378,6 @@ impl Engine {
                     .map(|of| of.at),
             });
         }
-        // The moves of members that the store holds, read only for an answer.
-        let moves = match run.answers.is_empty() {
-            true => vec![],
-            false => {
-                let facts = self.drives.store(&told.drive).place(&told.id)?;
-                facts.map(|facts| facts.moves).unwrap_or_default()
-            }
-        };
         for answer in &run.answers {
             let received = at(&answer.at);
             if let Some(typed) = &answer.typed {
@@ -361,4 +423,95 @@ impl Engine {
 fn of_a_member(key: &str) -> bool {
     let token = key.rsplit('/').next().unwrap_or_default();
     token.starts_with("member-") || token.starts_with("said-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// command-line's "The parts of a prompt and an older flume": what a
+    /// flume that knows nothing of parts reads of a start's file.
+    #[derive(Debug, Default, PartialEq, Deserialize)]
+    #[serde(default)]
+    struct OlderStartFile {
+        program: String,
+        standing: Option<StandingHeld>,
+        prompt: String,
+        amendments: Vec<String>,
+    }
+
+    #[test]
+    fn an_older_flume_reads_a_starts_file_with_parts_as_before() {
+        let without = StartFile {
+            program: "agent".into(),
+            standing: Some(StandingHeld {
+                text: Some("Every rule.".into()),
+            }),
+            prompt: "Mend it.".into(),
+            ..StartFile::default()
+        };
+        let with = StartFile {
+            parts: vec![PartHeld {
+                of: PromptKind::Prompt,
+                source: "kind".into(),
+                version: Some("3".into()),
+                at: (0, 8),
+            }],
+            ..without.clone()
+        };
+        let (older, newer) = (json_of(&without), json_of(&with));
+        assert!(older.get("parts").is_none(), "{older}");
+        assert!(newer.get("parts").is_some(), "{newer}");
+        let read = |file: &serde_json::Value| {
+            serde_json::from_value::<OlderStartFile>(file.clone()).expect("the older form reads it")
+        };
+        assert_eq!(read(&newer), read(&older));
+        assert_eq!(read(&newer).prompt, "Mend it.");
+        let back: StartFile = serde_json::from_value(older).expect("a file with no parts");
+        assert_eq!(back, without);
+        let back: StartFile = serde_json::from_value(newer).expect("a file with parts");
+        assert_eq!(back, with);
+    }
+
+    fn json_of(file: &StartFile) -> serde_json::Value {
+        serde_json::to_value(file).expect("written")
+    }
+
+    #[test]
+    fn what_looks_like_a_secret_stands_in_a_signed_part_alone() {
+        let run = "3rd-Party-Logins2-And-TheRestOfThem99";
+        let words = format!("Use {run}\n\n{run}");
+        let first = "Use ".len() + run.len();
+        let part = |source: &str, at| PartHeld {
+            of: PromptKind::Prompt,
+            source: source.into(),
+            version: None,
+            at,
+        };
+        let parts = [
+            part("kind", (0, first)),
+            part(ANSWER, (first + 2, words.len())),
+        ];
+        let shown = |signed: Vec<String>, parts: &[PartHeld]| {
+            let mut hides = Hiding {
+                known: Known::default(),
+                signed,
+                hidden: false,
+            };
+            let (text, parts) = hides.shown_parts(&words, parts);
+            let read = parts
+                .iter()
+                .map(|part| text[part.at.0..part.at.1].to_string());
+            let read: Vec<String> = read.collect();
+            (text, read, hides.hidden)
+        };
+        let (text, read, hidden) = shown(vec![run.into()], &parts);
+        assert!(hidden);
+        assert_eq!(text, format!("Use <secret>\n\n{run}"));
+        assert_eq!(read, ["Use <secret>", run]);
+        for (signed, parts) in [(vec![], &parts[..]), (vec![run.to_string()], &parts[..0])] {
+            let (text, ..) = shown(signed, parts);
+            assert_eq!(text, "Use <secret>\n\n<secret>");
+        }
+    }
 }

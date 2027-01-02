@@ -2519,6 +2519,7 @@ impl PlaceState {
             start_record: file.start_record,
             holds: file.holds,
             standing: file.standing,
+            parts: file.parts,
             record: None,
             prompt: Prompt {
                 text: file.prompt,
@@ -2843,6 +2844,7 @@ impl PlaceState {
                     start_record: made.start_record,
                     holds: made.holds,
                     standing: made.standing,
+                    parts: made.parts,
                     record: None,
                     prompt: Prompt {
                         text: made.prompt,

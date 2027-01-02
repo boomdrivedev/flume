@@ -186,19 +186,40 @@ fn what_is_shown_hides_each_secret_and_keeps_the_rest() {
         "see /home/ann/notes.md\n{token} then {SECRET_OF_A_START}\n\tand {token} again\n  {run} "
     );
     let rest = "see /home/ann/notes.md\n<secret> then <secret>\n\tand <secret> again\n  ";
-    let signed = hiding(&words, &known(), true);
+    let signed = hiding(&words, &known(), &[(0, words.len())]);
     assert_eq!(signed.words, format!("{rest}{run} "));
     assert!(signed.hidden);
-    let unsigned = hiding(&words, &known(), false);
+    let unsigned = hiding(&words, &known(), &[]);
     assert!(unsigned.words.starts_with(rest), "{}", unsigned.words);
     assert!(!unsigned.words.contains("TheRestOfThem99"));
-    for signed in [true, false] {
-        let plain = "nothing to hide\n\tin /home/ann ";
-        let shown = hiding(plain, &known(), signed);
+    let plain = "nothing to hide\n\tin /home/ann ";
+    for signed in [vec![(0, plain.len())], vec![]] {
+        let shown = hiding(plain, &known(), &signed);
         assert_eq!((shown.words.as_str(), shown.hidden), (plain, false));
     }
     assert!(
-        !hiding(run, &known(), true).hidden,
+        !hiding(run, &known(), &[(0, run.len())]).hidden,
         "a member let it through"
+    );
+}
+
+/// command-line's "The parts of a prompt": a member's own words within a
+/// longer text let what only looks like a secret stand there alone, and each
+/// part keeps its place around what is hidden.
+#[test]
+fn a_signed_part_of_a_text_lets_only_its_own_run_through() {
+    let run = "3rd-Party-Logins2-And-TheRestOfThem99";
+    let (unsigned, signed) = (format!("say {run} "), format!("{run} and {}", token()));
+    let words = format!("{unsigned}\n\n{signed}");
+    let at = (unsigned.len() + 2, words.len());
+    let shown = hiding(&words, &known(), &[at]);
+    assert!(shown.hidden);
+    let place = |at| shown.place(at).map(|(from, to)| &shown.words[from..to]);
+    assert_eq!(place((0, unsigned.len())), Some("say <secret> "));
+    assert_eq!(
+        place(at),
+        Some(format!("{run} and <secret>").as_str()),
+        "{}",
+        shown.words
     );
 }

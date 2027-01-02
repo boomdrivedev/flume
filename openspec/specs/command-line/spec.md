@@ -1271,6 +1271,25 @@ flume host's answer to a `read` ask SHALL give, for each open store, each reques
 - **WHEN** the unit test `what_a_start_was_given_in_the_persons_form` forms an answer with two sessions and two messages, once with a secret hidden and once with none
 - **THEN** each text stands whole under a line that says what it is, and the line on hidden secrets stands first in the one alone
 
+### Requirement: flume prompt --start names the parts of each prompt
+
+Each prompt that `flume prompt --start` gives SHALL have its parts in their order: each with its source, that source's version where it has one, and the bytes of the text where it stands, and no copy of its words. The place's own files SHALL hold them beside the prompt, and no event SHALL. A prompt of a flume that kept no parts SHALL be given whole with none, and SHALL count as signed by nobody.
+
+#### Scenario: The parts of a prompt
+
+- **WHEN** the engine scenario "given starts: each part of a prompt says where it came from" retries with words a stage that starts with the goals, the brief, its kind's instructions and its settings', and the unit tests `a_part_is_a_place_in_the_text` and `an_answer_in_the_words_is_a_part` join such parts
+- **THEN** each part names its source, the kind's with the kind's version, and its bytes are that source's words as they were sent
+
+#### Scenario: A signed part of a prompt
+
+- **WHEN** the unit tests `a_signed_part_of_a_text_lets_only_its_own_run_through` and `what_looks_like_a_secret_stands_in_a_signed_part_alone` show a prompt in which a member's answer and another part each hold a run that only looks like a secret
+- **THEN** the run stands in the answer and is hidden in the other part, and each part keeps its place in what is shown
+
+#### Scenario: The parts of a prompt and an older flume
+
+- **WHEN** the unit test `an_older_flume_reads_a_starts_file_with_parts_as_before` reads a start's file with parts and one without by the form that an older flume has
+- **THEN** the older form reads both alike, and a file with no parts reads back with none
+
 ### Requirement: flume prompt --start gives each message that came after the prompt
 
 `flume prompt --start` SHALL give each message and amendment that the start's agent was told of, each answer handed to its session, and each prompt typed in its terminal that the agent took as its answer. Each SHALL have its time, its sender where that is known, and when the agent read it. What a prompt carried SHALL stand in the prompt and among no messages.
@@ -1291,7 +1310,7 @@ Where a start of an older flume kept nothing of its standing prompt, `flume prom
 
 ### Requirement: What a start was given is shown with its secrets hidden
 
-What `flume prompt --start` gives SHALL have `<secret>` in place of each secret that flume finds, and all else byte for byte as the agent got it. In words that no member signed, a run that only looks like a secret SHALL be hidden too. In words that a member signed, a sure secret alone SHALL be hidden. Where one is hidden, the answer SHALL say so, for a person as `Secrets are hidden here. The agent got the whole text.`. The files SHALL keep each text whole.
+What `flume prompt --start` gives SHALL have `<secret>` in place of each secret that flume finds, and all else byte for byte as the agent got it. In words that no member signed, a run that only looks like a secret SHALL be hidden too. In words that a member signed, as a message or as a part of a prompt, a sure secret alone SHALL be hidden. Where one is hidden, the answer SHALL say so, for a person as `Secrets are hidden here. The agent got the whole text.`. The files SHALL keep each text whole.
 
 #### Scenario: A secret in what an agent was given
 

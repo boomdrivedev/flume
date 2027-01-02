@@ -60,6 +60,7 @@ mod offers;
 mod open;
 mod open_sessions;
 mod own;
+mod parted;
 mod parts;
 mod pending;
 mod prompt;

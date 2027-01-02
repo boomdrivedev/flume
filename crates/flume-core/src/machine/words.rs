@@ -145,49 +145,95 @@ pub(crate) fn without_secrets(words: &str, known: &Known) -> String {
 pub(crate) struct Shown {
     pub words: String,
     pub hidden: bool,
+    /// Each run that is hidden, by its place in the words.
+    cuts: Vec<(usize, usize)>,
+    /// Whether the words are hidden whole.
+    whole: bool,
+}
+
+impl Shown {
+    /// Where the run `at` of the words stands in what is shown, a secret at
+    /// either edge of it with it; none where the words are hidden whole.
+    pub fn place(&self, at: (usize, usize)) -> Option<(usize, usize)> {
+        let moved = |of: usize, end: bool| {
+            let (mut shown, mut from) = (0, 0);
+            for (start, stop) in &self.cuts {
+                if of <= *start {
+                    break;
+                }
+                shown += start - from;
+                if of < *stop {
+                    return shown + if end { SECRET.len() } else { 0 };
+                }
+                shown += SECRET.len();
+                from = *stop;
+            }
+            shown + of - from
+        };
+        (!self.whole).then(|| (moved(at.0, false), moved(at.1, true)))
+    }
+}
+
+/// Each run of `words` that `is` one of a credential.
+fn shaped_secrets(words: &str, is: &dyn Fn(&str) -> bool) -> Vec<(usize, usize)> {
+    let (mut found, mut from) = (vec![], 0);
+    while let Some((start, end)) = shaped_secret(&words[from..], is).filter(|(s, e)| s < e) {
+        found.push((from + start, from + end));
+        from += end;
+    }
+    found
 }
 
 /// `words` with each secret hidden, and all else byte for byte as it stands:
-/// one of `known`'s, a sure one and, unless a member `signed` the words, a run
-/// that only looks like one. A member was asked about such a run before they
-/// signed, and let it through
+/// one of `known`'s, a sure one and, outside the runs `signed` that a member
+/// signed, a run that only looks like one. A member was asked about such a
+/// run before they signed, and let it through
 /// (boom-keeps-written-words-whole-and-refuses-a-secret-before-a-key-signs,
 /// no-tool-repeats-a-secret-or-a-private-name). Words in which a secret would
 /// still be found are hidden whole.
-pub(crate) fn hiding(words: &str, known: &Known, signed: bool) -> Shown {
+pub(crate) fn hiding(words: &str, known: &Known, signed: &[(usize, usize)]) -> Shown {
     let sure = |words: &str| sure_secret(words, &Known::default());
-    let find = |words: &str| match signed {
-        true => shaped_secret(words, &sure),
-        false => shaped_secret(words, &shaped_as_secret),
+    let found_in = |words: &str, signed: &[(usize, usize)]| {
+        let mut found = shaped_secrets(words, &shaped_as_secret);
+        found.retain(|(start, end)| !signed.iter().any(|of| of.0 <= *start && *end <= of.1));
+        found.extend(shaped_secrets(words, &sure));
+        found
     };
     let named = known.secrets.iter().filter(|secret| !secret.is_empty());
     let mut found: Vec<(usize, usize)> = named
         .flat_map(|secret| words.match_indices(secret.as_str()))
         .map(|(at, secret)| (at, at + secret.len()))
         .collect();
-    let mut from = 0;
-    while let Some((start, end)) = find(&words[from..]).filter(|(start, end)| start < end) {
-        found.push((from + start, from + end));
-        from += end;
-    }
+    found.extend(found_in(words, signed));
     found.sort_unstable();
-    let (mut shown, mut at) = (String::new(), 0);
-    for (start, end) in &found {
-        // One that begins within the last is hidden with it.
-        if *start >= at {
-            shown.push_str(&words[at..*start]);
-            shown.push_str(SECRET);
+    // One that begins within the last is hidden with it.
+    let mut cuts: Vec<(usize, usize)> = vec![];
+    for (start, end) in found {
+        match cuts.last_mut() {
+            Some(last) if start < last.1 => last.1 = last.1.max(end),
+            _ => cuts.push((start, end)),
         }
-        at = at.max(*end);
+    }
+    let (mut shown, mut at) = (String::new(), 0);
+    for (start, end) in &cuts {
+        shown.push_str(&words[at..*start]);
+        shown.push_str(SECRET);
+        at = *end;
     }
     shown.push_str(&words[at..]);
-    if find(&shown).is_some() || named_secret(&shown, known).is_some() {
-        shown = SECRET.to_string();
-    }
-    Shown {
-        hidden: shown != words,
+    let mut shown = Shown {
+        hidden: !cuts.is_empty(),
         words: shown,
+        cuts,
+        whole: false,
+    };
+    let signed: Vec<_> = signed.iter().filter_map(|at| shown.place(*at)).collect();
+    if !found_in(&shown.words, &signed).is_empty() || named_secret(&shown.words, known).is_some() {
+        shown.words = SECRET.to_string();
+        shown.whole = true;
+        shown.hidden = true;
     }
+    shown
 }
 
 fn named_secret(words: &str, known: &Known) -> Option<(usize, usize)> {

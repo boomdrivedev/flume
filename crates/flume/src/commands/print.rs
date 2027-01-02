@@ -20,11 +20,11 @@ use flume_seams::{
     CarryCause, ClosedBy, ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf,
     EndedFacts, FixEnded, Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey,
     Kept, KindFrom, LabelHeld, Layer, LeftOut, LiveProcess, LocalFault, LocalLayer, Made, Memories,
-    MemoriesWay, MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead,
-    PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom,
-    Seconds, SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
-    StreamFrom, StreamHeld, SubmissionRead, SubmissionState, TextFrom, UncarriedStart,
-    UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    MemoriesWay, MergeRequestFacts, Named, NamedBy, NamedSession, Observation, PartHeld, Phase,
+    PlaceRead, PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, PromptKind, Ran, Readiness,
+    Reading, RecipientsFrom, Seconds, SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind,
+    StreamAnswerer, StreamFrom, StreamHeld, SubmissionRead, SubmissionState, TextFrom,
+    UncarriedStart, UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -165,7 +165,7 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             lines.push(format!("the prompt {place}'s {stage} would be sent:"));
             lines.push(text.clone());
         }
-        Answer::Given(given) => lines.extend(given_lines(given)),
+        Answer::Given(given) => lines.extend(start_given_lines(given)),
         Answer::Acted {
             act,
             place,
@@ -3630,8 +3630,22 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
 
 /// What one start was given, each text whole under a line that says what it
 /// is, with one line first where a secret is hidden in any.
-fn given_lines(given: &StartGiven) -> Vec<String> {
+fn start_given_lines(given: &StartGiven) -> Vec<String> {
     let time = flume_seams::rfc3339_of;
+    // What a text is made of, in its order, each source once.
+    let made_of = |parts: &[PartHeld], kind: PromptKind| -> Option<String> {
+        let mut sources: Vec<String> = vec![];
+        for part in parts.iter().filter(|part| part.of == kind) {
+            let source = match &part.version {
+                Some(version) => format!("{} {version}", part.source),
+                None => part.source.clone(),
+            };
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+        (!sources.is_empty()).then(|| format!("(made of: {})", sources.join(", ")))
+    };
     let mut lines = vec![];
     if given.secrets_hidden {
         lines.push(SECRETS_HIDDEN.to_string());
@@ -3648,12 +3662,14 @@ fn given_lines(given: &StartGiven) -> Vec<String> {
         }
         if let Some(standing) = &session.standing {
             lines.push("its standing prompt:".into());
+            lines.extend(made_of(&session.parts, PromptKind::Standing));
             lines.push(standing.clone());
         }
         lines.push(match session.sent_at {
             Some(sent) => format!("its first prompt, sent {}:", time(sent)),
             None => "its first prompt, never sent:".into(),
         });
+        lines.extend(made_of(&session.parts, PromptKind::Prompt));
         lines.push(session.text.clone());
     }
     for message in &given.messages {
@@ -10024,12 +10040,27 @@ mod tests {
     #[test]
     fn what_a_start_was_given_in_the_persons_form() {
         use flume_core::{MessageGiven, SessionGiven};
+        let part = |of, source: &str, version: Option<&str>| PartHeld {
+            of,
+            source: source.into(),
+            version: version.map(str::to_string),
+            at: (0, 1),
+        };
         let session = |resume, standing: Option<&str>, text: &str| SessionGiven {
             resume,
             started_at: 0,
             standing: standing.map(str::to_string),
             standing_not_kept: resume == 1,
             text: text.into(),
+            parts: match resume {
+                0 => vec![
+                    part(PromptKind::Standing, "boom", None),
+                    part(PromptKind::Prompt, "kind", Some("3")),
+                    part(PromptKind::Prompt, "brief", None),
+                    part(PromptKind::Prompt, "kind", Some("3")),
+                ],
+                _ => vec![],
+            },
             sent_at: (resume == 0).then_some(0),
         };
         let message = |kind, from: Option<&str>, words: &str, read_at| MessageGiven {
@@ -10058,8 +10089,10 @@ mod tests {
             "Secrets are hidden here. The agent got the whole text.".to_string(),
             format!("start 2 of /r/places/fix--one's code, {at}0:00Z"),
             "its standing prompt:".into(),
+            "(made of: boom)".into(),
             "Every rule.".into(),
             format!("its first prompt, sent {at}0:00Z:"),
+            "(made of: kind 3, brief)".into(),
             "Mend it.".into(),
             format!("resume 1 of start 2, {at}0:00Z"),
             "an older Flume started it and kept no standing prompt of it".into(),

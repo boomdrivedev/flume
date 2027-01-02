@@ -32,6 +32,7 @@ use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::requests::DeliveriesOwed;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
+use crate::parted::{Parted, MESSAGE};
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
 use crate::Engine;
@@ -111,10 +112,28 @@ fn claim_of(delivery: &EndDelivery, recipient: &str, at: Seconds, start: Option<
     }
 }
 
+/// `item`, what a prompt carries of `delivery`, where the words of a message
+/// at the address of a place's agent are a part of their own.
+fn carried_parts(delivery: &EndDelivery, item: String) -> Parted {
+    let (_, words) = crate::message::sent(&delivery.message);
+    let said = is_message_key(&delivery.key)
+        .then(|| item.split_once(words.as_str()))
+        .flatten();
+    match said {
+        Some((before, after)) => {
+            let mut parted = Parted::flumes(before);
+            parted.push(Parted::of(MESSAGE, None, words.as_str()));
+            parted.push(Parted::flumes(after));
+            parted
+        }
+        None => Parted::flumes(item),
+    }
+}
+
 /// A start's batch: the start, and the words its prompt carries.
 pub(crate) struct StartBatch {
     pub identity: Identity,
-    pub words: String,
+    pub words: Parted,
 }
 
 /// What a start's prompt carries of what its address is owed.
@@ -242,13 +261,12 @@ impl Engine {
         if claimed.is_empty() {
             return None;
         }
+        let items = claimed
+            .iter()
+            .map(|delivery| carried_parts(delivery, carried_item(delivery, address, now)));
         Some(StartBatch {
             identity: identity.clone(),
-            words: claimed
-                .iter()
-                .map(|delivery| carried_item(delivery, address, now))
-                .collect::<Vec<_>>()
-                .join("\n\n"),
+            words: Parted::joined(items, "\n\n")?,
         })
     }
 

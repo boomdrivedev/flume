@@ -3148,6 +3148,34 @@ pub struct StandingHeld {
     pub text: Option<String>,
 }
 
+/// Which of the two prompts of a start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptKind {
+    /// The standing prompt, which its agent's program took apart.
+    Standing,
+    /// The first prompt.
+    Prompt,
+}
+
+/// A part of what a start was given: where it stands in the text as it was
+/// sent, and where it came from. It holds no copy of the text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartHeld {
+    /// The prompt that it stands in.
+    #[serde(rename = "in")]
+    pub of: PromptKind,
+    /// Where it came from: `goals`, `intent`, `brief`, `kind`, `settings`,
+    /// `words`, `answer`, `message`, `amendment`, `change`, `setup`, `said`,
+    /// `flume`, or the name of a source of the stage's context.
+    pub source: String,
+    /// The version of that source, none where it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Its first byte in the text, and the byte after its last.
+    pub at: (usize, usize),
+}
+
 /// One start of a stage and its agent, or of a command stage's run.
 /// Whether its agent lives is never a flag of its own: it is the one
 /// observation of the agent, which [`StartHeld::observed`] caches
@@ -3160,6 +3188,10 @@ pub struct StartHeld {
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<StandingHeld>,
+    /// The parts of both prompts, in their order; none for a start of a
+    /// flume that kept none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartHeld>,
     /// Whether it is a command stage's run, which is no agent: it took no
     /// room and no account, and its terminal runs its command; false for
     /// an agent's start.

@@ -15,7 +15,7 @@ use super::stage_context::{
 };
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, MessageKind, Retry, StartGiven};
+use flume_core::{Answer, MessageKind, Retry, SessionGiven, StartGiven};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -43,6 +43,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_start_of_an_older_flume,
         },
         Scenario {
+            name: "given starts: each part of a prompt says where it came from",
+            cites: &["28"],
+            run: each_part_says_where_it_came_from,
+        },
+        Scenario {
             name: "given starts: a place let go of gives nothing",
             cites: &["28"],
             run: a_place_let_go_of,
@@ -66,6 +71,22 @@ fn given(world: &World, id: &PlaceId, n: u32) -> Result<StartGiven, String> {
         Answer::Given(given) => Ok(given),
         other => Err(format!("the start {n} answered {other:?}")),
     }
+}
+
+/// The parts of the prompt `of` of `session`: each one's source, its version
+/// and the text at its place.
+fn read(session: &SessionGiven, of: PromptKind) -> Vec<(&str, Option<&str>, &str)> {
+    let text = match of {
+        PromptKind::Standing => session.standing.as_deref().unwrap_or_default(),
+        PromptKind::Prompt => &session.text,
+    };
+    let parts = session.parts.iter().filter(|part| part.of == of);
+    parts
+        .map(|part| {
+            let text = text.get(part.at.0..part.at.1).unwrap_or("no such place");
+            (part.source.as_str(), part.version.as_deref(), text)
+        })
+        .collect()
 }
 
 fn a_source_that_changed_between(_: &()) -> Outcome {
@@ -95,6 +116,11 @@ fn a_source_that_changed_between(_: &()) -> Outcome {
         ensure_eq!(session.text, text, format!("the prompt of start {n}"));
         ensure!(session.sent_at.is_some(), "start {n} was sent nothing");
         ensure!(!session.standing_not_kept, "start {n} kept none");
+        ensure_eq!(
+            read(session, PromptKind::Standing),
+            vec![("boom", None, source)],
+            format!("the parts of the standing prompt of start {n}")
+        );
         ensure!(!given.secrets_hidden, "a secret was hidden: {given:?}");
     }
     let none = refused(&world.engine().start_given(&id, "code", 3))?;
@@ -172,9 +198,13 @@ fn an_amended_place(_: &()) -> Outcome {
         "the amendment's words: {first:?}"
     );
     let second = given(&world, &id, 2)?;
+    let parts = read(&second.sessions[0], PromptKind::Prompt);
     ensure!(
-        second.sessions[0].text.contains(&amends.words),
-        "the next prompt lacks it: {second:?}"
+        parts.iter().any(|(source, version, text)| {
+            (*source, *version) == ("amendment", Some(amends.id.as_str()))
+                && text.contains(&amends.words)
+        }),
+        "no part of the next prompt is the amendment: {parts:?}"
     );
     ensure_eq!(second.messages, vec![], "the messages of the next start");
     Ok(())
@@ -188,6 +218,7 @@ fn a_start_of_an_older_flume(_: &()) -> Outcome {
     world.store.again(&id, |held| {
         if let Some(start) = &mut held.stages[0].start {
             start.standing = None;
+            start.parts = vec![];
         }
     });
     let given = given(&world, &id, 1)?;
@@ -195,7 +226,53 @@ fn a_start_of_an_older_flume(_: &()) -> Outcome {
     ensure!(session.standing_not_kept, "it says that one was kept");
     ensure_eq!(session.standing, None, "its standing prompt");
     ensure_eq!(session.text, prompt, "its prompt");
+    ensure_eq!(session.parts, vec![], "its parts");
     Ok(())
+}
+
+fn each_part_says_where_it_came_from(_: &()) -> Outcome {
+    let (goals, style) = ("# Goals\n\nEach page is quick.\n", "Be brief.");
+    let mut kind = listing("plan", Some(["goals", "brief"].map(named).to_vec()));
+    kind.version = 7;
+    kind.stages[0].standing = Some("Plan it first.".into());
+    let world = sourced(vec![kind]);
+    let mut asked = Launch {
+        goals: Some(goals.into()),
+        ..launch("plan", "one", Some("Mend the parser."))
+    };
+    asked.every_stage.instructions = Some(style.into());
+    launched(&world.engine().launch(&asked))?;
+    let id = World::id("plan", "one");
+    world.settle(&id);
+    retried(&world, "one", 1, Some("Go on."))?;
+    let given = given(&world, &id, 2)?;
+    let session = &given.sessions[0];
+    ensure_eq!(
+        read(session, PromptKind::Standing),
+        vec![
+            ("goals", None, goals),
+            ("brief", None, "Mend the parser."),
+            ("kind", Some("7"), "Plan it first."),
+            ("settings", None, style),
+        ],
+        "the parts of the standing prompt"
+    );
+    let parts = read(session, PromptKind::Prompt);
+    ensure_eq!(
+        parts[..2],
+        [
+            ("kind", Some("7"), "Do one.\n\n"),
+            ("words", None, "Go on.")
+        ],
+        "the first parts of the prompt"
+    );
+    let last = parts.last().map(|(source, ..)| *source);
+    ensure_eq!(last, Some("flume"), "the way to stop short");
+    Ok(())
+}
+
+fn named(entry: &str) -> ContextEntry {
+    ContextEntry::Name(entry.into())
 }
 
 fn a_place_let_go_of(_: &()) -> Outcome {

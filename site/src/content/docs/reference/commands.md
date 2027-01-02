@@ -627,7 +627,9 @@ each resume, then each message, amendment and answer that it got later,
 with its time and who sent it. No source is asked again, so a text stands
 as the agent got it even where its source changed since. The place's own
 folder holds these texts, and they go with the place. A start of an older
-Flume that kept no standing prompt says so.
+Flume that kept no standing prompt says so. Each prompt has a line that
+names what it is made of, as the goals, the kind with its version, and the
+brief; with `--json`, `parts` says where in the text each stands.
 
 Flume shows `<secret>` in place of each secret that it finds, and says so:
 the agent got the whole text. In a text that no member signed, it also
