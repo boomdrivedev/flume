@@ -42,6 +42,15 @@ A read of the sends that could not run SHALL leave the drive's position and owed
 - **WHEN** the fake claim store cannot read the sends of `drv-a` with the words "the store cannot be opened", and gives a send on `local` that notes a version of a kept origin
 - **THEN** `drv-a`'s position is unchanged and status gives those words for it, and `local`'s send launches its place at the same settle
 
+### Requirement: A note on a narrative is a note on a version
+
+flume SHALL take a sent note on a version of a narrative as a note on a version of any other kind of claim: by the id or the origin that the version carries, so the note reaches the elaboration that made the narrative, also once it is closed (`a-note-on-a-narrative-reopens-the-elaboration-that-made-it`).
+
+#### Scenario: Notes on a narrative are read
+
+- **WHEN** the test `the_boom_profile_passes_the_claim_store_scenarios` has a person send notes on a narrative that an agent proposed
+- **THEN** the send gives each note with the narrative's name, its version and the id or the origin that the version carries
+
 ### Requirement: Each send launches one place for each origin flume keeps
 
 flume SHALL group each send's notes by the origin of the version each is on, and owe one launch for each origin its drive's notes keep and no live place of the host has. A note whose version names neither, or one of no kept place, SHALL launch nothing. One write SHALL record the read's last entry as the position, with each owed launch, before any launch is made.
