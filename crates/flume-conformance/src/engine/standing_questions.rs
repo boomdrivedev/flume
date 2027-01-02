@@ -17,7 +17,7 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Answering, KEEP_OPEN};
 use flume_seams::*;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -80,6 +80,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "standing questions: while an answer is on its way, another question is refused with why, the same one changes nothing, and the answer is recorded",
             cites: &["41", "42", "53"],
             run: an_answer_on_its_way,
+        },
+        Scenario {
+            name: "standing questions: an agent that read its answer, did the work and stops before flume recorded the answer is told that it is being taken, and the same question, asked then and recorded as answered meanwhile, is no new one",
+            cites: &["41", "42", "53", "110"],
+            run: an_answer_read_and_not_yet_recorded,
         },
         Scenario {
             name: "standing questions: an answer that its session had not read yet is still the answer once the agent asked the same again",
@@ -570,6 +575,88 @@ fn an_answer_on_its_way(_: &()) -> Outcome {
         );
     }
     Ok(())
+}
+
+fn an_answer_read_and_not_yet_recorded(_: &()) -> Outcome {
+    let world = World::new();
+    world.agent.give_channel();
+    let (id, _) = asking(&world, "one")?;
+    let who = code("one", 1);
+    let secret = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?
+        .secret
+        .0;
+    let before = told(&world).len();
+    world.agent.takes_no_post(&who);
+    world.host.advance(60);
+    // The person's answer is posted, and its command waits to see it read.
+    let (posted, is_posted) = mpsc::channel();
+    let (look, looks) = mpsc::channel();
+    world.host.at_next_sleep(move || {
+        let _ = posted.send(());
+        let _ = looks.recv();
+    });
+    let (engine, place) = (world.engine(), id.clone());
+    let giving = std::thread::spawn(move || {
+        let answering = Answering {
+            by: Some("ops".into()),
+            ..Answering::default()
+        };
+        engine.message_answering(&place, "notes.md", &answering)
+    });
+    is_posted
+        .recv()
+        .map_err(|_| "the answer waited for nothing")?;
+    // The agent reads it, does its work and would stop, all before then.
+    world.agent.takes_its_posts(&who);
+    world.commit("fix/one", &["log.rs"]);
+    let stop = || match world.engine().stop_check(&who.to_string()) {
+        Answer::StopCheck { words } => Ok(words),
+        other => Err(format!("the stop check answered {other:?}")),
+    };
+    let (first, second) = (stop(), stop());
+    // It asks the same all the same. The answer is recorded while flume looks.
+    let giving = Arc::new(Mutex::new(Some(giving)));
+    let given = Arc::new(Mutex::new(None));
+    let record = {
+        let (giving, given) = (giving.clone(), given.clone());
+        move || {
+            let _ = look.send(());
+            if let Some(giving) = giving.lock().unwrap().take() {
+                *given.lock().unwrap() = giving.join().ok();
+            }
+        }
+    };
+    world.host.at_next_sleep(record.clone());
+    let again = world
+        .engine()
+        .needs(&who.to_string(), &secret, QUESTION, StopKind::NeedsAnswer);
+    record();
+    taken(&given.lock().unwrap().take().ok_or("no answer was given")?)?;
+    let first = first?.ok_or("the first stop was let through")?;
+    for (named, holds) in [("is being taken", true), ("no answer to it", false)] {
+        ensure!(
+            first.contains(named) == holds,
+            "the stop check's words: {first}"
+        );
+    }
+    ensure_eq!(second?, None, "the stop after it was told");
+    let why = refused(&again)?;
+    ensure!(why.contains("was answered"), "the refusal: {why}");
+    ensure_eq!(
+        told(&world)[before..],
+        ["v10.WaitEnded".to_string()],
+        "what was told since the question"
+    );
+    let held = question(&world, &id, &key(0))?.answer;
+    ensure_eq!(
+        held.map(|answer| answer.words),
+        Some("notes.md".to_string()),
+        "the question's answer"
+    );
+    world.restarts_as_it_stood(&id)
 }
 
 fn an_answer_read_after_the_second_ask(_: &()) -> Outcome {
