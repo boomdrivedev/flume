@@ -8,26 +8,54 @@
 //! ends with it, and ends at its caller's close or once the agent's
 //! terminal goes. It takes no lock, writes no held state, document or
 //! file, records no act and settles nothing, keeping of what it carried
-//! only the last screen given, to compare the next with.
+//! only the last screen given, to compare the next with. Its caller can also
+//! ask for what any start of the place was given, which it reads from the
+//! place's own files.
 
 use crate::line::{stage_at, state_words};
 use crate::start::Starts;
-use crate::{Answer, Engine};
+use crate::{Answer, Engine, StartGiven};
 use flume_seams::*;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// One line a relay gives its caller while it runs: what the terminal
 /// shows of the agent, a read the terminal did not answer in its words,
-/// or an input not typed, in the words of why; written `{"screen": …}`,
-/// with `columns`, `rows` and `cursor` beside it where the terminal gives
-/// them, `{"unread": …}` and `{"untyped": …}`.
+/// an input not typed, in the words of why, or what a start was given, to a
+/// caller that asked for it alone; written `{"screen": …}`, with `columns`,
+/// `rows` and `cursor` beside it where the terminal gives them,
+/// `{"unread": …}`, `{"untyped": …}` and `{"given": …}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Written", into = "Written")]
 pub enum RelayLine {
     Screen(ScreenShown),
     Unread(String),
     Untyped(String),
+    Given(GivenLine),
+}
+
+/// What a start was given, its secrets hidden, or why it is not.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum GivenLine {
+    Given(StartGiven),
+    Refused(GivenRefused),
+}
+
+/// Why a start that was asked for is not given, with which one it was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GivenRefused {
+    pub stage: String,
+    pub start: u32,
+    pub refused: String,
+}
+
+/// One start of a stage of the relay's place, whose texts its caller asks
+/// for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GivenAsked {
+    pub stage: String,
+    pub start: u32,
 }
 
 /// A [`RelayLine`] as its JSON holds it.
@@ -37,6 +65,7 @@ enum Written {
     Screen(ScreenShown),
     Unread { unread: String },
     Untyped { untyped: String },
+    Given { given: GivenLine },
 }
 
 impl From<Written> for RelayLine {
@@ -45,6 +74,7 @@ impl From<Written> for RelayLine {
             Written::Screen(shown) => RelayLine::Screen(shown),
             Written::Unread { unread } => RelayLine::Unread(unread),
             Written::Untyped { untyped } => RelayLine::Untyped(untyped),
+            Written::Given { given } => RelayLine::Given(given),
         }
     }
 }
@@ -55,16 +85,18 @@ impl From<RelayLine> for Written {
             RelayLine::Screen(shown) => Written::Screen(shown),
             RelayLine::Unread(unread) => Written::Unread { unread },
             RelayLine::Untyped(untyped) => Written::Untyped { untyped },
+            RelayLine::Given(given) => Written::Given { given },
         }
     }
 }
 
-/// What a relay's caller gives it next: the person's input as it comes, a
-/// tick once the relay's bound has passed since the last, or the caller's
+/// What a relay's caller gives it next: the person's input as it comes, an
+/// ask for what a start was given, a tick once the relay's bound has passed since the last, or the caller's
 /// close.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelayNext {
     Typed(Typed),
+    Given(GivenAsked),
     Tick,
     Closed,
 }
@@ -214,6 +246,12 @@ impl Engine {
                             }
                         }
                     }
+                    RelayNext::Given(asked) => {
+                        let given = self.given_line(place, asked);
+                        if !link.give(&RelayLine::Given(given)) {
+                            break 'relay RelayEnded::Caller;
+                        }
+                    }
                     RelayNext::Tick => {
                         if let Goes::Ends(ended) =
                             relaying.read(relay.as_mut(), terminal.as_ref(), identity, link)
@@ -237,6 +275,22 @@ impl Engine {
             agent: identity.to_string(),
             ended,
         }
+    }
+
+    /// What the start `asked` of `place` was given, read from the place's own
+    /// files as [`Engine::start_given`] reads it, whatever became of its
+    /// agent.
+    fn given_line(&self, place: &PlaceId, asked: GivenAsked) -> GivenLine {
+        let GivenAsked { stage, start } = asked;
+        let refused = match self.start_given(place, &stage, start) {
+            Answer::Given(given) => return GivenLine::Given(given),
+            other => other.refusal().unwrap_or_default().to_string(),
+        };
+        GivenLine::Refused(GivenRefused {
+            stage,
+            start,
+            refused,
+        })
     }
 }
 
@@ -310,6 +364,25 @@ mod tests {
             (
                 RelayLine::Untyped("hyper+x is no key".into()),
                 r#"{"untyped":"hyper+x is no key"}"#,
+            ),
+            (
+                RelayLine::Given(GivenLine::Refused(GivenRefused {
+                    stage: "code".into(),
+                    start: 3,
+                    refused: "its last is 2".into(),
+                })),
+                r#"{"given":{"stage":"code","start":3,"refused":"its last is 2"}}"#,
+            ),
+            (
+                RelayLine::Given(GivenLine::Given(StartGiven {
+                    place: PlaceId::new("/host/places/fix--one"),
+                    stage: "code".into(),
+                    start: 2,
+                    secrets_hidden: false,
+                    sessions: vec![],
+                    messages: vec![],
+                })),
+                r#"{"given":{"place":"/host/places/fix--one","stage":"code","start":2,"secrets_hidden":false,"sessions":[],"messages":[]}}"#,
             ),
         ] {
             assert_eq!(serde_json::to_string(&line).unwrap(), written);

@@ -2451,7 +2451,8 @@ on standard output:
 |---|---|
 | `{"screen": "<text>", "columns": …, "rows": …, "cursor": {"column": …, "row": …}}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. `columns` and `rows` are the terminal's own size, and `cursor` is where its cursor stands, each from 0. Each of the three is left out where the terminal does not give it: herdr 0.9.5 gives `rows` alone, and Rex 1.0.1 `columns` and `rows`. |
 | `{"unread": "<why>"}` | A read the terminal did not answer, in its words, given once until a read answers again. |
-| `{"untyped": "<why>"}` | An input not typed: a line of neither form below, a key flume does not name, or the terminal's refusal, in its words. |
+| `{"untyped": "<why>"}` | An input not typed: a line of no form below, a key flume does not name, or the terminal's refusal, in its words. |
+| `{"given": {…}}` | The answer to an ask for a start, and to nobody that did not ask: what [`flume prompt --start --json`](/reference/state/) holds under `given`, or `stage`, `start` and `refused`, why there is none. |
 | `{"relayed": {"place": …, "agent": …, "ended": …}}` | The last line, its answer: the place, the agent by its identity, and `caller` or `gone` for what ended it. |
 
 In, on standard input, one object a line, an empty line passed over:
@@ -2460,6 +2461,7 @@ In, on standard input, one object a line, an empty line passed over:
 |---|---|
 | `{"text": "<text>"}` | Typed as it is. |
 | `{"keys": ["<key>", …]}` | Each key typed in order, named by flume's key names. |
+| `{"given": {"stage": "<stage>", "start": <n>}}` | An ask for what that start of the place was given, whether or not its agent still runs. Nothing of it is typed. |
 
 **Key names.** `enter`, `tab`, `esc`, `backspace`, `delete`, `insert`,
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,

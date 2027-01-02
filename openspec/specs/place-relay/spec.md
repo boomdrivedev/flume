@@ -98,6 +98,15 @@ relay SHALL go on (95, 107, 221, 222).
 - **WHEN** the fake terminal refuses the next input with `no such key`, and the link gives the key `f12` and then the text `yes`
 - **THEN** the link is given `untyped` with `no such key`, and `yes` is typed after it (222)
 
+### Requirement: A relay gives what a start was given to a caller that asks
+
+At the link's ask for a start of one of the place's stages, the core SHALL give what `flume prompt --start` gives of that start, its secrets hidden, or why it gives none, naming the stage and the start. It SHALL do so for a start whose agent has ended too, from the place's own files. It SHALL type nothing of the ask, and a caller that asks for none SHALL get no such line.
+
+#### Scenario: Two starts, and one that is not there
+
+- **WHEN** a fix's code is started again, and the link of its relay asks for the starts 1, 2 and 3
+- **THEN** it is given the prompt of each of the first two and, for the third, that the stage's last start is 2, and the agent is typed nothing
+
 ### Requirement: A relay ends at its caller's close or once the agent's terminal goes
 
 The core SHALL end a relay as the caller's when the link closes or

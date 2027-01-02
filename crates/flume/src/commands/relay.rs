@@ -4,15 +4,16 @@
 //! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing). Out, each
 //! line the core gives, `{"screen": …}` with `columns`, `rows` and `cursor`
 //! beside it where the terminal gives them, `{"unread": …}` or
-//! `{"untyped": …}`, and last the core's answer as `--json` gives it; in,
-//! one input a line, `{"text": …}` or `{"keys": [ … ]}` by flume's key
-//! names, read on a thread of the command's own and ended with it. The
+//! `{"untyped": …}`, `{"given": …}` to one that asked for it, and last the
+//! core's answer as `--json` gives it; in, one input a line, `{"text": …}`
+//! or `{"keys": [ … ]}` by flume's key names, or an ask, `{"given": …}`,
+//! read on a thread of the command's own and ended with it. The
 //! input's close, or an output no longer read, is the caller's close. The
 //! command computes nothing of the relay itself: the core relays
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 
 use super::place;
-use flume_core::{Answer, Engine, RelayLine, RelayLink, RelayNext};
+use flume_core::{Answer, Engine, GivenAsked, RelayLine, RelayLink, RelayNext};
 use flume_seams::{Key, Typed};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 /// What a line of input that is no input of either form is given back
 /// as.
 const NO_INPUT: &str =
-    "a line of input is one JSON object, {\"text\": \"<text>\"} or {\"keys\": [\"<key>\", …]}";
+    "a line of input is one JSON object, {\"text\": \"<text>\"}, {\"keys\": [\"<key>\", …]} or {\"given\": {\"stage\": \"<stage>\", \"start\": <n>}}";
 
 /// Relays the place `named` to `output` and from `input` until the
 /// input closes, the output is no longer read or the agent's terminal
@@ -104,8 +105,8 @@ impl<W: Write> RelayLink for CommandLink<W> {
             if line.trim().is_empty() {
                 continue;
             }
-            match typed(&line) {
-                Ok(input) => return RelayNext::Typed(input),
+            match said(&line) {
+                Ok(next) => return next,
                 Err(why) => {
                     if !self.give(&RelayLine::Untyped(why)) {
                         return RelayNext::Closed;
@@ -116,14 +117,24 @@ impl<W: Write> RelayLink for CommandLink<W> {
     }
 }
 
-/// A line of input read as the person's input, or why it is none: no
-/// object of either form, or a key flume does not name, naming it and
+/// A line of input read as the person's input or as an ask, or why it is
+/// neither: no object of a form, or a key flume does not name, naming it and
 /// flume's names.
-pub(crate) fn typed(line: &str) -> Result<Typed, String> {
+pub(crate) fn said(line: &str) -> Result<RelayNext, String> {
     let read: Value = serde_json::from_str(line).map_err(|_| NO_INPUT.to_string())?;
     let Some(object) = read.as_object().filter(|object| object.len() == 1) else {
         return Err(NO_INPUT.into());
     };
+    if let Some(asked) = object.get("given") {
+        return serde_json::from_value::<GivenAsked>(asked.clone())
+            .map(RelayNext::Given)
+            .map_err(|_| NO_INPUT.into());
+    }
+    typed(object).map(RelayNext::Typed)
+}
+
+/// The person's input that `object` holds.
+fn typed(object: &serde_json::Map<String, Value>) -> Result<Typed, String> {
     if let Some(text) = object.get("text") {
         return text
             .as_str()
@@ -149,6 +160,11 @@ mod tests {
 
     #[test]
     fn a_line_of_input_read_as_text_keys_or_why_not() {
+        let typed = |line: &str| match said(line) {
+            Ok(RelayNext::Typed(input)) => Ok(input),
+            Ok(other) => panic!("{line} is {other:?}"),
+            Err(why) => Err(why),
+        };
         assert_eq!(typed(r#"{"text":"yes"}"#), Ok(Typed::Text("yes".into())));
         assert_eq!(
             typed(r#"{"keys":["ctrl+c","enter"]}"#),
@@ -157,6 +173,13 @@ mod tests {
                 "enter".parse().unwrap()
             ]))
         );
+        assert_eq!(
+            said(r#"{"given":{"stage":"code","start":2}}"#),
+            Ok(RelayNext::Given(GivenAsked {
+                stage: "code".into(),
+                start: 2
+            }))
+        );
         for no in [
             "hello",
             "[]",
@@ -164,6 +187,9 @@ mod tests {
             r#"{"keys":"enter"}"#,
             r#"{"keys":[1]}"#,
             r#"{"text":"a","keys":[]}"#,
+            r#"{"given":"code"}"#,
+            r#"{"given":{"stage":"code"}}"#,
+            r#"{"given":{"stage":"code","start":-1}}"#,
         ] {
             assert_eq!(typed(no), Err(NO_INPUT.to_string()), "{no}");
         }

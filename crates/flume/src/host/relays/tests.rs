@@ -540,6 +540,55 @@ async fn a_page_gets_the_agents_screen_and_types_to_it() {
     assert!(!held.contains("relayed-"), "{held}");
 }
 
+/// Who may open the agent's terminal reads what a start was given on the
+/// relay, its secrets hidden, and it is no input of theirs. A member whom the
+/// computer does not let open it gets no offer, and a line of theirs gets no
+/// answer.
+#[tokio::test]
+async fn a_start_is_given_to_who_may_open_the_terminal() {
+    let computer = Computer::new();
+    let (place, agent) = computer.fix("one");
+    let ask = || json!({ "given": { "stage": "code", "start": 1 } });
+    let mut desk = computer.desk();
+
+    *computer.members.0.lock().unwrap() = Err(Unstanding::Touch);
+    desk.asked(Page::new(&relay(1), &place).asked);
+    let (name, args) = frame(&mut desk).await;
+    assert_eq!(
+        (name.as_str(), &args["reason"]),
+        ("v10.RelayRefused", &json!("touch"))
+    );
+    desk.keys(&relay(1), 0, seal::written(ask().to_string().as_bytes()));
+    let more = tokio::time::timeout(Duration::from_millis(200), desk.next()).await;
+    assert!(more.is_err(), "it was answered {more:?}");
+
+    *computer.members.0.lock().unwrap() = Ok(());
+    let typed = computer.world.terminal.sent_to(&agent);
+    let mut page = Page::new(&relay(2), &place);
+    desk.asked(page.asked.clone());
+    let (_, offered) = frame(&mut desk).await;
+    let mut open = page.open(&offered);
+    open.line(&mut desk).await;
+    open.say(&mut desk, ask());
+    let line = open.line(&mut desk).await;
+    let prompt = computer.world.prompt(&World::id("fix", "one"), &agent);
+    assert!(prompt.is_some(), "the agent was sent no prompt");
+    let text = line["given"]["sessions"][0]["text"].as_str();
+    assert_eq!(text, prompt.as_deref(), "{line}");
+    open.say(
+        &mut desk,
+        json!({ "given": { "stage": "code", "start": 7 } }),
+    );
+    let line = open.line(&mut desk).await;
+    assert!(
+        line["given"]["refused"]
+            .as_str()
+            .is_some_and(|why| why.contains("its last is 1")),
+        "{line}"
+    );
+    assert_eq!(computer.world.terminal.sent_to(&agent), typed);
+}
+
 /// Each check that refuses an ask is named in the form's words.
 #[tokio::test]
 async fn a_refusal_says_which_check_refused() {

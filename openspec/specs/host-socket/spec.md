@@ -763,6 +763,20 @@ Before any word of the place, `flume host` SHALL check that the touch was made l
 - **WHEN** 64 keys are made for relays
 - **THEN** version 10's schema takes each
 
+### Requirement: A page that may open a terminal reads what its place's starts were given
+
+On a relay that it was offered, a page SHALL ask for one start by the line `{"given":{"stage":…,"start":…}}`, and `flume host` SHALL answer with one `given` line at once. The line is of the sealed talk alone, and no published schema holds it. An answer over 262,144 bytes SHALL be refused on that line with its size and the command that gives it whole. A member whose ask for the terminal is refused SHALL get no such line (`a-launchs-terminal-is-relayed-encrypted-end-to-end`).
+
+#### Scenario: Who may open the terminal, and who may not
+
+- **WHEN** a member whom the computer refuses a terminal sends the ask, and then one whom it offers the terminal asks for the start 1 and for one that the stage has not had
+- **THEN** the first gets nothing beside the refusal, the other gets the start's prompt and then why the other start is not given, and the agent is typed nothing
+
+#### Scenario: Texts past a line's limit
+
+- **WHEN** the unit test `a_start_goes_to_the_page_that_asked_for_it` has a page ask for a start and gives it texts within the limit and past it
+- **THEN** the first go at once, whatever the page has drawn, and the second are refused naming `flume prompt` and the start
+
 ### Requirement: A relay to a page keeps nothing it carried
 
 No screen, no key pressed and no typed word of a relay to a page SHALL stand in a store, a line of flume host's, a trace or an error (`a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).
