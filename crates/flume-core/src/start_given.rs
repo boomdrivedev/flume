@@ -362,7 +362,13 @@ impl Engine {
             if handed.is_empty() || in_prompt {
                 continue;
             }
+            // The delivery of an amendment only points to it, and the inbox
+            // gave the agent the amendment whole.
             let (from, words) = sent(&delivery.message);
+            let words = match &address {
+                Some(address) => self.whole_words(address, &delivery.key, words),
+                None => words,
+            };
             let amends = crate::amendments::of_message(&delivery.key).is_some();
             messages.push(MessageGiven {
                 kind: match amends {
