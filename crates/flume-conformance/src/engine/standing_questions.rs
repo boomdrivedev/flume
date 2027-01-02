@@ -7,14 +7,16 @@
 
 use super::asking_back::made;
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
-use super::question_moves::{answer_moves, answered_done, answered_not_done, question, taken_now};
+use super::question_moves::{
+    answer_moves, answer_of, answered_done, answered_not_done, question, taken_now,
+};
 use super::question_sets::{ask, refund};
 use super::settling::fix_begun;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Answering, KEEP_OPEN};
 use flume_seams::*;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -38,6 +40,36 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "standing questions: another question takes the place of the open one under an id of its own and counts as no answer, also after a restart, and an answer to the first is told that another took its place",
             cites: &["41", "42", "49"],
             run: another_question,
+        },
+        Scenario {
+            name: "standing questions: what nobody sees makes no other question, another form of a letter and other white space, and a letter's case, a mark, a word and a role each make one",
+            cites: &["41", "42"],
+            run: what_nobody_sees,
+        },
+        Scenario {
+            name: "standing questions: a set asked again with its options in another order is the same question and keeps its order, and a stake, an advice, a file and an option less each make another",
+            cites: &["41", "42"],
+            run: a_set_in_another_order,
+        },
+        Scenario {
+            name: "standing questions: a set asked again as one text is a question of its own, with no parts, also after a restart",
+            cites: &["41", "42"],
+            run: a_set_and_then_its_text,
+        },
+        Scenario {
+            name: "standing questions: an answer to a replaced question is told that the one in its place was answered already",
+            cites: &["42", "49"],
+            run: answered_in_its_place,
+        },
+        Scenario {
+            name: "standing questions: a log that an earlier flume wrote, which counted each replaced question as answered and asked the same twice, reads to the same numbers, and its open question takes its answer",
+            cites: &["41", "42"],
+            run: a_log_of_an_earlier_flume,
+        },
+        Scenario {
+            name: "standing questions: the same question asked again after its place stalled stands, stalled since the first asking, and nothing is written",
+            cites: &["41", "42"],
+            run: the_same_after_a_stall,
         },
         Scenario {
             name: "standing questions: the same words asked after their answer are a question of their own, and the first keeps its answer",
@@ -127,6 +159,16 @@ fn waits_on(world: &World, id: &PlaceId, key: &str, since: Seconds) -> Outcome {
         taken_now(world, id, key)?.contains(&"answer".to_string()),
         "the question {key} takes no answer"
     );
+    Ok(())
+}
+
+/// The move `id` was answered not done, by words for a person: that another
+/// question took its question's place, each of `naming`, and no key.
+fn refused_for(world: &World, id: &str, naming: &[&str]) -> Outcome {
+    answered_not_done(world, id, &["another question"])?;
+    answered_not_done(world, id, naming)?;
+    let words = answer_of(world, id)?.words.unwrap_or_default();
+    ensure!(!words.contains("ended-short"), "it names a key: {words}");
     Ok(())
 }
 
@@ -241,11 +283,12 @@ fn another_question(_: &()) -> Outcome {
     };
     let engine = world.engine();
     let why = refused(&engine.message_answering(&id, "notes.md", &answering))?;
-    for named in ["another question", &key(1)] {
+    for named in ["another question", other] {
         ensure!(why.contains(named), "the refusal names no {named}: {why}");
     }
+    ensure!(!why.contains("ended-short"), "it names a key: {why}");
     let late = member_answers(&world, &id, &key(0), "notes.md", 1)?;
-    answered_not_done(&world, &late, &["another question", &key(1)])?;
+    refused_for(&world, &late, &[other, "waits for its answer"])?;
     waits_on(&world, &id, &key(1), at)?;
     let answer = member_answers(&world, &id, &key(1), "The log's.", 2)?;
     answered_done(&world, &answer)?;
@@ -260,6 +303,196 @@ fn another_question(_: &()) -> Outcome {
     );
     waits_on(&world, &id, &key(2), at)?;
     world.restarts_as_it_stood(&id)
+}
+
+fn what_nobody_sees(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let who = code("one", 1);
+    let asks = |words: &str| stops_short(&world, &id, 0, &who, words, StopKind::NeedsAnswer);
+    let first = asks("Is it the caf\u{e9}'s list?\n\nOr the log's?")?;
+    let before = told(&world);
+    for same in [
+        "Is it the cafe\u{301}'s list?\n\nOr the log's?",
+        "  Is it  the caf\u{e9}'s\u{a0}list?\r\nOr the log's? \n",
+    ] {
+        world.host.advance(5);
+        asks(same)?;
+        ensure_eq!(told(&world), before, format!("what {same:?} told"));
+        waits_on(&world, &id, &key(0), first)?;
+    }
+    let mut n = 0;
+    for other in [
+        "Is it the Caf\u{e9}'s list?\n\nOr the log's?",
+        "Is it the Caf\u{e9}'s list?\n\nOr the log's.",
+        "Is it the Cafe's list?\n\nOr the log's.",
+        "Is it the Cafe's own list?\n\nOr the log's.",
+    ] {
+        world.host.advance(5);
+        let at = asks(other)?;
+        n += 1;
+        waits_on(&world, &id, &key(n), at)?;
+    }
+    world.restarts_as_it_stood(&id)
+}
+
+fn a_set_in_another_order(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let first = refund();
+    taken(&ask(&world, &id, &first)?)?;
+    let before = told(&world);
+    let held = question(&world, &id, &key(0))?.set;
+    let options = |set: &mut Value, change: &dyn Fn(&mut Vec<Value>)| {
+        change(set["questions"][0]["options"].as_array_mut().unwrap());
+    };
+    let mut turned = refund();
+    options(&mut turned, &|of| of.reverse());
+    turned["questions"][0]["options"][0]["detail"] = json!("The lead  of support says yes first. ");
+    world.host.advance(5);
+    taken(&ask(&world, &id, &turned)?)?;
+    ensure_eq!(told(&world), before, "what the turned set told");
+    ensure_eq!(question(&world, &id, &key(0))?.set, held, "the open set");
+    world.restarts_as_it_stood(&id)?;
+    taken(&ask(&world, &id, &turned)?)?;
+    ensure_eq!(told(&world), before, "what it told after a restart");
+    let mut stake = refund();
+    stake["questions"][0]["options"][0]["stakes"] =
+        json!({ "kind": "money", "words": "It costs money." });
+    let mut advice = refund();
+    advice["questions"][0]["advice"] = json!({ "option": "lead", "why": "One person knows." });
+    let mut file = refund();
+    file["questions"][0]["options"][0]["shows"] = json!("second.html");
+    let mut less = refund();
+    options(&mut less, &|of| of.truncate(1));
+    for (n, other) in (1..).zip([stake, advice, file, less]) {
+        world.host.advance(5);
+        taken(&ask(&world, &id, &other)?)?;
+        waits_on(&world, &id, &key(n), world.host.now())?;
+    }
+    world.restarts_as_it_stood(&id)
+}
+
+fn a_set_and_then_its_text(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    taken(&ask(&world, &id, &refund())?)?;
+    let first = question(&world, &id, &key(0))?;
+    let text = first.words.ok_or("the set has no text")?;
+    world.host.advance(5);
+    let who = code("one", 1);
+    let at = stops_short(&world, &id, 0, &who, &text, StopKind::NeedsAnswer)?;
+    waits_on(&world, &id, &key(1), at)?;
+    world.restarts_as_it_stood(&id)?;
+    ensure!(
+        question(&world, &id, &key(0))?.set == first.set,
+        "the first question lost its parts"
+    );
+    ensure!(
+        question(&world, &id, &key(1))?.set.is_none(),
+        "the one text has the set's parts"
+    );
+    // And the set once more, which its text does not stand for.
+    world.host.advance(5);
+    taken(&ask(&world, &id, &refund())?)?;
+    waits_on(&world, &id, &key(2), world.host.now())?;
+    world.restarts_as_it_stood(&id)
+}
+
+fn answered_in_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asking(&world, "one")?;
+    let who = code("one", 1);
+    for other in ["And its text?\nThe log has two.", "And which log?"] {
+        world.host.advance(5);
+        stops_short(&world, &id, 0, &who, other, StopKind::NeedsAnswer)?;
+    }
+    // What stands in the place of the first is the last that was asked.
+    let late = member_answers(&world, &id, &key(0), "notes.md", 1)?;
+    refused_for(&world, &late, &["And which log?", "waits for its answer"])?;
+    let answer = member_answers(&world, &id, &key(2), "The log's.", 2)?;
+    answered_done(&world, &answer)?;
+    for (n, of) in [(3, key(0)), (4, key(1))] {
+        let late = member_answers(&world, &id, &of, "notes.md", n)?;
+        refused_for(&world, &late, &["And which log?", "answered already"])?;
+    }
+    // A question asked since took the place of none of them.
+    world.host.advance(60);
+    let since = "Under which name?";
+    stops_short(&world, &id, 0, &who, since, StopKind::NeedsAnswer)?;
+    let late = member_answers(&world, &id, &key(0), "notes.md", 5)?;
+    refused_for(&world, &late, &["And which log?", "answered already"])
+}
+
+fn a_log_of_an_earlier_flume(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asking(&world, "one")?;
+    let who = code("one", 1);
+    world.host.advance(60);
+    let first = member_answers(&world, &id, &key(0), "notes.md", 1)?;
+    answered_done(&world, &first)?;
+    world.host.advance(41);
+    let (words, twice) = ("And its text?", "And its text, once more?");
+    stops_short(&world, &id, 0, &who, words, StopKind::NeedsAnswer)?;
+    world.host.advance(5);
+    let at = stops_short(&world, &id, 0, &who, twice, StopKind::NeedsAnswer)?;
+    world.settle(&id);
+    let asked = question(&world, &id, &key(2))?.id;
+    // The earlier flume counted each end of the run before this one, and took
+    // the same words for another question.
+    world.drive.write_as_earlier(|event| {
+        let args = event.args().to_string().replace(twice, words);
+        let mut args: Value = serde_json::from_str(&args).expect("the event's JSON");
+        if event.name() == "v10.StageEnded" {
+            args["answer_count"] = json!(args["end_number"].as_i64().unwrap_or_default() - 1);
+        }
+        Event::read(event.name(), args).expect("the event as the earlier flume wrote it")
+    });
+    world.restart();
+    ensure_eq!(counted(&world), [0, 1, 2], "what the earlier flume counted");
+    ensure_eq!(question(&world, &id, &key(2))?.id, asked, "the question");
+    waits_on(&world, &id, &key(2), at)?;
+    let before = told(&world);
+    stops_short(&world, &id, 0, &who, words, StopKind::NeedsAnswer)?;
+    ensure_eq!(told(&world), before, "what the same question told");
+    let late = member_answers(&world, &id, &key(1), "The log's.", 2)?;
+    refused_for(&world, &late, &[words, "waits for its answer"])?;
+    let answer = member_answers(&world, &id, &key(2), "The log's.", 3)?;
+    answered_done(&world, &answer)?;
+    world.host.advance(60);
+    let next = "Under which name?";
+    let at = stops_short(&world, &id, 0, &who, next, StopKind::NeedsAnswer)?;
+    waits_on(&world, &id, &key(3), at)?;
+    ensure_eq!(counted(&world), [0, 1, 2, 2], "the answers counted since");
+    world.restarts_as_it_stood(&id)
+}
+
+fn the_same_after_a_stall(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, at) = asking(&world, "one")?;
+    world.host.advance(STALL_AFTER);
+    world.settle(&id);
+    ensure!(world.status(&id)?.stalled, "the place is not stalled");
+    let before = world.drive.events().len();
+    world.host.advance(60);
+    let who = code("one", 1);
+    stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
+    world.settle(&id);
+    ensure_eq!(
+        world.drive.events().len(),
+        before,
+        "the events of the drive"
+    );
+    ensure!(
+        world.status(&id)?.stalled,
+        "the same question took the stall back"
+    );
+    waits_on(&world, &id, &key(0), at)?;
+    world.restarts_as_it_stood(&id)?;
+    let answer = member_answers(&world, &id, &key(0), "notes.md", 1)?;
+    answered_done(&world, &answer)?;
+    ensure!(!world.status(&id)?.stalled, "the place is stalled still");
+    Ok(())
 }
 
 fn an_answer_between(_: &()) -> Outcome {

@@ -304,7 +304,7 @@ pub(super) fn answer_moves(world: &World) -> Result<MovesDone, String> {
 }
 
 /// The store's answer of the move `id`.
-fn answer_of(world: &World, id: &str) -> Result<MoveAnswerFacts, String> {
+pub(super) fn answer_of(world: &World, id: &str) -> Result<MoveAnswerFacts, String> {
     world
         .drive
         .places()?
