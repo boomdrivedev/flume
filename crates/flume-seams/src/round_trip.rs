@@ -501,6 +501,7 @@ pub(crate) fn held() -> HeldState {
                 start_record: start_record(),
                 holds: None,
                 standing: None,
+                parts: vec![],
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
