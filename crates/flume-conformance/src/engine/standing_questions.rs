@@ -18,6 +18,7 @@ use flume_core::{Answer, Answering, KEEP_OPEN};
 use flume_seams::*;
 use serde_json::{json, Value};
 use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -77,14 +78,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answer_between,
         },
         Scenario {
-            name: "standing questions: while an answer is on its way, another question is refused with why, the same one changes nothing, and the answer is recorded",
+            name: "standing questions: while an answer is on its way, the same question and another are each refused with why, and the answer is recorded",
             cites: &["41", "42", "53"],
             run: an_answer_on_its_way,
         },
         Scenario {
-            name: "standing questions: an agent that read its answer, did the work and stops before flume recorded the answer is told that it is being taken, and the same question, asked then and recorded as answered meanwhile, is no new one",
+            name: "standing questions: an agent that committed, read its answer and stops before flume recorded it is told that it is being taken, and the same question, asked then and recorded as answered meanwhile, is no new one",
             cites: &["41", "42", "53", "110"],
             run: an_answer_read_and_not_yet_recorded,
+        },
+        Scenario {
+            name: "standing questions: an agent that commits three seconds after its answer and stops two seconds later, as the answer is recorded, is told that it is being taken, and the same question six seconds after makes no second one",
+            cites: &["41", "42", "53", "110"],
+            run: an_agent_quicker_than_the_record,
         },
         Scenario {
             name: "standing questions: an answer that its session had not read yet is still the answer once the agent asked the same again",
@@ -521,10 +527,7 @@ fn an_answer_between(_: &()) -> Outcome {
 }
 
 fn an_answer_on_its_way(_: &()) -> Outcome {
-    for (words, refused_with) in [
-        (QUESTION, None),
-        ("And its text?", Some("an answer to the stop-short")),
-    ] {
+    for words in [QUESTION, "And its text?"] {
         let world = World::new();
         let (id, _) = asking(&world, "one")?;
         let who = code("one", 1).to_string();
@@ -555,13 +558,8 @@ fn an_answer_on_its_way(_: &()) -> Outcome {
             .unwrap()
             .take()
             .ok_or("the agent asked nothing")?;
-        match (refused_with, &why) {
-            (None, None) => {}
-            (Some(named), Some(why)) => {
-                ensure!(why.contains(named), "the refusal names no {named}: {why}");
-            }
-            _ => return Err(format!("asking {words:?} was answered {why:?}")),
-        }
+        let why = why.ok_or(format!("asking {words:?} was not refused"))?;
+        ensure!(why.contains("is being taken"), "the refusal: {why}");
         let held = question(&world, &id, &key(0))?.answer;
         ensure_eq!(
             held.map(|answer| answer.words),
@@ -577,21 +575,14 @@ fn an_answer_on_its_way(_: &()) -> Outcome {
     Ok(())
 }
 
-fn an_answer_read_and_not_yet_recorded(_: &()) -> Outcome {
-    let world = World::new();
-    world.agent.give_channel();
-    let (id, _) = asking(&world, "one")?;
-    let who = code("one", 1);
-    let secret = world
-        .held(&id)
-        .and_then(|held| held.stages[0].start.clone())
-        .ok_or("no start")?
-        .secret
-        .0;
-    let before = told(&world).len();
-    world.agent.takes_no_post(&who);
-    world.host.advance(60);
-    // The person's answer is posted, and its command waits to see it read.
+/// `ops` answers the place's question with `notes.md` through its agent's
+/// channel, in a command of its own, which stands five seconds after the post,
+/// about to look whether the session read it. The command, and what lets it
+/// look.
+fn answer_posted(
+    world: &World,
+    id: &PlaceId,
+) -> Result<(JoinHandle<Answer>, mpsc::Sender<()>), String> {
     let (posted, is_posted) = mpsc::channel();
     let (look, looks) = mpsc::channel();
     world.host.at_next_sleep(move || {
@@ -609,9 +600,28 @@ fn an_answer_read_and_not_yet_recorded(_: &()) -> Outcome {
     is_posted
         .recv()
         .map_err(|_| "the answer waited for nothing")?;
-    // The agent reads it, does its work and would stop, all before then.
-    world.agent.takes_its_posts(&who);
+    Ok((giving, look))
+}
+
+fn an_answer_read_and_not_yet_recorded(_: &()) -> Outcome {
+    let world = World::new();
+    world.agent.give_channel();
+    let (id, _) = asking(&world, "one")?;
+    let who = code("one", 1);
+    let secret = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?
+        .secret
+        .0;
+    let before = told(&world).len();
+    world.agent.takes_no_post(&who);
+    // It committed before the answer, so its stage owes more after it.
     world.commit("fix/one", &["log.rs"]);
+    world.host.advance(60);
+    let (giving, look) = answer_posted(&world, &id)?;
+    // The agent reads it and would stop, both before then.
+    world.agent.takes_its_posts(&who);
     let stop = || match world.engine().stop_check(&who.to_string()) {
         Answer::StopCheck { words } => Ok(words),
         other => Err(format!("the stop check answered {other:?}")),
@@ -657,6 +667,46 @@ fn an_answer_read_and_not_yet_recorded(_: &()) -> Outcome {
         "the question's answer"
     );
     world.restarts_as_it_stood(&id)
+}
+
+fn an_agent_quicker_than_the_record(_: &()) -> Outcome {
+    let world = World::new();
+    world.agent.give_channel();
+    let (id, _) = asking(&world, "one")?;
+    let who = code("one", 1);
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?;
+    world.host.advance(60);
+    let pressed = world.host.now();
+    world.agent.takes_no_post(&who);
+    let (giving, look) = answer_posted(&world, &id)?;
+    let waited = world.host.now() - pressed;
+    // It read the answer as it was posted, and committed by it.
+    world.agent.takes_its_posts(&who);
+    world.commit("fix/one", &["log.rs"]);
+    let stop = world.engine().stop_check(&who.to_string());
+    let _ = look.send(());
+    taken(&giving.join().map_err(|_| "the answer's command panicked")?)?;
+    ensure_eq!(waited, 5, "the seconds from the press to the stop check");
+    let Answer::StopCheck { words: Some(words) } = stop else {
+        return Err(format!("the stop check answered {stop:?}"));
+    };
+    ensure!(
+        words.contains("is being taken") && words.contains("do not ask again"),
+        "the stop check's words: {words}"
+    );
+    world.host.advance(6);
+    let needs = StopKind::NeedsAnswer;
+    let again = world
+        .engine()
+        .needs(&who.to_string(), &start.secret.0, QUESTION, needs);
+    refused(&again)?;
+    let asked = told(&world);
+    let asked = asked.iter().filter(|name| *name == "v10.QuestionAsked");
+    ensure_eq!(asked.count(), 1, "the questions asked");
+    Ok(())
 }
 
 fn an_answer_read_after_the_second_ask(_: &()) -> Outcome {

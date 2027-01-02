@@ -734,6 +734,9 @@ pub(crate) struct StoppedShort {
     pub set: Option<QuestionSet>,
     pub kind: StopKind,
     pub addressee: Option<String>,
+    /// The question that its agent had open as it began to ask; none where it
+    /// had none.
+    pub asked_on: Option<EndKey>,
     pub made: Vec<Made>,
     pub group: Option<GroupHeld>,
     /// How long after this stop the agent is kept open for its answer; none
@@ -769,6 +772,28 @@ impl StoppedShort {
             && same
             && end.needs == Some(self.kind)
             && end.addressee == self.addressee
+    }
+
+    /// Why this asks nothing, where it is the question that its agent had open
+    /// as it began to ask, and an answer to that one is being taken at `now`,
+    /// or was recorded since: the agent asked before it knew of the answer.
+    fn answered_meanwhile(&self, held: &HeldState, now: Seconds) -> Option<String> {
+        let key = self.asked_on.as_ref()?;
+        let end = held.ends.iter().find(|end| end.of.end_key() == *key)?;
+        if !self.same_as(end) {
+            return None;
+        }
+        let why = match &end.answer {
+            Some(answer) => format!(
+                "your question {key} {} {} while you asked it again",
+                crate::acts::ended_by(answer),
+                answer.giver()
+            ),
+            None => being_taken(end, &held.place.id, now)?,
+        };
+        Some(format!(
+            "{why}, so nothing was asked: what was said to it is in this session or comes to it, so go on by that and do not ask again"
+        ))
     }
 
     /// The agent's start has read its prompt, where no settle read so before.
@@ -814,6 +839,9 @@ impl Decides for StoppedShort {
         let Some(index) = held.index_of(&self.identity) else {
             return not_running();
         };
+        if let Some(why) = self.answered_meanwhile(held, now) {
+            return Step::Keep(Stopped::Refused(why));
+        }
         // The same question stands once, until it is answered or its agent
         // asks another (each-wait-of-a-place-on-its-caller-is-one-question).
         if open_question(held, index).is_some_and(|end| self.same_as(end)) {

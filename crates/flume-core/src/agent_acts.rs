@@ -61,8 +61,10 @@ impl Engine {
     /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
     /// Where an answer to the open one is being taken, it first waits for
     /// the act that handed the answer to record it, as
-    /// [`Engine::once_answered`] reads it, and another question is refused,
-    /// saying so, where the take still holds.
+    /// [`Engine::once_answered`] reads it, and any question is refused,
+    /// saying so, where the take still holds. The open question asked again is
+    /// refused too where it took its answer since this ask began, and is no
+    /// new one.
     pub fn needs(&self, identity: &str, secret: &str, words: &str, kind: StopKind) -> Answer {
         self.needs_to(identity, secret, words, kind, None)
     }
@@ -137,6 +139,12 @@ impl Engine {
         kind: StopKind,
         to: Option<&str>,
     ) -> Answer {
+        // The question that is open as its agent asks: an answer to it can be
+        // recorded from here on, before this ask is.
+        let asked_on = self.current_start(identity).and_then(|(held, index)| {
+            let open = open_question(&held, index)?;
+            Some(open.of.end_key())
+        });
         self.settle_attended();
         let Some((held, index)) = self.current_start(identity) else {
             return Answer::refused(format!(
@@ -221,6 +229,7 @@ impl Engine {
                 set,
                 kind,
                 addressee,
+                asked_on,
                 made,
                 group: start.group.clone(),
                 keep_open,

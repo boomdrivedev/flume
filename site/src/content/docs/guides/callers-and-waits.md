@@ -647,7 +647,9 @@ send back or drop work, approve a plan or start work, use its button.
 
 Each prompt starts the time that the agent is kept open anew. An agent
 that commits, or proposes a version, while its question is open is sent
-back once, to record your answer or to ask again.
+back once, to record your answer or to ask again. While your answer is
+on its way, flume tells the agent so, and refuses a question that it asks
+then.
 
 A question stays open under its id until it is answered, its place ends,
 or its agent asks another one. An agent that asks the same again has
