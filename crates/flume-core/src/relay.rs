@@ -24,7 +24,10 @@ use std::time::Duration;
 /// an input not typed, in the words of why, or what a start was given, to a
 /// caller that asked for it alone; written `{"screen": …}`, with `columns`,
 /// `rows` and `cursor` beside it where the terminal gives them,
-/// `{"unread": …}`, `{"untyped": …}` and `{"given": …}`.
+/// `{"unread": …}`, `{"untyped": …}` and `{"given": …}`; or that no agent
+/// of the place lives or sleeps, in words, written as an unread line with
+/// `"ended": true` beside them, so that a reader that does not know `ended`
+/// takes it for one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Written", into = "Written")]
 pub enum RelayLine {
@@ -32,6 +35,7 @@ pub enum RelayLine {
     Unread(String),
     Untyped(String),
     Given(GivenLine),
+    Ended(String),
 }
 
 /// What a start was given, its secrets hidden, or why it is not.
@@ -83,6 +87,8 @@ impl SizeAsked {
 #[serde(untagged)]
 enum Written {
     Screen(ScreenShown),
+    // Before the unread line, which is a part of it.
+    Ended { unread: String, ended: bool },
     Unread { unread: String },
     Untyped { untyped: String },
     Given { given: GivenLine },
@@ -92,7 +98,11 @@ impl From<Written> for RelayLine {
     fn from(written: Written) -> RelayLine {
         match written {
             Written::Screen(shown) => RelayLine::Screen(shown),
-            Written::Unread { unread } => RelayLine::Unread(unread),
+            Written::Ended {
+                unread,
+                ended: true,
+            } => RelayLine::Ended(unread),
+            Written::Ended { unread, .. } | Written::Unread { unread } => RelayLine::Unread(unread),
             Written::Untyped { untyped } => RelayLine::Untyped(untyped),
             Written::Given { given } => RelayLine::Given(given),
         }
@@ -104,6 +114,10 @@ impl From<RelayLine> for Written {
         match line {
             RelayLine::Screen(shown) => Written::Screen(shown),
             RelayLine::Unread(unread) => Written::Unread { unread },
+            RelayLine::Ended(unread) => Written::Ended {
+                unread,
+                ended: true,
+            },
             RelayLine::Untyped(untyped) => Written::Untyped { untyped },
             RelayLine::Given(given) => Written::Given { given },
         }
@@ -149,6 +163,13 @@ pub enum RelayStands {
     /// No agent of it lives or sleeps.
     Ended(PlaceId),
 }
+
+/// What a relay of a place none of whose agents lives or sleeps says of it.
+pub const PLACE_ENDED: &str =
+    "no agent of this place runs; what each of its starts was given can still be read";
+
+/// The bound of such a relay's link, which has no screen to read.
+const ENDED_EVERY: Duration = Duration::from_secs(1);
 
 /// What ended a relay: its caller's close, or the agent's terminal gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,6 +329,28 @@ impl Engine {
         }
     }
 
+    /// The relay of `place`, none of whose agents lives or sleeps, through
+    /// `link` until it closes or takes no more: it says so once, gives what
+    /// each start asked for was given, from the place's own files, and types
+    /// nothing. It asks no terminal and wakes no agent.
+    pub fn relay_ended(&self, place: &PlaceId, link: &mut dyn RelayLink) {
+        if !link.give(&RelayLine::Ended(PLACE_ENDED.into())) {
+            return;
+        }
+        loop {
+            let line = match link.next(ENDED_EVERY) {
+                RelayNext::Given(asked) => RelayLine::Given(self.given_line(place, asked)),
+                RelayNext::Typed(_) => RelayLine::Untyped(PLACE_ENDED.into()),
+                // There is no screen to give a size, and none to read.
+                RelayNext::Sized(_) | RelayNext::Tick => continue,
+                RelayNext::Closed => return,
+            };
+            if !link.give(&line) {
+                return;
+            }
+        }
+    }
+
     /// What the start `asked` of `place` was given, read from the place's own
     /// files as [`Engine::start_given`] reads it, whatever became of its
     /// agent.
@@ -392,6 +435,10 @@ mod tests {
                 r#"{"screen":"> ","columns":120,"rows":40,"cursor":{"column":2,"row":0}}"#,
             ),
             (RelayLine::Unread("slow".into()), r#"{"unread":"slow"}"#),
+            (
+                RelayLine::Ended("over".into()),
+                r#"{"unread":"over","ended":true}"#,
+            ),
             (
                 RelayLine::Untyped("hyper+x is no key".into()),
                 r#"{"untyped":"hyper+x is no key"}"#,

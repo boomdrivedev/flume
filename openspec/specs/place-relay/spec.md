@@ -107,6 +107,15 @@ At the link's ask for a start of one of the place's stages, the core SHALL give 
 - **WHEN** a fix's code is started again, and the link of its relay asks for the starts 1, 2 and 3
 - **THEN** it is given the prompt of each of the first two and, for the third, that the stage's last start is 2, and the agent is typed nothing
 
+### Requirement: A place whose agent has ended is relayed for its starts alone
+
+Of a place no agent of which lives or sleeps, the core SHALL give a link that asks for such a relay one unread line with `ended` true, and then what each start that the link asks for was given. It SHALL ask no terminal and wake no agent, SHALL answer an input as not typed, and SHALL end only as its link closes or takes no more. `flume relay` SHALL refuse such a place as before.
+
+#### Scenario: An ended fix
+
+- **WHEN** the agent of a fix's code has ended, and the link asks for its start 1, types `yes` and closes
+- **THEN** it is given the line that says so, the start's prompt and why nothing was typed, and no terminal is asked to relay
+
 ### Requirement: A relay asks for the newest size and says the size that holds
 
 At each tick the core SHALL ask the terminal for the newest size that the link asked for since the last, and for no earlier one, and SHALL then give a screen whether or not it differs, with the size that holds. A terminal that keeps its size SHALL end no relay and give no other line. A link that asks for none SHALL change no size (`a-page-asks-for-a-terminals-size-and-its-computer-decides`).
