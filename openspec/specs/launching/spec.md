@@ -996,3 +996,12 @@ A launch SHALL be refused, naming the kind and the stage, and SHALL leave nothin
 
 - **WHEN** a kind's stage `build` repeats per task group and delivers claims
 - **THEN** the launch is refused naming the kind, build, and that flume runs no repeating stage that proposes, and nothing is made
+
+### Requirement: A launch of a kind that reads a change needs a change profile
+
+A launch of a kind with a stage that delivers a change, its tasks ticked or its archive SHALL be refused where the repository binds no change profile. The refusal SHALL name the kind and the repository, and nothing SHALL be made.
+
+#### Scenario: A repository that binds no change profile
+
+- **WHEN** `change` is launched in a repository whose `[profiles]` table names a merge queue and no change profile
+- **THEN** the launch is refused, saying that the kind reads a change and that the repository binds no change profile, and no place is made

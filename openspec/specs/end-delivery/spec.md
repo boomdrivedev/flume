@@ -710,3 +710,12 @@ A place whose work is over SHALL be tidied as always, its worktree and branch re
 
 - **WHEN** the host names `runner` a reader with storage of its own, and a fix launched with the recipient `runner` alone lands
 - **THEN** no notice is sent, the host lets go of the place, and the store of the place's drive keeps the landing's delivery
+
+### Requirement: flume tells no person anything by itself
+
+flume SHALL send a person no notification of its own. What it reports SHALL reach a person by a surface that is asked, as status is. A notice SHALL go only to a recipient named for the place, as the hand-over of what is owed to it.
+
+#### Scenario: A landing with one recipient
+
+- **WHEN** a fix launched for `ops` lands, and nobody asks status
+- **THEN** the one notice of the landing goes to `ops`, and flume sends nothing to anyone else
