@@ -2442,3 +2442,12 @@ The claim store SHALL give the variables of an agent whose claims carry an id, a
 
 - **WHEN** the claim store scenarios `a repository is served` and `a repository is refused` ask for both, of `elb-1`
 - **THEN** each variable holds `elb-1`, the origin that the served repository gives ends with it, and the refused one gives no origin
+
+### Requirement: No profile is guessed from another tool's files
+
+Each seam SHALL be bound by naming its profile, and no profile is guessed from another tool's files. A seam that nothing names a profile for SHALL take flume's own default where it has one, and be unbound otherwise.
+
+#### Scenario: A repository that holds other tools' files
+
+- **WHEN** a repository holds `.config/sluice.toml` and a folder `openspec/`, and its `[profiles]` table names no profile
+- **THEN** its binding names no merge queue and no change profile, and its places are plain git worktrees

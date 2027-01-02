@@ -866,3 +866,12 @@ A fix that Flume launches for a base place SHALL be launched with the goals that
 
 - **WHEN** the engine scenario "standing prompt: a fix carries its base place's goals and intent" has a forecast conflict launch the fix of a base place launched with goals and an intent's words, and of one whose goals are the repository's
 - **THEN** the first fix's agent starts with the base place's goals and words, and the second's with the repository's goals as its own launch reads them
+
+### Requirement: A failed check of a base launches nothing
+
+flume SHALL read no verdict of a check that ran on a base after a landing, and SHALL launch no place for one that failed. The fix of such a base SHALL be a caller's launch on that base, with the failure's words as its brief.
+
+#### Scenario: A base whose check failed after a landing
+
+- **WHEN** a check of `main` fails after a landing, `flume host` settles its places, and a caller then launches a fix with `--base main` and the failure's words as its brief
+- **THEN** no settle launches a place for the failure, and the caller's launch makes the one fix, its brief the words as given
