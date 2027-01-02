@@ -146,31 +146,44 @@ end of its own, keyed apart from the one answered (41, 42, 43, 131,
 
 ### Requirement: A question stands once until it is answered
 
-An open question of an agent SHALL stay open under its id until it is answered, its stage is finished, its place is over, or its agent asks another one. The end of the agent's turn, a settle, a message and a restart of flume host SHALL end no wait on it. A stop-short of that agent with the same words, parts, reason and role, letter by letter, SHALL be that question: flume SHALL take it, SHALL write no end, no question and no wait for it, and SHALL keep each answer that is on its way to it. An agent that was let go, or that was woken and runs, SHALL be kept open anew by it, under the same key. Once a question has its answer, the same words SHALL be a question of their own (`each-wait-of-a-place-on-its-caller-is-one-question`).
-
-#### Scenario: The same question twice
-
-- **WHEN** the engine scenario `the_same_question_twice` has an answered code agent ask, and ask the same again five seconds after
-- **THEN** the store holds one end, one question and one wait of it, with the id and the time of the first asking, and the answer given to that id is taken
+An open question of an agent SHALL stay open under its id until it is answered, its stage is finished, its place is over, or its agent asks another one (`each-wait-of-a-place-on-its-caller-is-one-question`). The end of the agent's turn, a settle, a message and a restart of flume host SHALL end no wait on it.
 
 #### Scenario: What ends no wait
 
 - **WHEN** the engine scenario `what_ends_no_wait` has the agent's turn end, a settle and a restart of flume host come between two askings of one question
 - **THEN** the question keeps its id, and the place waits on it since the first asking
 
+### Requirement: The same question asked again is the open one
+
+A stop-short with the words, parts, reason and role of its agent's open question, letter by letter, SHALL be that question. flume SHALL take it, SHALL write no end, no question and no wait for it, and SHALL keep each answer on its way to it. Once a question has its answer, the same words SHALL be a question of their own (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: The same question twice
+
+- **WHEN** the engine scenario `the_same_question_twice` has an answered code agent ask, and ask the same again five seconds after
+- **THEN** the store holds one end, one question and one wait of it, with the id and the time of the first asking, and the answer given to that id is taken
+
 #### Scenario: The same words after an answer
 
 - **WHEN** the engine scenario `an_answer_between` has a code agent ask, get its answer, and ask the same words again
 - **THEN** the second is a question of its own, and the first keeps its answer
 
+#### Scenario: Asked again past its time
+
+- **WHEN** the engine scenario `asked_again_past_its_time` has an agent that was let go, and that works on, ask its open question again
+- **THEN** it is kept open anew, and the question keeps its key, its id and its time
+
 ### Requirement: Another question takes the place of the open one
 
-A stop-short of an agent whose question is open, which is not that question again, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`). It SHALL count as no answer: the answer count of a stage's end SHALL be how many answers its start took. An answer to the earlier question, by a command or by a member's move, SHALL be refused, saying that the agent asked another question in its place and naming that one. While an answer to the open question is being taken, another question SHALL be refused, saying so.
+Any other stop-short of an agent whose question is open SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`). It SHALL count as no answer: the answer count of a stage's end SHALL be how many answers its start took.
 
 #### Scenario: A second question before an answer
 
 - **WHEN** a code agent kept open stops short again with other words, nobody having answered its first question
 - **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
+
+### Requirement: An answer and another question that meet are told why
+
+An answer to a question that another one replaced, by a command or by a member's move, SHALL be refused, saying that the agent asked another question in its place and naming that one. While an answer to the open question is being taken, another question SHALL be refused, naming that answer (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
 
 #### Scenario: An answer to the earlier question
 
