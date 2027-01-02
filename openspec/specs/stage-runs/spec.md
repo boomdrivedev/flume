@@ -144,22 +144,112 @@ end of its own, keyed apart from the one answered (41, 42, 43, 131,
 - **WHEN** a code agent answered in its session stops short again with other words
 - **THEN** a second end of code's first start is recorded under its own key and delivered once to each recipient, the first staying delivered, and the agent is kept open for `keep_open` from the second stop-short (43, 74, 198)
 
-### Requirement: A stop-short while a question is open takes its place
+### Requirement: A question stands once until it is answered
 
-A stop-short of an agent whose question is open, no answer to it being taken, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then. An answer that names the earlier question SHALL be refused, naming the one that the place waits on (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+An open question of an agent SHALL stay open under its id until it is answered, its stage is finished, its place is over, or its agent asks another one (`each-wait-of-a-place-on-its-caller-is-one-question`). The end of the agent's turn, a settle, a message and a restart of flume host SHALL end no wait on it.
+
+#### Scenario: What ends no wait
+
+- **WHEN** the engine scenario `what_ends_no_wait` has the agent's turn end, a settle and a restart of flume host come between two askings of one question
+- **THEN** the question keeps its id, and the place waits on it since the first asking
+
+### Requirement: The same question asked again is the open one
+
+A stop-short with the words, parts, reason and role of its agent's open question, as a person sees them, SHALL be that question. flume SHALL take the stop-short, SHALL write no end, no question and no wait for it, and SHALL keep each answer on its way to it. Once a question has its answer, the same words SHALL be a question of their own (`each-wait-of-a-place-on-its-caller-is-one-question`).
+
+#### Scenario: The same question twice
+
+- **WHEN** the engine scenario `the_same_question_twice` has an answered code agent ask, and ask the same again five seconds after
+- **THEN** the store holds one end, one question and one wait of it, with the id and the time of the first asking, and the answer given to that id is taken
+
+#### Scenario: The same question after a stall
+
+- **WHEN** the engine scenario `the_same_after_a_stall` asks an open question again once its place stalled on it
+- **THEN** nothing is written, and the place stays stalled since the first asking until the question is answered
+
+#### Scenario: The same words after an answer
+
+- **WHEN** the engine scenario `an_answer_between` has a code agent ask, get its answer, and ask the same words again
+- **THEN** the second is a question of its own, and the first keeps its answer
+
+#### Scenario: Asked again past its time
+
+- **WHEN** the engine scenario `asked_again_past_its_time` has an agent that was let go, and that works on, ask its open question again
+- **THEN** it is kept open anew, and the question keeps its key, its id and its time
+
+### Requirement: What nobody sees makes no other question
+
+flume SHALL compare each text of two questions in Unicode's normal form NFC, with each run of white space as one space and none at either end, and a part's options in any order. The question that stands SHALL keep its words and its order. Each other difference SHALL make another question: a word, a letter's case, a punctuation mark, an option or its id, a stake, an advice or a file, and a set against its text as plain words.
+
+#### Scenario: What nobody sees
+
+- **WHEN** the engine scenario `what_nobody_sees` asks an open question again with a letter in another Unicode form, and with other spaces and line breaks
+- **THEN** the question stands and nothing is written, and the same with another case, mark, accent or word is another question
+
+#### Scenario: A set with its options in another order
+
+- **WHEN** the engine scenario `a_set_in_another_order` asks an open set again with its options turned round
+- **THEN** the set stands with its own order, and one with a stake, an advice, a file or an option less is another question
+
+#### Scenario: A set and then its text
+
+- **WHEN** the engine scenario `a_set_and_then_its_text` asks an open set, and then its text as plain words
+- **THEN** the second is a question of its own with no parts, also after a restart, and the first keeps its parts
+
+### Requirement: Another question takes the place of the open one
+
+Any other stop-short of an agent whose question is open SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`). It SHALL count as no answer: the answer count of a stage's end SHALL be how many answers its start took.
 
 #### Scenario: A second question before an answer
 
-- **WHEN** a code agent kept open stops short again, nobody having answered its first question
+- **WHEN** a code agent kept open stops short again with other words, nobody having answered its first question
 - **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
 
-### Requirement: A question asked again stalls by its own time
+#### Scenario: A log of an earlier flume
+
+- **WHEN** the engine scenario `a_log_of_an_earlier_flume` reads a log whose ends count each replaced question as answered, and which holds the same words asked twice
+- **THEN** each question keeps its key and its id, the open one takes its answer, and the next end counts the answers alone
+
+### Requirement: An answer to a replaced question is told why
+
+An answer to a question that another one replaced, by a command or by a member's move, SHALL be refused, saying that the agent asked another question in its place. The refusal SHALL name that one by the first line of its words, and no question by its key. It SHALL say whether that one waits for its answer or was answered already. Of several, it SHALL name the first that took an answer, or else the newest.
+
+#### Scenario: An answer to the earlier question
+
+- **WHEN** the engine scenario `another_question` answers the first question, by a command and by a member's move, once the agent asked another
+- **THEN** each is refused with the first line of the question that took its place, the second still waits, and its end counts no answer
+
+#### Scenario: An answer once the later question was answered
+
+- **WHEN** the engine scenario `answered_in_its_place` answers the first question after the one in its place took its answer
+- **THEN** it is refused with the first line of that one, which was answered already, also once the agent asked a further question
+
+### Requirement: A question asked while an answer is on its way is refused
+
+While an answer to the open question is being taken, each stop-short of its agent SHALL be refused, naming that answer. The same question, asked before its answer was recorded, SHALL be refused too once it is recorded, and SHALL be no new one (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: A question while an answer is on its way
+
+- **WHEN** the engine scenario `an_answer_on_its_way` has the agent ask while the answer to its open question is being handed to it
+- **THEN** the same question and another one are each refused, naming the answer that is being taken, and the answer is recorded on the open question
+
+#### Scenario: An answer read and not yet recorded
+
+- **WHEN** the engine scenario `an_answer_read_and_not_yet_recorded` has an agent that committed read its answer, stop, and ask the same again, and the answer is recorded during that ask
+- **THEN** the stop check says once that the answer is being taken, the ask is refused with the answer's giver, and the store holds one question, answered
+
+#### Scenario: An agent quicker than the record
+
+- **WHEN** the engine scenario `an_agent_quicker_than_the_record` has an agent commit by its answer and stop within the five seconds before flume records it, and ask the same six seconds after
+- **THEN** the stop check says that the answer is being taken and not to ask again, and the store holds one question
+
+### Requirement: Another question stalls by its own time
 
 A place that stalled on a question SHALL take its agent's next one in its place, SHALL not be stalled then, and SHALL stall again its bound after the new question (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
 
 #### Scenario: A second question after the place stalled
 
-- **WHEN** the engine scenario of `a_question_after_a_stall` has a code agent ask again once its place stalled on its first question
+- **WHEN** the engine scenario of `a_question_after_a_stall` has a code agent ask another question once its place stalled on its first
 - **THEN** the second question is taken, the place waits on it since then and not stalled, its open wait in the drive's store names the second question, and it stalls once more five minutes after
 
 ### Requirement: The stop check
@@ -414,7 +504,7 @@ A prompt that a person types to an agent kept open SHALL start the time that it 
 
 ### Requirement: An agent that made something while its question is open is sent back once
 
-The stop check SHALL send back, once for each question, an agent that committed, or proposed a version, since it asked and has no answer recorded, with words to record the answer, naming the question's key and each prompt typed since, or to ask again. Otherwise it SHALL let the stop of an agent whose question is open through (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+The stop check SHALL send back, once for each question, an agent that committed, or proposed a version, since it asked and has no answer recorded, with words to record the answer, naming the question's key and each prompt typed since, or to ask again. While an answer is being taken, it SHALL say that instead, once, with words to ask nothing. Otherwise it SHALL let the stop of an agent whose question is open through (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
 
 #### Scenario: A commit while the question is open
 

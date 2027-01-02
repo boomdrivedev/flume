@@ -3697,8 +3697,7 @@ fn a_scripted_session() {
     );
 }
 
-/// The fake host's sessions for a stream's kinds and their stages, each
-/// table's other keys kept, as the test scripts them and as they stand
+/// The fake host's sessions for a stream's kinds and their stages, as the test scripts them and as they stand
 /// when asked.
 #[test]
 fn a_streams_sessions_for_its_kinds_and_stages_are_scripted() {
@@ -3712,14 +3711,12 @@ fn a_streams_sessions_for_its_kinds_and_stages_are_scripted() {
             "review".to_string(),
             StageSession {
                 session: Some("work-design".into()),
-                unknown: vec![],
             },
         )]),
         ..KindSessions::default()
     };
     let plan = KindSessions {
         session: Some("work-plan".into()),
-        unknown: vec!["label".into()],
         ..KindSessions::default()
     };
     host.set_kind_sessions("work", "research", Some(research.clone()));
@@ -3796,7 +3793,6 @@ fn the_hosts_shares_and_layers_are_scripted() {
     let share = Share {
         owed: 2,
         reserved: 1,
-        unknown: vec![],
     };
     host.set_share("work", "operation", Some(share.clone()));
     host.set_share("work", "construction", Some(Share::default()));
@@ -3807,8 +3803,8 @@ fn the_hosts_shares_and_layers_are_scripted() {
     );
 
     assert_eq!(host.configuration(), HostConfiguration::default());
-    host.set_value("streams.work.agents", "6", ConfigLayer::Managed);
-    host.set_value("streams.work.agents", "3", ConfigLayer::Local);
+    host.set_value("streams.work.max_agents", "6", ConfigLayer::Managed);
+    host.set_value("streams.work.max_agents", "3", ConfigLayer::Local);
     host.set_value("streams.work.pool", "\"work\"", ConfigLayer::Managed);
     let values = host.configuration().values;
     assert_eq!(
@@ -3817,7 +3813,7 @@ fn the_hosts_shares_and_layers_are_scripted() {
             .map(|value| (value.key.as_str(), value.value.as_str(), value.layer))
             .collect::<Vec<_>>(),
         vec![
-            ("streams.work.agents", "3", ConfigLayer::Local),
+            ("streams.work.max_agents", "3", ConfigLayer::Local),
             ("streams.work.pool", "\"work\"", ConfigLayer::Managed),
         ]
     );
@@ -3828,8 +3824,8 @@ fn the_hosts_shares_and_layers_are_scripted() {
         },
         values,
         passed_over: vec![PinnedKey {
-            key: "streams.work.agents".into(),
-            pin: "streams.work.agents".into(),
+            key: "streams.work.max_agents".into(),
+            pin: "streams.work.max_agents".into(),
         }],
         left_out: None,
     };

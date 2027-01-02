@@ -526,8 +526,9 @@ where the terminal gives it.
 
 `flume relay` SHALL read standard input one line at a time on a thread
 of the command's own, typing each `{"text": …}` and `{"keys": [ … ]}` as
-it comes, passing over an empty line, and writing `{"untyped": …}` for
-a line that is neither or names a key flume does not name; it SHALL take
+it comes, giving the core each ask `{"size": …}`, passing over an empty
+line, and writing `{"untyped": …}` for
+a line that is none of these or names a key flume does not name; it SHALL take
 the input's close, or an output no longer read, as the caller's close
 (120, 221, 222; core.13).
 
@@ -1251,6 +1252,76 @@ flume host's answer to a `read` ask SHALL give, for each open store, each reques
 
 - **WHEN** the unit test `the_standing_prompt_in_the_persons_form` forms an answer with a standing prompt and one with none
 - **THEN** the first gives `the standing prompt <place>'s <stage> would start with:` and the text ahead of the prompt, and the second the prompt alone
+
+### Requirement: flume prompt --start shows what a start was given
+
+`flume prompt <place> <stage> --start <n>` SHALL give the standing prompt and the first prompt of the stage's start `n` as they were sent, for its first session and for each resume, each with its times. It SHALL read the files that the start's own events name, ask no source and write nothing. Its help SHALL say that the agent program's own instructions and tools aren't in it.
+
+#### Scenario: A source that changed between two starts
+
+- **WHEN** the engine scenario "given starts: each of two starts shows the source as its agent got it" changes what a source prints between two starts of a stage, and asks for each start and for a third
+- **THEN** each start gives its own standing prompt and its own prompt byte for byte, no source is asked and nothing is written, and the third is refused naming the last
+
+#### Scenario: The start's number and the help
+
+- **WHEN** the unit test `prompt_takes_a_starts_number_and_its_help_says_what_it_is_not` parses `flume prompt` with no `--start`, with `--start 2` and with `--start 0`, and reads the command's help
+- **THEN** the first two are taken and the last is refused, and the help says that the agent program's own instructions and tools aren't in it
+
+#### Scenario: A start for a person
+
+- **WHEN** the unit test `what_a_start_was_given_in_the_persons_form` forms an answer with two sessions and two messages, once with a secret hidden and once with none
+- **THEN** each text stands whole under a line that says what it is, and the line on hidden secrets stands first in the one alone
+
+### Requirement: flume prompt --start names the parts of each prompt
+
+Each prompt that `flume prompt --start` gives SHALL have its parts in their order: each with its source, that source's version where it has one, and the bytes of the text where it stands, and no copy of its words. The place's own files SHALL hold them beside the prompt, and no event SHALL. A prompt of a flume that kept no parts SHALL be given whole with none, and SHALL count as signed by nobody.
+
+#### Scenario: The parts of a prompt
+
+- **WHEN** the engine scenario "given starts: each part of a prompt says where it came from" retries with words a stage that starts with the goals, the brief, its kind's instructions and its settings', and the unit tests `a_part_is_a_place_in_the_text` and `an_answer_in_the_words_is_a_part` join such parts
+- **THEN** each part names its source, the kind's with the kind's version, and its bytes are that source's words as they were sent
+
+#### Scenario: A signed part of a prompt
+
+- **WHEN** the unit tests `a_signed_part_of_a_text_lets_only_its_own_run_through` and `what_looks_like_a_secret_stands_in_a_signed_part_alone` show a prompt in which a member's answer and another part each hold a run that only looks like a secret
+- **THEN** the run stands in the answer and is hidden in the other part, and each part keeps its place in what is shown
+
+#### Scenario: The parts of a prompt and an older flume
+
+- **WHEN** the unit test `an_older_flume_reads_a_starts_file_with_parts_as_before` reads a start's file with parts and one without by the form that an older flume has
+- **THEN** the older form reads both alike, and a file with no parts reads back with none
+
+### Requirement: flume prompt --start gives each message that came after the prompt
+
+`flume prompt --start` SHALL give each message and amendment that the start's agent was told of, each answer handed to its session, and each prompt typed in its terminal that the agent took as its answer. Each SHALL have its time, its sender where that is known, and when the agent read it. An amendment SHALL stand with the words that the agent's inbox gives: its new words, its claims and what to change, whole. What a prompt carried SHALL stand in the prompt and among no messages.
+
+#### Scenario: What came after the start
+
+- **WHEN** the engine scenarios "given starts: a message and an answer after the start" and "given starts: an amendment is a message of one start and in the prompt of the next" send an agent a message, an answer and an amendment
+- **THEN** each stands among the start's messages, the message with its time, its sender and when it was read and the amendment with its new words, and the next start's prompt holds the amendment, which is none of its messages
+
+### Requirement: flume prompt --start says what it does not hold
+
+Where a start of an older flume kept nothing of its standing prompt, `flume prompt --start` SHALL say so. It SHALL be refused, with why, for a start that the stage has not had or that flume holds nothing of, for a command's run, and for a place that was let go of.
+
+#### Scenario: A start of an older flume, and a place let go of
+
+- **WHEN** the engine scenarios "given starts: a start of an older flume says that its standing prompt was not kept" and "given starts: a place let go of gives nothing" ask for such a start
+- **THEN** the first gives the prompt and says that the standing prompt was not kept, and the second is refused
+
+### Requirement: What a start was given is shown with its secrets hidden
+
+What `flume prompt --start` gives SHALL have `<secret>` in place of each secret that flume finds, and all else byte for byte as the agent got it. In words that no member signed, a run that only looks like a secret SHALL be hidden too. In words that a member signed, as a message or as a part of a prompt, a sure secret alone SHALL be hidden. Where one is hidden, the answer SHALL say so, for a person as `Secrets are hidden here. The agent got the whole text.`. The files SHALL keep each text whole.
+
+#### Scenario: A secret in what an agent was given
+
+- **WHEN** the engine scenario "given starts: a secret is hidden in what is shown and the agent got it whole" has a source print a token of a known form and a run that looks like one, and the unit test `what_is_shown_hides_each_secret_and_keeps_the_rest` shows such words as signed and as unsigned
+- **THEN** the agent's standing prompt holds both whole, what is shown holds neither and says that secrets are hidden, and the path and the words beside them stand
+
+#### Scenario: A member's signed words
+
+- **WHEN** the engine scenario "given starts: a member's signed words stand where they only look like a secret" has a member answer with words that only look like a secret
+- **THEN** the answer stands whole among the start's messages, with the member as who gave it
 
 ### Requirement: launch takes the rules of the work
 

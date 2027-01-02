@@ -67,7 +67,7 @@ let
   selectorKeys = within declared.selectors;
   matchKeys = within selectorKeys.match;
   kindKeys = within declared.kinds;
-  repoKeys = within declared.repos;
+  repoKeys = within declared.repositories;
   repoKindKeys = within repoKeys.kinds;
   # Whether `keys`, a table's options, declare neither `stream` nor
   # `label`, which the host's selectors give.
@@ -80,11 +80,13 @@ let
     "seconds"
     "minutes"
     "hours"
+    "days"
+    "weeks"
   ];
   numbers = [
     {
-      name = "host.agents";
-      option = hostKeys.agents;
+      name = "host.max_agents";
+      option = hostKeys.max_agents;
       words = [ "from 1" ];
     }
     {
@@ -98,8 +100,8 @@ let
       words = [ "from 1" ];
     }
     {
-      name = "a stream's agents";
-      option = streamKeys.agents;
+      name = "a stream's max_agents";
+      option = streamKeys.max_agents;
       words = [ "from 1" ];
     }
     {
@@ -131,8 +133,8 @@ let
       words = [ "1 to 100" ];
     }
     {
-      name = "an account's agents";
-      option = accountKeys.agents;
+      name = "an account's max_agents";
+      option = accountKeys.max_agents;
       words = [ "from 1" ];
     }
     {
@@ -162,7 +164,7 @@ let
           stream = "work";
         }
       ];
-      streams.work.agents = 5;
+      streams.work.max_agents = 5;
     }
     {
       selectors = [
@@ -196,7 +198,7 @@ let
   # a `[host]` that names none.
   homed = t.rooted.settings.host.clones;
   rooted = given: text [ { host.clones = given; } ];
-  unrooted = builtins.fromTOML (text [ { host.agents = 4; } ]);
+  unrooted = builtins.fromTOML (text [ { host.max_agents = 4; } ]);
   # A host that runs the sources of one drive, through the millpond inbox.
   followed = {
     host.inbox = "millpond";
@@ -279,16 +281,56 @@ in
   ) "the default settings render ${builtins.toJSON (text [ ])}, not nix/tests/files/empty.toml";
 
   "A mistyped declared key" = t.expect (
-    !(builtins.tryEval (text [ { streams.work.agents = "five"; } ])).success
-  ) "settings.streams.work.agents = \"five\" evaluates";
+    !(builtins.tryEval (text [ { streams.work.max_agents = "five"; } ])).success
+  ) "settings.streams.work.max_agents = \"five\" evaluates";
 
   "A bound of zero" =
     t.expect (
-      !(builtins.tryEval (text [ { host.agents = 0; } ])).success
-    ) "settings.host.agents = 0 evaluates"
+      !(builtins.tryEval (text [ { host.max_agents = 0; } ])).success
+    ) "settings.host.max_agents = 0 evaluates"
     ++ t.expect (
-      !(builtins.tryEval (text [ { streams.work.agents = 0; } ])).success
-    ) "settings.streams.work.agents = 0 evaluates";
+      !(builtins.tryEval (text [ { streams.work.max_agents = 0; } ])).success
+    ) "settings.streams.work.max_agents = 0 evaluates";
+
+  # host-module's "A time with no unit", whose failure
+  # nix/tests/scripts.sh reads by its words.
+  "A time with no unit" =
+    t.expect (
+      !(builtins.tryEval (text [ { host.ends_expire = "90"; } ])).success
+    ) "settings.host.ends_expire = \"90\" evaluates"
+    ++
+      lib.concatMap
+        (
+          key:
+          t.expect (
+            !(builtins.tryEval (text [ { agents.${key} = "0"; } ])).success
+          ) "settings.agents.${key} = \"0\" evaluates"
+          ++ t.expect (
+            !(builtins.tryEval (text [ { repositories."acme/acme".agents.${key} = "90"; } ])).success
+          ) "settings.repositories.\"acme/acme\".agents.${key} = \"90\" evaluates"
+          ++ t.expect (lib.hasInfix "${key} = \"0s\"\n" (text [
+            { agents.${key} = "0s"; }
+          ])) "settings.agents.${key} = \"0s\" is not rendered"
+        )
+        [
+          "keep_open"
+          "hibernate_after"
+        ]
+    ++
+      lib.concatMap
+        (
+          given:
+          t.expect (lib.hasInfix "ends_expire = \"${given}\"\n" (text [
+            { host.ends_expire = given; }
+          ])) "settings.host.ends_expire = \"${given}\" is not rendered"
+        )
+        [
+          "90s"
+          "5m"
+          "48h"
+          "7d"
+          "2w"
+        ];
 
   "A stream's threshold out of range" =
     t.expect (
@@ -322,6 +364,10 @@ in
     ++ t.expect (
       !(labelKeys ? keep_free)
     ) "a label declares keep_free, the word written before reserved"
+    ++ t.expect (
+      !(hostKeys ? agents) && !(streamKeys ? agents) && !(accountKeys ? agents)
+    ) "a count of agents is declared agents, the word written before max_agents"
+    ++ t.expect (!(declared ? repos)) "the settings declare repos, the word written before repositories"
     ++ t.expect (!(streamKeys ? points)) "a stream declares points, which flume does not read"
     ++ t.expect (!(streamKeys ? pace)) "a stream declares pace, which flume does not read"
     ++ t.expect (
@@ -338,10 +384,10 @@ in
         (
           lib.hasInfix "agents' settings" declared.kinds.description
           && !(lib.hasInfix "stream" declared.kinds.description)
-          && lib.hasInfix "agents' settings" declared.repos.description
-          && !(lib.hasInfix "stream" declared.repos.description)
+          && lib.hasInfix "agents' settings" declared.repositories.description
+          && !(lib.hasInfix "stream" declared.repositories.description)
         )
-        "kinds' and repos' descriptions name more than the agents' settings: ${declared.kinds.description} ${declared.repos.description}"
+        "kinds' and repositories' descriptions name more than the agents' settings: ${declared.kinds.description} ${declared.repositories.description}"
     ++ t.expect (lib.hasInfix "the one for its repository and kind, then the one for its kind, then the one for its repository" declared.selectors.description) "selectors' description names not the one order: ${declared.selectors.description}"
     ++
       t.expect
@@ -352,14 +398,14 @@ in
               "_freeformOptions"
             ]
           ) == [
-            "agents"
             "env"
+            "max_agents"
             "name"
             "program"
             "usage"
           ]
         )
-        "an account declares ${toString (lib.attrNames accountKeys)}, where flume reads name, program, env, agents and usage";
+        "an account declares ${toString (lib.attrNames accountKeys)}, where flume reads name, program, env, max_agents and usage";
 
   "The root of the host's clones" =
     t.expect (failures [ { host.clones = homed; } ] == [ ])
@@ -505,7 +551,7 @@ in
         match.kind = "fix";
         label = "operation";
       } mergedRead.selectors
-      && mergedRead.streams.work == { agents = 5; }
+      && mergedRead.streams.work == { max_agents = 5; }
     ) "two modules' selectors and streams render ${builtins.toJSON (text merged)}";
 
   "A selector rendered" =

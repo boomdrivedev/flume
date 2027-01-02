@@ -76,28 +76,27 @@ use (31, 70, 181).
 
 ### Requirement: A stream whose labels are at fault starts no stage
 
-A stream whose labels are owed more together than its bound, whose
-label holds more reserved than it is owed, or whose label's table holds
-any key but `owed` and `reserved`, `reserve` and `keep_free` among
-them, SHALL start no stage, each refused naming the stream and why,
-until the configuration is mended; no key of a label's table SHALL be
-read as another's; and a label SHALL have no pool, account, points
-bound or pace of its own (4, 181, 182).
+A stream whose labels are owed more together than its bound, or whose
+label holds more reserved than it is owed, SHALL start no stage, each
+refused naming the stream and why, until the configuration is mended.
+A label's table that holds any key but `owed` and `reserved` SHALL
+refuse the configuration; and a label SHALL have no pool, account,
+points bound or pace of its own (4, 181, 182).
 
 #### Scenario: A pool in a label's table
 
-- **WHEN** the managed layer's `[streams.work.labels.operation]` gives `pool = "ops"` and a fix is launched on `work`
-- **THEN** its start is refused naming `streams.work.labels.operation.pool` (182, S85)
+- **WHEN** the unit test `known_keys_a_labels_other_key` reads `[streams.work.labels.operation]` giving `pool = "ops"`
+- **THEN** the configuration is refused naming `streams.work.labels.operation` and `pool` (182, S85)
 
 #### Scenario: A label's table naming reserve
 
-- **WHEN** the managed layer's `[streams.work.labels.operation]` gives `reserve = 2` and a fix is launched on `work`
-- **THEN** its start is refused naming `streams.work.labels.operation.reserve`, and `operation` is owed nothing (181, 182)
+- **WHEN** the same test reads `[streams.work.labels.operation]` giving `reserve = 2`
+- **THEN** the configuration is refused naming the table and `reserve`, and `reserve` is read as no other key (181, 182)
 
 #### Scenario: A label's table naming keep_free
 
-- **WHEN** the managed layer's `[streams.work.labels.operation]` gives `owed = 2` and `keep_free = 1`, and a fix is launched on `work`
-- **THEN** its start is refused naming `streams.work.labels.operation.keep_free`, and `operation` holds nothing reserved (181, 182)
+- **WHEN** the same test reads `[streams.work.labels.operation]` giving `owed = 2` and `keep_free = 1`
+- **THEN** the configuration is refused naming the table and `keep_free`, and the keys that a label's table takes (181, 182)
 
 #### Scenario: Owed past the bound
 

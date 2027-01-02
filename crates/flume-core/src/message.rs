@@ -106,8 +106,9 @@ pub fn sent(message: &str) -> (Option<String>, String) {
 /// The sender a message of flume's own names.
 pub(crate) const FLUME: &str = "flume";
 
-/// The first line of a message's `words`, cut as a notice cuts it.
-fn first_line(words: &str) -> String {
+/// The first line of a message's or a question's `words`, cut as a notice
+/// cuts it.
+pub(crate) fn first_line(words: &str) -> String {
     cut(words.lines().next().unwrap_or_default(), NOTICE_BRIEF)
 }
 
@@ -439,7 +440,7 @@ impl Engine {
     /// act found of it.
     pub fn message_address(&self, address: &str, words: &str, answering: &Answering) -> Answer {
         let what = format!("the message to {address}");
-        if let Some(refused) = self.refused_token(&what, words) {
+        if let Some(refused) = self.refused_secret(&what, [words]) {
             return refused;
         }
         if let Some(key) = &answering.key {

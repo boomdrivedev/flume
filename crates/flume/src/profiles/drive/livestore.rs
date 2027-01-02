@@ -1463,7 +1463,47 @@ const WRITTEN: [Field; 2] = [
     ),
 ];
 
-/// What the fields of a drive's events hold. None but those of [`WRITTEN`] may
+/// As [`WRITTEN`], with the words of a member's answer, pick and asking back,
+/// which stand there as they were given once the published forms say so
+/// ([`flume_seams::limits::FORMS_KEEP_WHAT_A_PERSON_GAVE`]).
+const WRITTEN_AND_GIVEN: [Field; 8] = [
+    WRITTEN[0],
+    WRITTEN[1],
+    (
+        name_of::<flume_events::v10::AnswerReceived>(),
+        "/answer_text/text",
+    ),
+    (
+        name_of::<flume_events::v10::AnswerReceived>(),
+        "/answers/*/words",
+    ),
+    (
+        name_of::<flume_events::v10::QuestionAnswered>(),
+        "/answer_text/text",
+    ),
+    (
+        name_of::<flume_events::v10::QuestionAnswered>(),
+        "/answers/*/words",
+    ),
+    (
+        name_of::<flume_events::v10::QuestionAskedBack>(),
+        "/words/text",
+    ),
+    (
+        name_of::<flume_events::v10::QuestionAskedBack>(),
+        "/picked/*/words",
+    ),
+];
+
+/// The fields of a drive's events in which a path may stand.
+const fn written() -> &'static [Field] {
+    match flume_seams::limits::FORMS_KEEP_WHAT_A_PERSON_GAVE {
+        true => &WRITTEN_AND_GIVEN,
+        false => &WRITTEN,
+    }
+}
+
+/// What the fields of a drive's events hold. None but those of [`written`] may
 /// hold a path of the computer, since the store syncs.
 fn drive_fields() -> Fields {
     static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| identifiers(flume_events::NAMES));
@@ -1476,7 +1516,7 @@ fn drive_fields() -> Fields {
     Fields {
         identifiers: &HELD,
         repository_names: &NAMED,
-        written: &WRITTEN,
+        written: written(),
         ..Fields::default()
     }
 }
@@ -2277,6 +2317,28 @@ mod tests {
             matches!(unknown, Err(flume_events::Refused::Unknown { .. })),
             "{unknown:?}"
         );
+    }
+
+    /// Each field of a person's words that may hold a path once the published
+    /// forms say that they stand as given is a field of its event, and until
+    /// then only an amendment's are.
+    #[test]
+    fn what_a_person_gave_names_fields_of_its_events() {
+        for (event, field) in WRITTEN_AND_GIVEN {
+            let name = event.strip_prefix("v10.").expect("of version 10");
+            let form = flume_events::v10::SCHEMA.files.iter();
+            let form = form.clone().find(|(of, _)| *of == name);
+            let (_, form) = form.unwrap_or_else(|| panic!("no event {event}"));
+            let form: Value = serde_json::from_str(form).expect("a schema is JSON");
+            let first = field.split('/').nth(1).expect("a field");
+            assert!(
+                !form["properties"][first].is_null(),
+                "{event} has no {field}"
+            );
+        }
+        let keeps = flume_seams::limits::FORMS_KEEP_WHAT_A_PERSON_GAVE;
+        let count = if keeps { WRITTEN_AND_GIVEN.len() } else { 2 };
+        assert_eq!(written().len(), count);
     }
 
     /// What the fields of each store's events hold is read from the schemas

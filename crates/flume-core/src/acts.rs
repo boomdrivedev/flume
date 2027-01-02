@@ -199,7 +199,7 @@ impl Engine {
         let settings = resolved
             .map(|resolved| resolved.settings)
             .unwrap_or_default();
-        let standing = context.standing(declared, &settings);
+        let standing = context.standing(&held.place.kind, declared, &settings);
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -217,7 +217,8 @@ impl Engine {
                 &held.stages[index],
                 untaken_words(&held.stages[index]).as_deref(),
             )
-            .as_deref(),
+            .map(|words| crate::parted::given_words(&held, &words))
+            .as_ref(),
             agent.as_deref(),
             group.as_ref().map(Option::as_ref),
             &listed,
@@ -233,10 +234,10 @@ impl Engine {
                     place: place.clone(),
                     stage: stage.into(),
                     text: match &agent {
-                        Some(agent) => headed(standing.as_deref(), agent.as_ref(), text),
-                        None => text,
+                        Some(agent) => headed(standing.as_ref(), agent.as_ref(), text).text,
+                        None => text.text,
                     },
-                    standing: standing.filter(|_| takes),
+                    standing: standing.filter(|_| takes).map(|standing| standing.text),
                 }
             }
             Err(part) => Answer::refused(format!(
@@ -651,6 +652,9 @@ impl Engine {
                 "asking back takes words, and these are only white space".to_string(),
             );
         }
+        if let Some(refused) = picked.and_then(|picked| self.picked_secret(picked)) {
+            return refused;
+        }
         self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -695,7 +699,13 @@ impl Engine {
         };
         let known = self.known_words(&held);
         let picked = picked.map(|picked| {
-            picked.with_words(|words| limits::Words::or_nothing(words, &known).as_str().into())
+            picked.with_words(|words| {
+                let words = match &answering.made {
+                    Some(_) => limits::Words::given(words, &known),
+                    None => limits::Words::or_nothing(words, &known),
+                };
+                words.as_str().into()
+            })
         });
         let answering = Answering {
             key: Some(key),
@@ -1659,7 +1669,7 @@ impl Engine {
             let asks = answer_index(&held);
             let word = waits_for_word(&held);
             if let Some(index) = word.filter(|index| asks.is_none_or(|asks| asks > *index)) {
-                return self.finish_delivered(place, &held.stages[index].name, force);
+                return self.finish_delivered(&held, index, force);
             }
             return self.finish_asking(place, force, owes_nothing);
         };
@@ -1701,6 +1711,7 @@ impl Engine {
             by: self.giver(None),
             forced: force,
             close: None,
+            head: None,
         };
         if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {
             return Answer::refused(why);
@@ -1761,10 +1772,23 @@ impl Engine {
 
     /// Gives the word that the manual stage `stage` waits for: its deliverable
     /// stands and its agent ended, so the place goes on to the stage after it,
-    /// or is submitted, at the head that its branch has then
+    /// or is submitted, at the head that its branch has then. The word holds
+    /// for that head alone, so none is given while it cannot be read
     /// (a-stages-end-takes-the-policy-auto-or-manual).
-    fn finish_delivered(&self, place: &PlaceId, stage: &str, force: bool) -> Answer {
+    fn finish_delivered(&self, held: &HeldState, index: usize, force: bool) -> Answer {
+        let (place, stage) = (&held.place.id, held.stages[index].name.as_str());
+        let (repository, branch) = (&held.place.repository, &held.place.branch);
+        self.history.anew();
+        let head = match self.history.branch_held(repository, branch) {
+            Ok(head) => head,
+            Err(reason) => {
+                return Answer::refused(format!(
+                    "nothing was finished: the word holds for the head of {branch}, which could not be read: {reason}"
+                ))
+            }
+        };
         let given = WordGiven {
+            head,
             stage: stage.to_string(),
             by: self.giver(None),
             forced: force,
@@ -1906,6 +1930,7 @@ impl Engine {
                     by,
                     forced: force,
                     close: None,
+                    head: None,
                 },
                 ended: StageEnded {
                     identity: start.identity.clone(),
@@ -2027,8 +2052,13 @@ impl Engine {
     /// the answer is refused, recording nothing, naming an agent that is
     /// not quiet and the forced stop that ends it
     /// (a-retry-runs-the-stage-it-names-afresh-with-its-words,
-    /// a-stop-ends-the-agent-and-nothing-else).
+    /// a-stop-ends-the-agent-and-nothing-else). It comes from a command line,
+    /// where no member signs and no page asked about a word first, so one that
+    /// only looks like it holds a secret is refused too.
     pub fn answer_decision(&self, place: &PlaceId, region: &str, answer: &str, by: &str) -> Answer {
+        if let Some(refused) = self.refused_likeness(&format!("the answer to {place}"), answer) {
+            return refused;
+        }
         self.answer_decision_made(place, region, answer, by, None)
     }
 
@@ -2138,7 +2168,7 @@ impl Engine {
     /// when, or the move the place waits on now.
     pub fn message_answering(&self, place: &PlaceId, words: &str, answering: &Answering) -> Answer {
         let what = format!("the message to {place}");
-        if let Some(refused) = self.refused_token(&what, words) {
+        if let Some(refused) = self.refused_secret(&what, [words]) {
             return refused;
         }
         let over = |place: &PlaceId| {
@@ -2856,6 +2886,41 @@ pub(crate) fn waited_key(held: &HeldState) -> Option<EndKey> {
     })
 }
 
+/// That another question of its agent's took the place of the unanswered
+/// question `key` of `held`, in words for a person, which name that question by
+/// its first line and no question by its key; none where none did. Of several,
+/// it is the first that took an answer, or else the newest.
+pub(crate) fn replaced(held: &HeldState, key: &str) -> Option<String> {
+    let of = held
+        .ends
+        .iter()
+        .position(|end| end.of.end_key().to_string() == key && end.answer.is_none())?;
+    let EndKey::Stage { stage, start, .. } = held.ends[of].of.end_key() else {
+        return None;
+    };
+    let index = held.stages.iter().position(|held| held.name == stage)?;
+    let mut since = held.ends[of + 1..].iter().filter(|end| {
+        matches!(&end.of, EndOf::Stage { stage: name, start: n, state: StageState::EndedShort, end, .. }
+            if *name == stage && *n == start && crate::open_sessions::needs_answer(held, index, end))
+    });
+    let newest = since.clone().next_back()?;
+    let other = since.find(|end| end.answer.is_some()).unwrap_or(newest);
+    let EndOf::Stage { end, .. } = &other.of else {
+        return None;
+    };
+    let words = end.words.as_deref().unwrap_or_default();
+    let line = crate::message::first_line(words.trim_start());
+    let now = match &other.answer {
+        Some(answer) if answer.asks_back() => ", which a person asked back on already",
+        Some(_) => ", which was answered already",
+        None if waited_key(held) == Some(other.of.end_key()) => ", which waits for its answer",
+        None => "",
+    };
+    Some(format!(
+        "its agent asked another question in its place, \u{201c}{line}\u{201d}{now}"
+    ))
+}
+
 /// Whether an answer naming `key` is taken: only while the place waits on
 /// the stop-short `key` names and no answer was recorded on it, where the
 /// answer names a stage or the submission, `stage`, that stop-short's, and
@@ -2888,7 +2953,10 @@ pub(crate) fn keyed(
                 answer.at,
                 answer.words
             ),
-            None => format!("the place {place} waits on no answer to the stop-short {key}: {now}"),
+            None => match replaced(held, &key.to_string()) {
+                Some(why) => format!("the question takes no answer: {why}, so nobody was given this answer"),
+                None => format!("the place {place} waits on no answer to the stop-short {key}: {now}"),
+            },
         });
     }
     let EndKey::Stage { stage: asked, .. } = key else {

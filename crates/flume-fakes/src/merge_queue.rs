@@ -251,6 +251,9 @@ pub struct FakeMergeQueue {
     /// What runs once just before the next release of a worktree's claim
     /// is decided, where a test gave it.
     before_release: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// What a test has happen between the next submit's ask and the moment
+    /// at which the queue takes it.
+    before_taking: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     /// The gate each submit waits at, where a test set one, before it
     /// logs anything or reads the queue.
     submit_gate: Mutex<Option<Gate>>,
@@ -390,6 +393,7 @@ impl FakeMergeQueue {
             git,
             state: Mutex::default(),
             before_release: Mutex::default(),
+            before_taking: Mutex::default(),
             submit_gate: Mutex::default(),
             confirm_gate: Mutex::default(),
             take_gate: Mutex::default(),
@@ -593,6 +597,12 @@ impl FakeMergeQueue {
     /// claim is decided, so a test reads what stands as it is asked.
     pub fn before_next_worktree_release(&self, act: impl FnOnce() + Send + 'static) {
         lock(&self.before_release).push(Box::new(act));
+    }
+
+    /// `act` happens once the next submit was asked and before the queue
+    /// takes it, as a commit made while a busy merge queue comes to it.
+    pub fn before_next_taking(&self, act: impl FnOnce() + Send + 'static) {
+        lock(&self.before_taking).push(Box::new(act));
     }
 
     /// Each submit from now on waits at a gate until the test opens it, as
@@ -1504,7 +1514,9 @@ impl FakeMergeQueue {
         Submitted::Submitted { submission }
     }
 
-    /// A submit past its gate.
+    /// A submit past its gate. One of a worktree is of the commit that the
+    /// worktree stands at as the queue takes it, whatever commit its asker
+    /// read before, and its answer says so where that is another.
     fn submit_now(
         &self,
         place: &PlaceRef,
@@ -1528,6 +1540,10 @@ impl FakeMergeQueue {
                 (branch.clone(), None)
             }
         };
+        let acts: Vec<_> = lock(&self.before_taking).drain(..).collect();
+        for act in acts {
+            act();
+        }
         let first = lock(&self.state).before_submit.take();
         if let Some(plan) = first {
             self.decide(&place.repository, &branch, plan);
@@ -1539,18 +1555,23 @@ impl FakeMergeQueue {
                 reason: reason.clone(),
             };
         }
-        // A submit at the head of the branch's open entry gives it back.
-        let at = match head {
-            SubmitHead::Worktree { head } => head,
-            SubmitHead::Branch { revision, .. } => revision,
+        let (asked, at) = match head {
+            SubmitHead::Worktree { head } => {
+                let stands = self.git.branch_head(&place.repository, &branch);
+                (head, stands.unwrap_or_else(|| head.clone()))
+            }
+            SubmitHead::Branch { revision, .. } => (revision, revision.clone()),
         };
+        let at = &at;
+        let made_as = |submission: Submission| match submission.head.as_ref() == Some(asked) {
+            true => Submitted::Submitted { submission },
+            false => Submitted::Another { submission },
+        };
+        // A submit at the head of the branch's open entry gives it back.
         let numbered = queue.numbered.iter().flatten();
         let mut numbered = numbered.filter(|(made_as, _)| made_as.same_as(of));
         if let Some((_, submission)) = numbered.next().cloned() {
-            return match submission.head.as_ref() == Some(at) {
-                true => Submitted::Submitted { submission },
-                false => Submitted::Another { submission },
-            };
+            return made_as(submission);
         }
         let open = queue
             .submissions
@@ -1563,7 +1584,7 @@ impl FakeMergeQueue {
             })
             .cloned();
         if let (Some(submission), true) = (open, queue.gives_back) {
-            return Submitted::Submitted { submission };
+            return made_as(submission);
         }
         let planned = queue.submits.pop_front().unwrap_or(Plan::Land);
         let made = self.make(
@@ -1583,7 +1604,10 @@ impl FakeMergeQueue {
                 reason: ANSWER_LOST.into(),
             },
             Plan::MadeWithNoAnswer(_, reason) => Submitted::Unanswered { reason },
-            _ => made,
+            _ => match made {
+                Submitted::Submitted { submission } => made_as(submission),
+                made => made,
+            },
         }
     }
 

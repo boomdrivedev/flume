@@ -1655,28 +1655,25 @@ impl MergeQueue for Sluice {
         // sluice keeps it in its store of that drive
         // (a-submissions-drive-is-the-one-its-caller-names), and no caller,
         // so sluice names the worktree as its submitter and no session.
-        let ask = match head {
-            SubmitHead::Branch { branch, .. } => ask::submit(
-                &Reader::at(&place.repository).path().to_string_lossy(),
-                &place.base,
-                Some(branch),
-                &place.drive,
-                priority,
-                Some(of),
-            ),
-            SubmitHead::Worktree { .. } => ask::submit(
-                &place.location,
-                &place.base,
-                None,
-                &place.drive,
-                priority,
-                Some(of),
-            ),
+        let (folder, named, asked) = match head {
+            SubmitHead::Branch { branch, revision } => {
+                let reader = Reader::at(&place.repository);
+                let folder = reader.path().to_string_lossy().into_owned();
+                (folder, Some(branch.as_str()), revision)
+            }
+            SubmitHead::Worktree { head } => (place.location.clone(), None, head),
         };
-        let asked = match head {
-            SubmitHead::Worktree { head } => head,
-            SubmitHead::Branch { revision, .. } => revision,
-        };
+        // sluice takes no commit with the ask: it reads the head itself as it
+        // takes it, which can be a later one. `asked` is what this ask would
+        // name, and until it does the answer is held against it.
+        let ask = ask::submit(
+            &folder,
+            &place.base,
+            named,
+            &place.drive,
+            priority,
+            Some(of),
+        );
         self.submitted(place, &ask, &place.branch, &place.base, Some(asked))
     }
 

@@ -8,6 +8,7 @@
 //! flume's own prompt vocabulary, not fields of the kind format
 //! (flume-defines-no-field-of-the-kind-format).
 
+use crate::parted::{Parted, AMENDMENT};
 use crate::proposed::{Correlation, ProposedBy};
 use flume_seams::limits::List;
 use flume_seams::{
@@ -67,8 +68,10 @@ pub const WORDS_GIVEN: &str = "These words answer what this stage asked, or say 
 
 /// `words` as a prompt with no `{{words}}` gives them at its end: under
 /// [`WORDS_GIVEN`], whole.
-pub(crate) fn unasked_words(words: &str) -> String {
-    format!("{WORDS_GIVEN}\n\n{words}")
+pub(crate) fn unasked_words(words: Parted) -> Parted {
+    let mut given = Parted::flumes(WORDS_GIVEN);
+    given.then(words);
+    given
 }
 
 /// The roles a stop-short of a place in `stream` may name, of every role
@@ -224,13 +227,18 @@ pub(crate) fn amendment_text(of: &Amendment) -> String {
 
 /// What a prompt or an answer ends with where its agent lacks `amendments`:
 /// [`AMENDED`], then each whole, in their order; none where it lacks none.
-pub(crate) fn amendments_text(amendments: &[&AmendmentHeld]) -> Option<String> {
+pub(crate) fn amendments_text(amendments: &[&AmendmentHeld]) -> Option<Parted> {
     if amendments.is_empty() {
         return None;
     }
-    let whole = amendments.iter().map(|of| amendment_text(&of.amendment));
-    let parts: Vec<String> = std::iter::once(AMENDED.to_string()).chain(whole).collect();
-    Some(parts.join("\n\n"))
+    let whole = amendments.iter().map(|of| {
+        let of = &of.amendment;
+        Parted::of(AMENDMENT, Some(&of.id), amendment_text(of))
+    });
+    Parted::joined(
+        std::iter::once(Parted::flumes(AMENDED)).chain(whole),
+        "\n\n",
+    )
 }
 
 /// What the agent of an elaboration is told of its answers: that none ends
@@ -379,11 +387,13 @@ pub(crate) fn before_last_needs(template: &str) -> Option<&str> {
 
 /// The template with every part filled by `fill`, or the first part it
 /// asks for with nothing to fill it
-/// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+/// (a-prompt-is-filled-whole-and-never-sent-with-a-blank). `own` gives the
+/// template's own text its source.
 pub(crate) fn render(
     template: &str,
-    fill: impl Fn(PromptPart) -> Option<String>,
-) -> Result<String, PromptPart> {
+    own: impl Fn(&str) -> Parted,
+    fill: impl Fn(PromptPart) -> Option<Parted>,
+) -> Result<Parted, PromptPart> {
     let words = fill(PromptPart::Words);
     let mut sectioned = String::new();
     let mut rest = template;
@@ -402,24 +412,24 @@ pub(crate) fn render(
     }
     sectioned.push_str(rest);
 
-    let mut text = String::new();
+    let mut text = Parted::default();
     let mut rest = sectioned.as_str();
     while let Some(open) = rest.find("{{") {
-        text.push_str(&rest[..open]);
+        text.push(own(&rest[..open]));
         let after = &rest[open + 2..];
         let Some(close) = after.find("}}") else {
-            text.push_str(&rest[open..]);
+            text.push(own(&rest[open..]));
             rest = "";
             break;
         };
         let name = &after[..close];
         match PromptPart::named(name) {
-            Some(part) => text.push_str(&fill(part).ok_or(part)?),
-            None => text.push_str(&rest[open..open + 2 + close + 2]),
+            Some(part) => text.push(fill(part).ok_or(part)?),
+            None => text.push(own(&rest[open..open + 2 + close + 2])),
         }
         rest = &after[close + 2..];
     }
-    text.push_str(rest);
+    text.push(own(rest));
     Ok(text)
 }
 
@@ -427,6 +437,15 @@ pub(crate) fn render(
 mod tests {
     use super::*;
     use flume_seams::Policy;
+
+    /// The text that `template` renders, whatever its parts came from.
+    fn render(
+        template: &str,
+        fill: impl Fn(PromptPart) -> Option<String>,
+    ) -> Result<String, PromptPart> {
+        let filled = |part| fill(part).map(Parted::flumes);
+        super::render(template, |text| Parted::flumes(text), filled).map(|text| text.text)
+    }
 
     fn fill(words: Option<&str>) -> impl Fn(PromptPart) -> Option<String> + '_ {
         move |part| match part {

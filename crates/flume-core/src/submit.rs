@@ -88,6 +88,7 @@ use crate::machine::asks::merges::{
     SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded, VerdictGiven, WorkFound, WorkOver,
     GONE,
 };
+use crate::machine::asks::runs::word_lapsed;
 use crate::machine::words::{check_name, of_host};
 use crate::sending::may_send;
 use crate::start::Starts;
@@ -167,6 +168,9 @@ impl Engine {
         if self.read_earlier(held, queue.as_ref()) {
             return true;
         }
+        if self.withdraw_past_word(id, queue.as_ref()) {
+            return true;
+        }
         let base = base_place(&place.kind);
         let mut inbox_read = false;
         if !base && submission_open(held) {
@@ -187,6 +191,11 @@ impl Engine {
                 None
             }
         };
+        // One of a commit that came after the caller's word is no submission of
+        // the place, and its landing ends nothing.
+        if let Some(past) = newest.as_ref().filter(|of| self.is_past_word(held, of)) {
+            return self.past_word_read(held, queue.as_ref(), past);
+        }
         if let Some(commit) = newest
             .as_ref()
             .and_then(|newest| self.landed_set_aside(held, queue.as_ref(), newest))
@@ -245,6 +254,7 @@ impl Engine {
                 // holds its words.
                 SubmissionState::Withdrawn
                     if is_ours(&held.submission, &submission)
+                        && ours.verdict != Some(Verdict::Withdrawn)
                         && (ours.waiting.is_none() || ours.landing_refused) =>
                 {
                     self.verdict(id, Verdict::Withdrawn);
@@ -294,6 +304,36 @@ impl Engine {
             SubmissionRead::None => {
                 self.due(held, queue.as_ref())
                     || (read_all && self.unheld(held, queue.as_ref(), newest.as_ref()))
+            }
+        }
+    }
+
+    /// The newest entry of the live place `held` is `past`, of a commit that its
+    /// caller's word does not hold for. Where the branch stands at the word's
+    /// commit, that one is submitted, which has the merge queue withdraw `past`;
+    /// while it can't be, `past` alone is withdrawn. Where the branch left that
+    /// commit, `past` is taken out and the word is asked for anew. Nothing is
+    /// done while the head cannot be read. True when it changed something
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    fn past_word_read(&self, held: &HeldState, queue: &dyn MergeQueue, past: &Submission) -> bool {
+        let id = &held.place.id;
+        match self.stands_at_word(held, queue) {
+            Ok(true) => {
+                let sent = self.ask(id, HeadDue).unwrap_or(false) || self.due(held, queue);
+                if !sent {
+                    self.withdraw_unsent(&held.place, queue, past);
+                }
+                sent
+            }
+            Ok(false) => self.taken_past_word(id, queue, past, None).unwrap_or(false),
+            Err(reason) => {
+                let words = format!(
+                    "whether the word for the place {id} still holds is not known: {reason}"
+                );
+                if self.lapses.first(&id.0, &words) {
+                    self.log(&words);
+                }
+                false
             }
         }
     }
@@ -379,17 +419,48 @@ impl Engine {
         if crate::status::waiting_on(held, None).is_none() {
             return Ok(true);
         }
-        let place = &held.place;
+        Ok(!self.files_left(&held.place)?.is_empty())
+    }
+
+    /// Each file of the worktree of `place` that is changed or new, so that no
+    /// commit holds it, or why the worktree cannot be read.
+    fn files_left(&self, place: &PlaceRecord) -> Result<Vec<String>, String> {
         match self.bound(place)?.place.read(&place.place_ref()) {
-            PlaceRead::Live { holds, .. } => {
-                Ok(!holds.uncommitted.is_empty() || !holds.untracked.is_empty())
-            }
-            PlaceRead::Gone => Ok(false),
+            PlaceRead::Live { holds, .. } => Ok([holds.uncommitted, holds.untracked].concat()),
+            PlaceRead::Gone => Ok(vec![]),
             PlaceRead::CouldNotRead { reason } => Err(format!(
                 "the worktree of {} could not be read: {reason}",
                 place.id
             )),
         }
+    }
+
+    /// What keeps the live place where `entry` landed its whole branch and only
+    /// files that no commit holds keep it, while its stage waits on its caller,
+    /// and what ends it; none for any other place, and where that cannot be
+    /// read ([`Engine::stage_goes_on`]).
+    pub(crate) fn kept_by_files(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+        entry: &Submission,
+    ) -> Option<String> {
+        let place = &held.place;
+        let commit = landed_on(entry, &place.base)?;
+        let own = is_ours(&held.submission, entry);
+        if (own && runs_again(held)) || !stages_to_come(held) {
+            return None;
+        }
+        crate::status::waiting_on(held, None)?;
+        let files = self.files_left(place).ok().filter(|of| !of.is_empty())?;
+        let sent = held.submission.sent.as_ref().filter(|_| own);
+        let whole = self.holds_more(held, queue, entry.head.as_ref().or(sent)) == Ok(false);
+        whole.then(|| {
+            format!(
+                "its work landed already, as {commit}, and only what no commit holds in its worktree keeps the place: {}. Once that is gone from the worktree, the place ends by itself as landed; once it is committed, it is work that is still to land",
+                crate::answer::and_list(&files)
+            )
+        })
     }
 
     /// The commit that the place's own submission was made at: the one that
@@ -569,6 +640,10 @@ impl Engine {
     /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
     fn follow_newer(&self, held: &HeldState, queue: &dyn MergeQueue, newest: &Submission) -> bool {
         let (ours, place) = (&held.submission, &held.place);
+        if self.is_past_word(held, newest) {
+            let taken = self.taken_past_word(&place.id, queue, newest, None);
+            return taken.unwrap_or(false);
+        }
         let live = newest.state.open() || matches!(newest.state, SubmissionState::Held { .. });
         if !live
             || newest.target != place.base
@@ -1317,6 +1392,17 @@ impl Engine {
         let own = newest
             .clone()
             .filter(|newest| held.submission.before.as_ref() != Some(&newest.id));
+        // One of a commit that came after the caller's word goes out of the
+        // queue again, and that word is asked for anew. Where the branch stands
+        // at the word's commit, this submit takes its place.
+        if let Some(past) = own.as_ref().filter(|own| self.is_past_word(&held, own)) {
+            let stands = self.stands_at_word(&held, queue.as_ref());
+            if !stands.map_err(unread)? {
+                self.taken_past_word(id, queue.as_ref(), past, None)?;
+                let now = self.store.read(id).ok_or_else(none)?.state;
+                return Err(may_send(&now).err().unwrap_or_else(none));
+            }
+        }
         // A submit that a stop cut off made an entry of the head as it was.
         // Work committed since is in no entry, so that one stands neither
         // for the place's submission nor for the end of its work. While the
@@ -1350,6 +1436,10 @@ impl Engine {
                 return Err(past());
             }
         }
+        // A commit after the caller's word asks for the word again.
+        let passed = self.word_passed(&held, queue.as_ref()).map_err(unread)?;
+        let now = passed.then(|| self.store.read(id)).flatten();
+        let held = now.map_or(held, |now| now.state);
         if let Some(why) = refuses_submission(&held).or_else(|| may_send(&held).err()) {
             return Err(why);
         }
@@ -1399,11 +1489,20 @@ impl Engine {
             let held = self.store.read(id).ok_or_else(none)?.state;
             self.commit_to_send(may_send(&held)?, &place, queue.as_ref())
         };
+        let not_sent = |reason: String, claimed: &Claimed, before: Option<String>| {
+            let refused = self.submitted(id, Answered::Refused(reason), claimed, before);
+            // A commit that came in the meantime has the place wait for
+            // the word, and for no retry of the submission.
+            if let Some(read) = self.store.read(id) {
+                if let Err(why) = self.word_passed(&read.state, queue.as_ref()) {
+                    self.log(&why);
+                }
+            }
+            refused
+        };
         let mut head = match read_head() {
             Ok(head) => head,
-            Err(reason) => {
-                return self.submitted(id, Answered::Refused(reason), &claimed, before);
-            }
+            Err(reason) => return not_sent(reason, &claimed, before),
         };
         // The place's own live entry at this head keeps its priority, which
         // its record gives: a merge queue gives an entry back only at the
@@ -1429,7 +1528,12 @@ impl Engine {
             number: claimed.number,
             subject: self.subject_of(&place),
         };
-        let mut answered = queue.submit(&place.place_ref(), &of, &head, priority);
+        // The one call that gives the merge queue a commit to take. Its answer
+        // names the commit that it took.
+        let ask = |of: &SubmissionOf, head: &SubmitHead| {
+            queue.submit(&place.place_ref(), of, head, priority)
+        };
+        let mut answered = ask(&of, &head);
         // A number that a submit whose answer was lost used for an earlier
         // commit is passed over for the next one. The head is read again, as
         // the entry can have the one that the branch came to meanwhile.
@@ -1438,7 +1542,13 @@ impl Engine {
             head = match read_head() {
                 Ok(head) => head,
                 Err(reason) => {
-                    return self.submitted(id, Answered::Refused(reason), &claimed, before);
+                    let held = self.store.read(id).ok_or_else(none)?.state;
+                    if self.is_past_word(&held, submission) {
+                        let asked = Some(claimed.number);
+                        let taken = self.taken_past_word(id, queue.as_ref(), submission, asked);
+                        return taken.map(drop).map_err(|why| self.unrecorded(id, why));
+                    }
+                    return not_sent(reason, &claimed, before);
                 }
             };
             if submission.head.as_ref() == Some(sent(&head)) {
@@ -1453,7 +1563,7 @@ impl Engine {
             }
             claimed.number += 1;
             of.number = claimed.number;
-            answered = queue.submit(&place.place_ref(), &of, &head, priority);
+            answered = ask(&of, &head);
         }
         match answered {
             Submitted::Submitted { submission } | Submitted::Another { submission } => {
@@ -1678,6 +1788,18 @@ impl Engine {
             }
             _ => None,
         };
+        if let Some((held, past)) = self.store.read(id).zip(own.as_ref()) {
+            if self.is_past_word(&held.state, past) {
+                // The word's commit is still to be sent, or a later settle
+                // reads whether it is.
+                if self.stands_at_word(&held.state, queue) != Ok(false) {
+                    return None;
+                }
+                let asked = Some(claimed.number);
+                let taken = self.taken_past_word(id, queue, past, asked);
+                return Some(taken.map(drop).map_err(|why| self.unrecorded(id, why)));
+            }
+        }
         let landed = own.as_ref().and_then(|own| {
             let commit = landed_on(own, &place.base)?;
             let held = self.store.read(id)?.state;
@@ -2149,10 +2271,12 @@ impl Drop for UnsubmittedWhile<'_> {
 
 /// Whether the merge queue can hold something that flume gave it of the
 /// place: flume submitted it, keeps an earlier entry of it, or holds a
-/// submit that has no answer yet or that a stop cut off.
+/// submit that has no answer yet or that a stop cut off. While the place waits
+/// for a word that a commit passed, a busy merge queue may take a submit that
+/// it was asked before.
 fn something_submitted(held: &HeldState) -> bool {
     let ours = &held.submission;
-    ours.made() || ours.cut_off || !ours.earlier.is_empty()
+    ours.made() || ours.cut_off || !ours.earlier.is_empty() || word_lapsed(held).is_some()
 }
 
 /// What one read of the place's inbox came to.

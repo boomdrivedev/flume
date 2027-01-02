@@ -63,6 +63,8 @@ pub enum Answer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         standing: Option<String>,
     },
+    /// What one start of a stage was given ([`crate::StartGiven`]).
+    Given(crate::StartGiven),
     /// The intent that a place serves: its name; its words, with where they
     /// came from and the version the claims store gave them at, none where
     /// nobody gives any; and each claim accepted under it now, as

@@ -73,7 +73,7 @@ fn the_engine_is_built_over_a_scratch_state_and_configuration() {
     let scratch = &repository.scratch;
     let state = scratch.path("state");
     let config = scratch.path("config.toml");
-    std::fs::write(&config, "[host]\nagents = 2\n").expect("the host's configuration");
+    std::fs::write(&config, "[host]\nmax_agents = 2\n").expect("the host's configuration");
     let config = HostConfig::read(&config).expect("the configuration read");
     // No flume host runs, so the core reaches a fake of flume's store.
     let core = core_over(&state, config, None, built_in(scratch))
@@ -854,7 +854,6 @@ fn the_modules_files_read_whole() {
                 Share {
                     owed: 2,
                     reserved: 0,
-                    unknown: vec![],
                 }
             ),
             (
@@ -862,7 +861,6 @@ fn the_modules_files_read_whole() {
                 Share {
                     owed: 2,
                     reserved: 1,
-                    unknown: vec![],
                 }
             ),
         ])
@@ -877,10 +875,8 @@ fn the_modules_files_read_whole() {
                     "review".to_string(),
                     StageSession {
                         session: Some("work-review".into()),
-                        unknown: vec![],
                     }
                 )]),
-                unknown: vec![],
             }
         )])
     );
@@ -1164,7 +1160,7 @@ fn the_setup_guide_asks_whether_agents_remember() {
         "`[agents]`",
         "`[agents.streams.<stream>]`",
         "`[kinds.<kind>.agents]`",
-        "`[repos.\"<repository>\".agents]`",
+        "`[repositories.\"<repository>\".agents]`",
         // A no writes nothing.
         "Where the answer is no, write nothing",
     ] {

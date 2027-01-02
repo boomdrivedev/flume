@@ -39,6 +39,20 @@ A move of a question the store does not hold, of a place whose work is over, who
 - **WHEN** the test `a_members_hold_is_answered_not_done` brings a `v1.MoveMade` of `hold` on the question of a lost code stage
 - **THEN** the move is answered not done with the words that work has no hold, and the question takes `retry` and `drop` as before
 
+### Requirement: A move with a secret is refused as it is taken
+
+A move that the place has not taken, and whose words, answers, picks or new words hold a sure secret, SHALL be answered not done, with nothing of it taken. The answer SHALL name the part that holds the secret, its line and its length, and never the value, and SHALL say that the question still takes an answer. A move SHALL never be refused for a run that only looks like a secret. A move that the place took before SHALL be handed on whole.
+
+#### Scenario: A token in each part
+
+- **WHEN** the engine scenario `question sets: a member's answer, asking back or new words with a sure secret are answered not done` makes a move with a token in a part's words, in one text, in the new words, and in what was picked
+- **THEN** each is answered not done, naming the part, the line and the length and not the token, the place is as it was, and a later answer is taken
+
+#### Scenario: An asking back by a command
+
+- **WHEN** the engine scenario `question sets: an asking back with a sure secret` asks back with a token in the words, then in what was picked, and then with a name and a path that only look like one
+- **THEN** the first two are refused with the line and the length and nothing recorded, and the third is taken
+
 ### Requirement: A question asked as a set takes picks that fit it
 
 Flume SHALL hold an `answer`'s `answers` to the question's set before it does anything of the move. Where they do not fit, or the question was asked in one text, the move SHALL be answered not done with each reason, and nothing done. An answer in one text SHALL be taken for a set as for a text, with no picks (`a-question-has-one-form-in-each-store-and-on-each-page`).

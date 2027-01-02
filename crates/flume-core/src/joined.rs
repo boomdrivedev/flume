@@ -462,7 +462,7 @@ fn take_up_lease(drive: &dyn DriveStore, state: &mut PlaceState) {
 }
 
 /// The materials of one place, which its events name.
-struct Materials {
+pub(crate) struct Materials {
     store: Arc<dyn Store>,
     folder: PlaceId,
     standing: Standing,
@@ -475,7 +475,7 @@ impl Materials {
     /// Or why a material could not be read: a place is never built with one
     /// of them taken as empty
     /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
-    fn whole(&self) -> Result<(), String> {
+    pub(crate) fn whole(&self) -> Result<(), String> {
         let unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
         unread.clone().map_or(Ok(()), |(why, _)| Err(why))
     }
@@ -507,6 +507,15 @@ impl Reads for Materials {
     fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<StandingRead> {
         (self.standing)(kind, chart)
     }
+}
+
+/// The events of one place as its drive's store holds them
+/// ([`Joined::events_told`]).
+pub(crate) struct EventsTold {
+    pub id: String,
+    pub drive: String,
+    pub events: Vec<Event>,
+    pub materials: Materials,
 }
 
 /// Where a place of this computer is recorded: its id in the stores, and the
@@ -960,6 +969,22 @@ impl Joined {
         let events = self.drives.store(drive).events_of(id)?;
         let built = PlaceState::build(drive, &events, &[], &self.materials(id));
         Ok(built.map(|state| state.held))
+    }
+
+    /// Every event of the place `place` that its drive's store holds, with the
+    /// place's id there and what reads the materials that they name; none for
+    /// a place that this computer does not register. Or why a store cannot be
+    /// read.
+    pub(crate) fn events_told(&self, place: &PlaceId) -> Result<Option<EventsTold>, String> {
+        let Some(of) = self.find(place)? else {
+            return Ok(None);
+        };
+        Ok(Some(EventsTold {
+            events: self.drives.store(&of.drive).events_of(&of.id)?,
+            materials: self.materials(&of.id),
+            drive: of.drive,
+            id: of.id,
+        }))
     }
 
     /// The place's state from its events; none for a place that this

@@ -636,8 +636,7 @@ impl RelayScreen {
 
 /// What a terminal shows of an agent: its text with its colours as ANSI
 /// escapes and, each only where the terminal gives it, the terminal's own
-/// columns and rows and where its cursor stands. No relay asks a terminal
-/// to change its size.
+/// columns and rows and where its cursor stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScreenShown {
     pub screen: String,
@@ -674,8 +673,10 @@ impl From<&str> for ScreenShown {
 /// A terminal's relay of one agent, the handle `Terminal::relay` gives.
 /// It holds what the profile found at the ask, so each read is one call.
 /// It makes and keeps nothing in the terminal, and dropping it ends
-/// nothing there: the relay closes nothing it did not open, which is
-/// nothing (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
+/// nothing there but what it held to give the terminal a size: the agent's
+/// terminal stays, at the size it had last
+/// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing,
+/// a-page-asks-for-a-terminals-size-and-its-computer-decides).
 pub trait Relay: Send {
     /// The bound the profile states within which a change of what the
     /// terminal shows is given again: the least time between two
@@ -693,7 +694,20 @@ pub trait Relay: Send {
     /// terminal cannot type is refused, named, with nothing typed for it,
     /// and the keys after it are still typed.
     fn typed(&mut self, input: &Typed) -> Result<(), String>;
+
+    /// The agent's terminal given `columns` and `rows`, only where nobody
+    /// has it open at the computer; or why it keeps the size it has. Of two
+    /// relays of one terminal the last to ask gets its size. The next
+    /// `screen` gives the size that holds. The default refuses with
+    /// `NO_SIZE`, so a profile sets a size only by building it
+    /// (a-page-asks-for-a-terminals-size-and-its-computer-decides).
+    fn size(&mut self, _columns: u32, _rows: u32) -> Result<(), String> {
+        Err(NO_SIZE.into())
+    }
 }
+
+/// The refusal of a relay whose terminal gives no way to set a size.
+pub const NO_SIZE: &str = "the terminal offers no way to set its size";
 
 /// The terminal seam, kept once for the host. Open never runs a second
 /// agent under an identity already live, and close never reports an end
@@ -1145,6 +1159,29 @@ mod tests {
             Ok(_) => panic!("a terminal that builds no relay relayed"),
         }
         assert_eq!(NO_RELAY, "the terminal offers no relay");
+    }
+
+    /// A relay that builds no size refuses one in `NO_SIZE`'s words.
+    #[test]
+    fn a_relay_that_sets_no_size_says_so() {
+        struct Unsized;
+        impl Relay for Unsized {
+            fn every(&self) -> std::time::Duration {
+                std::time::Duration::from_millis(100)
+            }
+
+            fn screen(&mut self) -> RelayScreen {
+                RelayScreen::Gone
+            }
+
+            fn typed(&mut self, _: &Typed) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        assert_eq!(
+            Unsized.size(120, 40),
+            Err("the terminal offers no way to set its size".into())
+        );
     }
 
     /// A terminal that keeps the seam's default `watch` answers each

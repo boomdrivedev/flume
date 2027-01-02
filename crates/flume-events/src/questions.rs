@@ -9,6 +9,7 @@ use crate::{name_of, v1, v10, Refused};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use unicode_normalization::UnicodeNormalization;
 use v10::Question;
 
 /// What stands for the answer of a part that was shown and has none, and of
@@ -76,6 +77,24 @@ macro_rules! same_json {
 }
 same_json!(QuestionSet);
 same_json!(Answers);
+
+/// `text` as a person sees it: each letter in its one form, NFC, and each run
+/// of white space one space, with none at either end. A letter's case, a mark
+/// and a word stay as they are.
+pub fn as_seen(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").nfc().collect()
+}
+
+/// Each text that `value` holds, [`as_seen`].
+fn all_as_seen(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = as_seen(text),
+        Value::Array(each) => each.iter_mut().for_each(all_as_seen),
+        Value::Object(fields) => fields.values_mut().for_each(all_as_seen),
+        _ => {}
+    }
+}
 
 impl From<&v10::Set> for QuestionSet {
     fn from(set: &v10::Set) -> QuestionSet {
@@ -174,6 +193,25 @@ impl QuestionSet {
     pub fn replies(&self) -> impl Iterator<Item = (&str, &str)> {
         let replies = self.0.replies.iter();
         replies.map(|reply| (reply.asked.0.as_str(), reply.words.0.as_str()))
+    }
+
+    /// Whether `other` asks the same as this set: each text reads the same
+    /// ([`as_seen`]), and each part has the same options, in any order. Every
+    /// other difference makes another question, one of an id among them, which
+    /// an answer names.
+    pub fn asks_the_same(&self, other: &QuestionSet) -> bool {
+        self.seen() == other.seen()
+    }
+
+    /// The set as [`QuestionSet::asks_the_same`] compares it.
+    fn seen(&self) -> Value {
+        let mut seen = json!(self);
+        all_as_seen(&mut seen);
+        let parts = seen["questions"].as_array_mut().into_iter().flatten();
+        for options in parts.filter_map(|part| part.get_mut("options")?.as_array_mut()) {
+            options.sort_by_key(Value::to_string);
+        }
+        seen
     }
 
     /// What the form cannot refuse of the set.

@@ -473,7 +473,7 @@ jq -c --arg prompt "$prompt" --arg transcript "$scratch/transcript.jsonl" --arg 
   fail "the stop-short"
 (cd "$repo" && "$flume" settle "$place" >/dev/null) || fail "the settle of the stop-short"
 (cd "$repo" && "$flume" inbox --recipient "$session" --json >/dev/null) || fail "the pane's inbox"
-printf '[host]\nterminal = "herdr"\n' >"$XDG_CONFIG_HOME/flume/config.toml"
+printf '[host]\nmultiplexer = "herdr"\n' >"$XDG_CONFIG_HOME/flume/config.toml"
 out=$(hook session-start session-start-another-session.json HERDR_PANE_ID=w1-p2 HERDR_SOCKET_PATH="$socket")
 code=$?
 [ "$code" -eq 0 ] || fail "SessionStart in the restarted pane exited $code"

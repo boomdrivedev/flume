@@ -335,7 +335,7 @@ fn told(world: &World, id: &PlaceId, given: &Amendment) -> Result<Amended, Strin
 
 /// Keeps `given` with the place `id`, whose work the merge queue has as
 /// `queued` says.
-fn amend(world: &World, id: &PlaceId, given: &Amendment, queued: bool) -> Outcome {
+pub(super) fn amend(world: &World, id: &PlaceId, given: &Amendment, queued: bool) -> Outcome {
     let told = told(world, id, given)?;
     let answer = AmendmentAnswer::Kept { queued };
     ensure_eq!(told.answer, answer, format!("the answer to {}", given.id));
@@ -531,7 +531,7 @@ fn a_store_that_is_behind(_: &()) -> Outcome {
 
 /// A world a caller keeps watch over, so that each act settles nothing by
 /// itself, whose agents' program takes a notice on its channel.
-fn watched() -> World {
+pub(super) fn watched() -> World {
     let world = World::new();
     world.keep_watch();
     world.terminal.add_session("ops", AgentState::Waiting);

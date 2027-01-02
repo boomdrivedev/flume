@@ -11,7 +11,7 @@ herdr plugin install boomdrivedev/flume/plugins/herdr --ref v<version>
 Install it at the tag of the flume you run, so the plugin and the
 binary are one version. It needs herdr 0.9.5 or later, `flume` and `jq`
 on the `PATH` herdr's server runs with, on Linux or macOS. Set
-`terminal = "herdr"` under `[host]` in flume's configuration
+`multiplexer = "herdr"` under `[host]` in flume's configuration
 (`$XDG_CONFIG_HOME/flume/config.toml`) so flume opens its agents in
 herdr.
 

@@ -6,7 +6,7 @@
 //! (each-event-of-a-place-holds-its-own-facts).
 
 pub use flume_seams::limits::Known;
-use flume_seams::limits::{CheckName, KeptWords, Name};
+use flume_seams::limits::{sure_secret, CheckName, KeptWords, Name};
 use flume_seams::QuestionSet;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -39,7 +39,16 @@ pub struct Cleaned {
 /// `words` as an event holds them ([`KeptWords::of`]), none where they are
 /// empty.
 pub fn clean(words: &str, known: &Known) -> Cleaned {
-    let kept = KeptWords::of(words, known);
+    held(KeptWords::of(words, known))
+}
+
+/// The `words` of a member's signed answer, as an event holds them
+/// ([`KeptWords::given`]), none where they are empty.
+pub(crate) fn given(words: &str, known: &Known) -> Cleaned {
+    held(KeptWords::given(words, known))
+}
+
+fn held(kept: Option<KeptWords>) -> Cleaned {
     Cleaned {
         words: kept
             .as_ref()
@@ -64,19 +73,28 @@ pub fn holds_secret(words: &str, known: &Known) -> bool {
     named_secret(words, known).is_some() || shaped_as_secret(words)
 }
 
-/// As [`holds_secret`], for words that somebody wrote for others and that an
-/// event keeps as they came. They name branches and folders, so a long name of
-/// plain words, numbers and times is no secret in them, as the store's commit
-/// reads them too.
-pub(crate) fn holds_secret_in_written(words: &str, known: &Known) -> bool {
-    named_secret(words, known).is_some() || weir_words::first_secret_in_written(words).is_some()
+/// Where `words` first hold one of `known`'s secrets, or a value shaped as a
+/// credential, whichever stands first: for one of a shape, the words around
+/// it that weir cleans as one, less what weir keeps of them.
+pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
+    first_secret(words, known, &shaped_as_secret)
 }
 
-/// Where `words` first hold one of `known`'s secrets, or a value shaped as a
-/// credential: for one of a shape, the words around it that weir cleans as
-/// one, less what weir keeps of them.
-pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
-    named_secret(words, known).or_else(|| shaped_secret(words))
+/// Where the words of a person first hold a sure secret ([`sure_secret`]), and
+/// none where a run in them only looks like one: what a person signed or typed
+/// is never refused for a likeness.
+pub(crate) fn sure_secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
+    let sure = |words: &str| sure_secret(words, &Known::default());
+    first_secret(words, known, &sure)
+}
+
+/// Where `words` first hold one of `known`'s secrets or a value that `is` one
+/// of a credential; the known one where both start there.
+fn first_secret(words: &str, known: &Known, is: &dyn Fn(&str) -> bool) -> Option<(usize, usize)> {
+    [named_secret(words, known), shaped_secret(words, is)]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(start, _)| *start)
 }
 
 /// The JSON Pointer of the first text within `value`, itself at `at`, that is
@@ -117,26 +135,118 @@ pub fn unsayable(set: &QuestionSet, known: &Known) -> Option<String> {
     ))
 }
 
-/// `words` with each secret that [`secret_in`] finds replaced, and all else
-/// as it was said, each path among it: for this computer's own log and
-/// status, never for an event, which holds [`clean`]'s.
+/// `words` that no member signed with each secret hidden, as [`hiding`] hides
+/// them, and all else as it was said, each path among it: for this computer's
+/// own log and status, never for an event, which holds [`clean`]'s.
 pub(crate) fn without_secrets(words: &str, known: &Known) -> String {
-    let (mut shown, mut rest) = (String::new(), words);
-    while let Some((start, end)) = secret_in(rest, known).filter(|(start, end)| start < end) {
-        shown.push_str(&rest[..start]);
-        shown.push_str(SECRET);
-        rest = &rest[end..];
+    hiding(words, known, &[]).words
+}
+
+/// Words as a reader is shown them, and whether a secret was hidden in them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub words: String,
+    pub hidden: bool,
+    /// Each run that is hidden, by its place in the words.
+    cuts: Vec<(usize, usize)>,
+    /// Whether the words are hidden whole.
+    whole: bool,
+}
+
+impl Shown {
+    /// Where the run `at` of the words stands in what is shown, a secret at
+    /// either edge of it with it; none where the words are hidden whole.
+    pub fn place(&self, at: (usize, usize)) -> Option<(usize, usize)> {
+        let moved = |of: usize, end: bool| {
+            let (mut shown, mut from) = (0, 0);
+            for (start, stop) in &self.cuts {
+                if of <= *start {
+                    break;
+                }
+                shown += start - from;
+                if of < *stop {
+                    return shown + if end { SECRET.len() } else { 0 };
+                }
+                shown += SECRET.len();
+                from = *stop;
+            }
+            shown + of - from
+        };
+        (!self.whole).then(|| (moved(at.0, false), moved(at.1, true)))
     }
-    shown.push_str(rest);
+}
+
+/// Each run of `words` that `is` one of a credential.
+fn shaped_secrets(words: &str, is: &dyn Fn(&str) -> bool) -> Vec<(usize, usize)> {
+    let (mut found, mut from) = (vec![], 0);
+    while let Some((start, end)) = shaped_secret(&words[from..], is).filter(|(s, e)| s < e) {
+        found.push((from + start, from + end));
+        from += end;
+    }
+    found
+}
+
+/// `words` with each secret hidden, and all else byte for byte as it stands:
+/// one of `known`'s, a sure one and, outside the runs `signed` that a member
+/// signed, a run that only looks like one. A member was asked about such a
+/// run before they signed, and let it through
+/// (boom-keeps-written-words-whole-and-refuses-a-secret-before-a-key-signs,
+/// no-tool-repeats-a-secret-or-a-private-name). Words in which a secret would
+/// still be found are hidden whole.
+pub(crate) fn hiding(words: &str, known: &Known, signed: &[(usize, usize)]) -> Shown {
+    let sure = |words: &str| sure_secret(words, &Known::default());
+    let found_in = |words: &str, signed: &[(usize, usize)]| {
+        let mut found = shaped_secrets(words, &shaped_as_secret);
+        found.retain(|(start, end)| !signed.iter().any(|of| of.0 <= *start && *end <= of.1));
+        found.extend(shaped_secrets(words, &sure));
+        found
+    };
+    let named = known.secrets.iter().filter(|secret| !secret.is_empty());
+    let mut found: Vec<(usize, usize)> = named
+        .flat_map(|secret| words.match_indices(secret.as_str()))
+        .map(|(at, secret)| (at, at + secret.len()))
+        .collect();
+    found.extend(found_in(words, signed));
+    found.sort_unstable();
+    // One that begins within the last is hidden with it.
+    let mut cuts: Vec<(usize, usize)> = vec![];
+    for (start, end) in found {
+        match cuts.last_mut() {
+            Some(last) if start < last.1 => last.1 = last.1.max(end),
+            _ => cuts.push((start, end)),
+        }
+    }
+    let (mut shown, mut at) = (String::new(), 0);
+    for (start, end) in &cuts {
+        shown.push_str(&words[at..*start]);
+        shown.push_str(SECRET);
+        at = *end;
+    }
+    shown.push_str(&words[at..]);
+    let mut shown = Shown {
+        hidden: !cuts.is_empty(),
+        words: shown,
+        cuts,
+        whole: false,
+    };
+    let signed: Vec<_> = signed.iter().filter_map(|at| shown.place(*at)).collect();
+    if !found_in(&shown.words, &signed).is_empty() || named_secret(&shown.words, known).is_some() {
+        shown.words = SECRET.to_string();
+        shown.whole = true;
+        shown.hidden = true;
+    }
     shown
 }
 
+/// Where `words` first hold one of `known`'s secrets, the longest of those
+/// that start there.
 fn named_secret(words: &str, known: &Known) -> Option<(usize, usize)> {
     known
         .secrets
         .iter()
         .filter(|secret| !secret.is_empty())
-        .find_map(|secret| Some((words.find(secret.as_str())?, secret.len())))
+        .filter_map(|secret| Some((words.find(secret.as_str())?, secret.len())))
+        .min_by_key(|(at, length)| (*at, std::cmp::Reverse(*length)))
         .map(|(at, length)| (at, at + length))
 }
 
@@ -145,12 +255,12 @@ fn shaped_as_secret(words: &str) -> bool {
     weir_words::holds(words, Held::Secret) || weir_words::holds(words, Held::MixedRun)
 }
 
-/// Where `words` first hold a value shaped as a credential. A form of one
+/// Where `words` first hold a value that `is` one of a credential. A form of one
 /// that stands in words up to a white space stands in any longer part of
 /// them, so each edge is searched for by halves.
-fn shaped_secret(words: &str) -> Option<(usize, usize)> {
+fn shaped_secret(words: &str, is: &dyn Fn(&str) -> bool) -> Option<(usize, usize)> {
     let (starts, ends) = edges(words);
-    let shaped = |start: usize, end: usize| shaped_as_secret(&words[start..end]);
+    let shaped = |start: usize, end: usize| is(&words[start..end]);
     let first = ends.partition_point(|end| !shaped(0, *end));
     let end = *ends.get(first)?;
     let last = starts.partition_point(|start| *start < end && shaped(*start, end));

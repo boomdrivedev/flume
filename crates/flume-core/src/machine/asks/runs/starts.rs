@@ -9,6 +9,7 @@ use crate::joined::known;
 use crate::live::LiveRead;
 use crate::machine::decide::{Decides, Step};
 use crate::machine::words::{clean, Known};
+use crate::parted::Parted;
 use crate::question_moves::{take_move, MemberMove};
 use crate::start::{end_wait, holding, Start, Starts};
 use flume_seams::*;
@@ -130,10 +131,13 @@ pub(crate) struct PromptRead {
     pub group: Option<GroupHeld>,
     /// The start's standing prompt; none where no part of it is there.
     pub standing: Option<String>,
+    /// The parts of the standing prompt that the agent's program takes apart
+    /// from its prompt; none where the prompt begins with it.
+    pub standing_parts: Vec<PartHeld>,
     /// The prompt's text and the words that the start keeps as its own, or
     /// the part that nothing fills
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
-    pub filled: Result<(String, Option<String>), PromptPart>,
+    pub filled: Result<(Parted, Option<String>), PromptPart>,
     /// The amendments that the text ends with, by their ids.
     pub amendments: Vec<String>,
     /// Whether the host's room, as read under its lock, has a stage due to
@@ -468,9 +472,14 @@ impl Decides for StageClaimed {
             standing: Some(StandingHeld {
                 text: prompt.standing.clone(),
             }),
+            parts: [
+                prompt.standing_parts.clone(),
+                text.parts_of(PromptKind::Prompt),
+            ]
+            .concat(),
             record: None,
             prompt: Prompt {
-                text,
+                text: text.text,
                 ..Prompt::default()
             },
             begun_at: None,
@@ -513,6 +522,7 @@ impl Decides for StageClaimed {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)
@@ -652,6 +662,7 @@ impl Decides for RunClaimed {
             start_record: opening.start_record.clone(),
             holds: None,
             standing: None,
+            parts: vec![],
             record: None,
             prompt: Prompt::default(),
             begun_at: None,
@@ -691,6 +702,7 @@ impl Decides for RunClaimed {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)

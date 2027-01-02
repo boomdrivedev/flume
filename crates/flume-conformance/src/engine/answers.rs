@@ -1335,7 +1335,7 @@ fn host_status() -> HostStatus {
         configuration: HostConfiguration {
             local: LocalLayer::Taken,
             values: vec![ConfigValue {
-                key: "streams.work.agents".into(),
+                key: "streams.work.max_agents".into(),
                 value: "3".into(),
                 layer: ConfigLayer::Local,
             }],

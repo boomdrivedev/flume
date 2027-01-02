@@ -839,7 +839,7 @@ Once the last stage of a place delivered past a stage that a retry passed over, 
 
 ### Requirement: One decision says which commit may be sent
 
-Which commit of a place may go to the merge queue SHALL be one decision, made from what the place holds: the head of its branch, once each stage before the submission has delivered and its caller has finished each manual one that waits for that word (`a-stages-end-takes-the-policy-auto-or-manual`). Each way to the merge queue SHALL ask it, and none SHALL read the head for itself.
+Which commit of a place may go to the merge queue SHALL be one decision, made from what the place holds: the head of its branch, once each stage before the submission has delivered and its caller has finished each manual one (`a-stages-end-takes-the-policy-auto-or-manual`). Each way to the merge queue SHALL ask it, and none SHALL read the head for itself.
 
 #### Scenario: A retry, and flume's own step
 
@@ -850,6 +850,15 @@ Which commit of a place may go to the merge queue SHALL be one decision, made fr
 
 - **WHEN** the engine scenario `a_submission_before_a_manual_last_stage` asks for the submission before a fix's manual last stage has delivered, asks again once it has, and then finishes it
 - **THEN** the first refusal names the stage as still to come, the second names `flume finish`, and the finish submits the head
+
+### Requirement: A finished manual last stage has its finished commit sent alone
+
+Where the last stage before the submission was a manual one, the decision of which commit may be sent SHALL name the commit that its finish was given at, and no later one. A finish SHALL be refused, and nothing recorded, while the branch's head cannot be read (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A later commit
+
+- **WHEN** the engine scenario `a_commit_after_the_finish_waits_for_another` retries the submission once a commit came after the finish
+- **THEN** the retry is refused, nothing is sent, and a second finish sends the later commit
 
 ### Requirement: A submission asked for too early is refused and not kept
 

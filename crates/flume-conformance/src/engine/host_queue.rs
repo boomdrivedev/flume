@@ -977,7 +977,6 @@ fn six_starts_behind_a_streams_six(_: &()) -> Outcome {
                 Share {
                     owed: 2,
                     reserved: 0,
-                    unknown: vec![],
                 },
             )]
             .into(),

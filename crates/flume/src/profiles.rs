@@ -662,8 +662,8 @@ fn flume_binary() -> PathBuf {
     std::path::absolute(&exe).unwrap_or(exe)
 }
 
-/// The names of the terminal profiles built in, as `[host] terminal`
-/// gives them. Where `[host] terminal` names none, the terminal is the
+/// The names of the terminal profiles built in, as `[host] multiplexer`
+/// gives them. Where `[host] multiplexer` names none, the terminal is the
 /// printed command
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub fn terminal_profiles() -> Vec<String> {
@@ -1377,7 +1377,7 @@ mod tests {
             "status gives host.fetcher from the managed layer"
         );
 
-        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let none = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(none.fetcher, None);
         assert_eq!(named(&none), Ok(fetcher::git::NAME));
         let git = HostConfig::layers("[host]\nfetcher = \"git\"\n", None).unwrap();
@@ -1392,7 +1392,7 @@ mod tests {
         assert!(refused.contains("host.fetcher"), "{refused}");
 
         let local = HostConfig::layers(
-            "[host]\nagents = 3\n",
+            "[host]\nmax_agents = 3\n",
             Some("[host]\nfetcher = \"sluice\"\n"),
         )
         .unwrap();
@@ -1449,7 +1449,7 @@ mod tests {
         );
         let git = HostConfig::layers("[host]\nfetcher = \"git\"\n", None).unwrap();
         assert_eq!(refresh_of(&git), None, "flume's own git fetcher");
-        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let none = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(refresh_of(&none), None, "no fetcher named");
     }
 }

@@ -1,6 +1,6 @@
 //! The walkthroughs with the pinned Claude Code under herdr, the
 //! check-live layer (flume:live): flume's built binary with
-//! `[host] terminal = "herdr"` on a scratch repository bound to
+//! `[host] multiplexer = "herdr"` on a scratch repository bound to
 //! `git-worktree`, `openspec` and `sluice` and landing on a local bare
 //! remote, its agents real Claude Code sessions in panes of flume's own
 //! herdr session, which flume starts on a server of the walkthrough's
@@ -209,7 +209,7 @@ impl Live {
             })
             .collect();
         let mut text = format!(
-            "[host]\nterminal = \"herdr\"\npool = \"live\"\n\n[pools.live]\nstrategy = \"fill-first\"\n\
+            "[host]\nmultiplexer = \"herdr\"\npool = \"live\"\n\n[pools.live]\nstrategy = \"fill-first\"\n\
              accounts = [{}]\n",
             accounts.join(", ")
         );

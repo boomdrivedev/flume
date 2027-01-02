@@ -68,14 +68,5 @@ pub fn memories(table: &Table) -> Result<Option<Memories>, String> {
     }
 }
 
-/// Refuses the first of the four that `table` holds, which neither a host nor
-/// a launch gives.
-pub fn none_of(table: &Table, at: &str) -> Result<(), String> {
-    match LISTS.iter().find(|key| table.contains_key(**key)) {
-        Some(key) => Err(format!("[{at}] {key} is no setting of the host's: {WHOSE}")),
-        None => Ok(()),
-    }
-}
-
-/// Who gives the four.
+/// Who gives the four, which neither a host nor a launch gives.
 pub const WHOSE: &str = "a stage and its repository name what a session holds, in the kind's declaration and in the repository's [agents]";

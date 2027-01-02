@@ -1044,6 +1044,23 @@ standing prompt that its agent would start with. `standing` is left out
 where there is none, and where the agent's program takes none and `text`
 begins with it.
 
+With `--start <n>` it gives what that start was given:
+
+```json
+{"given":{"place":"…","stage":"code","start":2,"secrets_hidden":false,
+  "sessions":[{"resume":0,"started_at":1767225600,"standing":"…","text":"…",
+    "parts":[{"in":"standing","source":"goals","at":[0,412]},{"in":"prompt","source":"kind","version":"3","at":[0,96]}],
+    "sent_at":1767225603}],
+  "messages":[{"kind":"message","at":1767225900,"from":"east/ops","words":"…","read_at":1767225960}]}}
+```
+
+| Field | |
+|---|---|
+| `secrets_hidden` | whether `<secret>` stands for a secret in any text here; the agent got the whole text |
+| `sessions` | the start's first session, `resume` 0, then each resume: `standing`, left out where there was none and where `text` begins with it; `standing_not_kept`, `true` where an older Flume kept nothing of it; `text`, the first prompt; `parts`, left out where an older Flume kept none; and `sent_at`, left out where it was never sent |
+| `parts` | the parts of both prompts in their order: `in`, `standing` or `prompt`, the text that it stands in; `source`, as `goals`, `intent`, `brief`, `kind`, `settings`, `words`, `answer`, `message`, `amendment`, `change`, `setup`, `said`, `flume` for Flume's own words, or the name of a source of the stage's context; `version`, left out where that source has none; and `at`, its first byte in the UTF-8 text as it is shown here and the byte after its last |
+| `messages` | each message that the agent got after its prompt, in order of time: `kind`, `message`, `amendment`, `answer`, or `typed` for what a person typed in its terminal as the answer to its question; `at`, when it was sent; `from`, left out where nobody is named; `words`; and `read_at`, left out where the agent was told of it and has not read it |
+
 ## The answer of flume wake --json
 
 ```json

@@ -140,11 +140,62 @@ pub fn is_local_drive(drive: &str) -> bool {
     drive == LOCAL_DRIVE
 }
 
-/// A span of time as a person writes it, `<n>`, `<n>s`, `<n>m` or `<n>h`,
-/// `<n>` digits, in seconds: a launch's stall bound and an agent's time
+/// The units of a length of time in a settings file, each with its
+/// seconds.
+const TIME_UNITS: [(char, Seconds); 5] = [
+    ('s', 1),
+    ('m', 60),
+    ('h', 60 * 60),
+    ('d', 24 * 60 * 60),
+    ('w', 7 * 24 * 60 * 60),
+];
+
+/// A length of time as a settings file writes it, a whole number and one
+/// unit, `s`, `m`, `h`, `d` or `w`, in seconds. Any other form is refused
+/// in words naming the five, a bare number, which counted seconds, in
+/// words giving the value to write, and one of more than
+/// [`limits::LONGEST_SPAN`] in words naming that
+/// (a-length-of-time-is-a-whole-number-and-one-unit).
+pub fn read_time(given: &str) -> Result<Seconds, String> {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|digit| digit.is_ascii_digit());
+    if digits(given) {
+        return Err(format!("{given:?} has no unit: write \"{given}s\""));
+    }
+    TIME_UNITS
+        .iter()
+        .find_map(|(unit, scale)| given.strip_suffix(*unit).map(|number| (number, *scale)))
+        .filter(|(number, _)| digits(number))
+        .and_then(|(number, scale)| number.parse::<Seconds>().ok()?.checked_mul(scale))
+        .ok_or_else(|| {
+            format!(
+                "{given:?} is no length of time: it is a whole number and one unit, s, m, h, d or w"
+            )
+        })
+        .and_then(|time| no_longer_than_held(given, time))
+}
+
+/// `time`, read from `given`, where it is no more than
+/// [`limits::LONGEST_SPAN`], so no time that is counted from it passes what
+/// a store holds.
+fn no_longer_than_held(given: &str, time: Seconds) -> Result<Seconds, String> {
+    match time <= limits::LONGEST_SPAN {
+        true => Ok(time),
+        false => Err(format!("{given} is more than 365 days, the longest time")),
+    }
+}
+
+/// A length of time a place keeps from its start, in seconds: as a
+/// settings file writes it, [`read_time`], or as a launch does,
+/// [`read_span`].
+pub fn read_kept_time(given: &str) -> Result<Seconds, String> {
+    read_time(given).or_else(|_| read_span(given))
+}
+
+/// A span of time as a command writes it, `<n>`, `<n>s`, `<n>m` or `<n>h`,
+/// `<n>` digits, in seconds: a launch's stall bound and its agent's time
 /// kept open for an answer are written so. Any other form is refused in
 /// words naming the four, and one of more than
-/// [`limits::LONGEST_SPAN`] in words naming that, so no time that is counted from it passes what a store holds.
+/// [`limits::LONGEST_SPAN`] in words naming that.
 pub fn read_span(given: &str) -> Result<Seconds, String> {
     let (number, scale) = match given.as_bytes().last() {
         Some(b's') => (&given[..given.len() - 1], 1),
@@ -157,10 +208,7 @@ pub fn read_span(given: &str) -> Result<Seconds, String> {
         .and_then(|number| number.parse::<Seconds>().ok())
         .and_then(|number| number.checked_mul(scale))
         .ok_or_else(|| format!("{given} is no time: it is <n>, <n>s, <n>m or <n>h"))
-        .and_then(|span| match span <= limits::LONGEST_SPAN {
-            true => Ok(span),
-            false => Err(format!("{given} is more than 365 days, the longest time")),
-        })
+        .and_then(|span| no_longer_than_held(given, span))
 }
 
 #[cfg(test)]
@@ -193,6 +241,43 @@ mod tests {
             );
         }
         assert!(read_span(&format!("{}h", u64::MAX)).is_err(), "past a u64");
+    }
+
+    #[test]
+    fn a_time_has_a_unit() {
+        for (given, seconds) in [
+            ("0s", 0),
+            ("90s", 90),
+            ("90m", 5_400),
+            ("2h", 7_200),
+            ("2d", 172_800),
+            ("1w", 604_800),
+        ] {
+            assert_eq!(read_time(given), Ok(seconds), "{given}");
+            assert_eq!(read_kept_time(given), Ok(seconds), "{given}, kept");
+        }
+        for (given, write) in [("0", "0s"), ("90", "90s")] {
+            assert_eq!(
+                read_time(given),
+                Err(format!("{given:?} has no unit: write {write:?}"))
+            );
+        }
+        assert_eq!(read_kept_time("0"), Ok(0), "a launch's own form");
+        assert_eq!(read_kept_time("90"), Ok(90), "a launch's own form");
+        assert_eq!(read_time("365d"), Ok(limits::LONGEST_SPAN), "365 days");
+        assert!(read_time("53w").unwrap_err().contains("365 days"));
+        let past = format!("{}w", u64::MAX);
+        for given in [
+            "", "s", "soon", "1h30m", "1.5h", "-1m", "+5s", " 5s", "5 m", "1H", "5é", &past,
+        ] {
+            assert_eq!(
+                read_time(given),
+                Err(format!(
+                    "{given:?} is no length of time: it is a whole number and one unit, s, m, h, d or w"
+                ))
+            );
+            assert!(read_kept_time(given).is_err(), "{given:?}, kept");
+        }
     }
 
     /// A stage and its start with no count count nothing earlier: the

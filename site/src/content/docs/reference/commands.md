@@ -152,8 +152,9 @@ nothing it made, when:
   twice, or the repository's `[context]` cannot be read and a stage lists
   an entry;
 - a stage with a `context` has a prompt that asks for `{{brief}}`;
-- its brief or a rule holds a secret, or a value shaped as one: the
-  refusal does not repeat it;
+- its brief, goals, intent's words or a rule holds a secret, of a start or
+  of a known form: the refusal gives its line and its length, and does not
+  repeat it;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;
@@ -609,6 +610,7 @@ or flume's core could not be built.
 
 ```sh
 flume prompt <place> <stage>
+flume prompt <place> <stage> --start <n>
 ```
 
 The [standing prompt](/guides/agent-settings/#what-an-agent-starts-with)
@@ -618,6 +620,24 @@ started, sent, settled or written. With `--json` they are apart, as
 `standing` and `text`; for a program with no way to take a standing
 prompt, `text` begins with it. A prompt that asks for a part with nothing
 to fill it is refused, naming the part.
+
+With `--start`, what the agent of an earlier start was given, as it was
+sent: the standing prompt and the first prompt of its first session and of
+each resume, then each message, amendment and answer that it got later,
+with its time and who sent it. No source is asked again, so a text stands
+as the agent got it even where its source changed since. The place's own
+folder holds these texts, and they go with the place. A start of an older
+Flume that kept no standing prompt says so. Each prompt has a line that
+names what it is made of, as the goals, the kind with its version, and the
+brief; with `--json`, `parts` says where in the text each stands.
+
+Flume shows `<secret>` in place of each secret that it finds, and says so:
+the agent got the whole text. In a text that no member signed, it also
+hides what only looks like a secret. A secret of no known form can still
+stand.
+
+It is what Flume gave the agent, and no more: the agent program's own
+instructions and tools aren't in it.
 
 ## `flume intent`
 
@@ -815,7 +835,8 @@ The answer is refused, recording nothing, where the region carries no
 decision standing, naming the regions where one does, and where an
 answer given that decision is not yet applied, naming that answer, who
 gave it and when. A place of a simple kind has no decision, and its
-answer is refused.
+answer is refused. An answer that holds a secret, or what looks like
+one, is refused too, with its line and its length and not the value.
 
 ## `flume stop`, `finish`, `drop` and `done`
 
@@ -846,6 +867,17 @@ the drop still stands: flume keeps the place, `flume status` says that
 the withdrawal is still owed and why, and each settle asks it again. A
 place that a newer try of its launch replaces keeps its drafts for the
 next agent.
+
+A `finish` of a `manual` stage holds for the commit at the branch's head when
+you give it. Where another commit comes before the next stage starts or the
+place is submitted, `flume status` says that a commit came after your word,
+with both commits, and the place waits for `flume finish` again. Where the merge
+queue took that later commit already, flume takes it out of the queue and tells
+you. While the branch stands at the commit that you finished, that `finish`
+stands, whatever older entry the queue still has: flume submits your commit in
+its place. If the later commit landed first, the status says so, the place
+stays, and your `flume finish` ends it. A `finish` also holds for each commit
+before the one it was given at. It is refused while that head cannot be read.
 
 Each ends an agent only once it is quiet, unless `--force` is given.
 A place runs the agents of one stage entry at a time, since a retry and
@@ -1025,8 +1057,8 @@ of the amendment's words:
 
 The reasons of `not_kept` are:
 
-- `secret_in_words` and `secret_in_change`: the words hold a secret, or a
-  value shaped as one;
+- `secret_in_words` and `secret_in_change`: the words hold a secret, of a
+  start or of a known form;
 - `path_in_words` and `path_in_change`: the published form has them, and
   flume never gives them, since both may name a path;
 - `no_agent`: the place runs no agent of a unit, as a base place, a
@@ -2417,9 +2449,9 @@ on standard output:
 
 | Line | |
 |---|---|
-| `{"screen": "<text>", "columns": …, "rows": …, "cursor": {"column": …, "row": …}}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. `columns` and `rows` are the terminal's own size, and `cursor` is where its cursor stands, each from 0. Each of the three is left out where the terminal does not give it: herdr 0.9.5 gives `rows` alone, and Rex 1.0.1 `columns` and `rows`. |
+| `{"screen": "<text>", "columns": …, "rows": …, "cursor": {"column": …, "row": …}}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. `columns` and `rows` are the terminal's own size, and `cursor` is where its cursor stands, each from 0. Each of the three is left out where the terminal does not give it: herdr 0.9.5 gives `rows`, and `columns` while a size that a relay asked for holds, and Rex 1.0.1 `columns` and `rows`. |
 | `{"unread": "<why>"}` | A read the terminal did not answer, in its words, given once until a read answers again. |
-| `{"untyped": "<why>"}` | An input not typed: a line of neither form below, a key flume does not name, or the terminal's refusal, in its words. |
+| `{"untyped": "<why>"}` | An input not typed: a line of no form below, a key flume does not name, or the terminal's refusal, in its words. |
 | `{"relayed": {"place": …, "agent": …, "ended": …}}` | The last line, its answer: the place, the agent by its identity, and `caller` or `gone` for what ended it. |
 
 In, on standard input, one object a line, an empty line passed over:
@@ -2428,6 +2460,7 @@ In, on standard input, one object a line, an empty line passed over:
 |---|---|
 | `{"text": "<text>"}` | Typed as it is. |
 | `{"keys": ["<key>", …]}` | Each key typed in order, named by flume's key names. |
+| `{"size": {"columns": <n>, "rows": <n>}}` | An ask for the terminal to take that size, whole numbers from 20 to 500 and from 5 to 300. The newest ask counts. The computer gives the size only where nobody has the terminal open there, and a `screen` follows with the size that holds, changed or not. Under herdr 0.9.5 nobody may be attached to the agent's herdr session at all, since herdr does not say which tab a person sees; asking herdr that clears a window title set through its API. Once the relay ends, the terminal keeps the size. |
 
 **Key names.** `enter`, `tab`, `esc`, `backspace`, `delete`, `insert`,
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,

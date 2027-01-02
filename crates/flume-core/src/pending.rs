@@ -26,6 +26,7 @@ use crate::base::{base_place, on_branch_in, submission_in_flight};
 use crate::fixes::fix_standing_in;
 use crate::held::{read_stall, wait_moved};
 use crate::joined::SharedState;
+use crate::machine::asks::runs::word_lapsed;
 use crate::start::Starts;
 use crate::status::waiting_on;
 use flume_seams::{
@@ -161,7 +162,7 @@ pub(crate) fn pending(
         return Some(Pending::Left);
     }
     let submission = &held.submission;
-    let in_queue = submission_in_flight(held) || !submission.earlier.is_empty();
+    let in_queue = may_be_in_queue(held);
     let due = submission.due && !crate::amendments::holds_the_end(held);
     if (in_queue && !hears) || submission.cut_off || (due && held.live_start().is_none()) {
         return Some(Pending::Submission);
@@ -343,17 +344,21 @@ fn stall_read(held: &HeldState, now: Seconds, on_branch: Option<usize>) -> Optio
     }
 }
 
+/// Whether the merge queue has an entry of the live place `held`, or may: one
+/// in flight, an earlier one whose end is not read, or, while the place waits
+/// for a word that a commit passed, one of a submit that it was asked before.
+fn may_be_in_queue(held: &HeldState) -> bool {
+    submission_in_flight(held) || !held.submission.earlier.is_empty() || word_lapsed(held).is_some()
+}
+
 /// Whether a change in `held`'s merge queue can move it: a live place
 /// whose submission is in flight, a refused one its caller waits on
-/// among them, or that keeps an earlier one whose end is not read, or a
-/// base place, whose base may move. A watch that hears
+/// among them, that keeps an earlier one whose end is not read or that waits
+/// for a word that a commit passed, or a base place, whose base may move. A watch that hears
 /// its merge queue follows the repository of each such place
 /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
-    held.phase == Phase::Live
-        && (submission_in_flight(held)
-            || !held.submission.earlier.is_empty()
-            || base_place(&held.place.kind))
+    held.phase == Phase::Live && (may_be_in_queue(held) || base_place(&held.place.kind))
 }
 
 #[cfg(test)]

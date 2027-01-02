@@ -52,7 +52,8 @@ let
   };
 in
 {
-  mistyped = text { streams.work.agents = "five"; };
+  mistyped = text { streams.work.max_agents = "five"; };
+  timeWithNoUnit = text { host.ends_expire = "48"; };
   selectorMistyped = text {
     selectors = [
       {

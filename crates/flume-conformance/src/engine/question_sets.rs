@@ -5,12 +5,15 @@
 //! a-members-move-on-a-places-question-is-an-event-in-flumes-store). Each
 //! scenario cites the clauses of the waits it holds.
 
+use super::asking_back::made;
 use super::question_moves::{
-    answer_moves, answered_not_done, asking_key, fix_asking, make_on, question, store_id,
+    answer_moves, answered_done, answered_not_done, asking_key, fix_asking, make_on, question,
+    store_id,
 };
 use super::settling::fix_begun;
 use super::world::World;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::machine::words::{holds_secret, Known};
 use flume_core::{Answer, Answering, Retry};
 use flume_seams::*;
 use serde_json::{json, Value};
@@ -46,6 +49,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "question sets: picks on a question asked in one text, or beside words, are answered not done",
             cites: &["42", "49"],
             run: picks_that_nothing_takes,
+        },
+        Scenario {
+            name: "question sets: what a member signed is handed on whole: words that only look like a secret and a path reach the agent letter for letter, by parts and in one text, also after a restart, and the move they signed stays as it was",
+            cites: &["42", "49"],
+            run: signed_words_are_handed_on_whole,
+        },
+        Scenario {
+            name: "question sets: a signed answer that a fresh agent carries is whole in its prompt, and the instructions of the retry and of the start have it cleaned",
+            cites: &["42", "49"],
+            run: a_carried_answers_instructions_are_cleaned,
+        },
+        Scenario {
+            name: "question sets: an asking back with a sure secret in its words or in what was picked is refused with nothing recorded, and one that only looks like it has one is taken",
+            cites: &["42", "49"],
+            run: an_asking_back_is_looked_at_whole,
+        },
+        Scenario {
+            name: "question sets: words typed to a command reach the agent whole, and the event of the answer has them cleaned",
+            cites: &["42", "49"],
+            run: typed_words_reach_the_agent_whole,
+        },
+        Scenario {
+            name: "question sets: a member's answer, asking back or new words with a sure secret are answered not done, naming the part, the line and the length and never the value, and the question still takes an answer",
+            cites: &["42", "49"],
+            run: a_signed_secret_is_refused_as_it_is_taken,
         },
     ]
 }
@@ -409,4 +437,246 @@ fn picks_that_nothing_takes(_: &()) -> Outcome {
         "the question holds an answer"
     );
     Ok(())
+}
+
+/// A person's sentence with a name that only looks like a secret, and with a
+/// path of a computer.
+pub(super) const LOOKS_ALIKE: &str =
+    "The key is 3rd-Party-Logins2-And-TheRestOfThem99, as /home/ann/notes/keys.md says.\n  Keep  both.";
+
+fn signed_words_are_handed_on_whole(_: &()) -> Outcome {
+    ensure!(
+        holds_secret(LOOKS_ALIKE, &Known::default())
+            && !limits::sure_secret(LOOKS_ALIKE, &Known::default()),
+        "the sentence looks like no secret, or is one"
+    );
+    for by_parts in [true, false] {
+        let world = World::new();
+        let id = asking(&world)?;
+        let made = match by_parts {
+            true => pick(
+                &world,
+                &id,
+                json!({ "who": { "options": ["lead"], "words": LOOKS_ALIKE } }),
+                None,
+                1,
+            )?,
+            false => make_on(
+                &world,
+                &id,
+                &asking_key().to_string(),
+                "answer",
+                Some(LOOKS_ALIKE),
+                1,
+            )?,
+        };
+        let signed = |world: &World| -> Result<MoveFacts, String> {
+            let stored = world.drive.place(&store_id(world, &id)?)?;
+            let of = stored.as_ref().and_then(|place| place.move_of(&made));
+            let of = of.ok_or("the store holds no such move")?;
+            Ok(MoveFacts {
+                answer: None,
+                ..of.clone()
+            })
+        };
+        let before = signed(&world)?;
+        answer_moves(&world)?;
+        answered_done(&world, &made)?;
+        let agent = World::identity("fix", "one", "code", 1);
+        let sent = world.terminal.sent_to(&agent);
+        ensure!(
+            sent.iter().any(|sent| sent.contains(LOOKS_ALIKE)),
+            "the agent did not get the words as they were signed: {sent:?}"
+        );
+        ensure_eq!(signed(&world)?, before, "the move as it was signed");
+        let told = answers_told(&world);
+        ensure_eq!(told.len(), 1, "the events of the answer");
+        ensure_eq!(
+            told[0].contains("/home/ann") && told[0].contains("3rd-Party-Logins2"),
+            limits::FORMS_KEEP_WHAT_A_PERSON_GAVE,
+            "whether the event holds the words as they were given"
+        );
+        let held = restarted(&world, &id)?;
+        let answer = stop_short(&held)?.answer.as_ref();
+        ensure!(
+            answer.is_some_and(|answer| answer.words.contains(LOOKS_ALIKE)),
+            "the answer after a restart: {answer:?}"
+        );
+    }
+    Ok(())
+}
+
+fn a_carried_answers_instructions_are_cleaned(_: &()) -> Outcome {
+    let world = World::new();
+    let id = asking(&world)?;
+    // The agent kept open is let go, so a fresh one carries the answer.
+    world.host.advance(flume_core::KEEP_OPEN);
+    world.settle(&id);
+    let key = asking_key().to_string();
+    let made = make_on(&world, &id, &key, "answer", Some(LOOKS_ALIKE), 1)?;
+    answer_moves(&world)?;
+    answered_done(&world, &made)?;
+    let fresh = World::identity("fix", "one", "code", 2);
+    let prompt = world.prompt(&id, &fresh).ok_or("no fresh agent")?;
+    ensure!(
+        prompt.contains(LOOKS_ALIKE),
+        "the words are not whole in {prompt}"
+    );
+    let events = world.drive.events();
+    for name in ["v10.RetryRequested", "v10.StageStarted"] {
+        let of = events.iter().rev().find(|event| event.name() == name);
+        let args = of.ok_or_else(|| format!("no {name}"))?.args();
+        let said = args["instructions"]["text"].as_str().unwrap_or_default();
+        ensure!(
+            said.contains("<secret>") && said.contains("<path>"),
+            "the instructions of {name}: {args}"
+        );
+        ensure!(
+            !args.to_string().contains("3rd-Party-Logins2"),
+            "{name} holds the name"
+        );
+    }
+    Ok(())
+}
+
+fn an_asking_back_is_looked_at_whole(_: &()) -> Outcome {
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    let secret = format!("The lead.\nUse {token} for it.");
+    let world = World::new();
+    let id = asking(&world)?;
+    let before = world.held(&id);
+    let asks = |words: &str, part: &str| -> Result<Answer, String> {
+        let picked = json!({ "who": { "options": ["lead"], "words": part } });
+        let picked: Answers = serde_json::from_value(picked).map_err(|why| why.to_string())?;
+        let by = Answering::default();
+        Ok(world
+            .engine()
+            .ask_back(&id, Some("code"), words, Some(&picked), &by))
+    };
+    for (words, part) in [("What does it cost?", &*secret), (&*secret, "Yes.")] {
+        let refused = asks(words, part)?;
+        let why = refused.refusal().ok_or("a secret was taken")?;
+        let length = format!("in line 2, {} characters long", token.len());
+        ensure!(
+            why.contains(&length) && !why.contains(&token),
+            "the refusal: {why}"
+        );
+        ensure_eq!(world.held(&id), before, "the place after the refusal");
+    }
+    let taken = asks(LOOKS_ALIKE, LOOKS_ALIKE)?;
+    ensure!(taken.refusal().is_none(), "a likeness: {taken:?}");
+    Ok(())
+}
+
+/// The words of each answer that the drive's store has an event of.
+fn answers_told(world: &World) -> Vec<String> {
+    let events = world.drive.events();
+    let answers = events
+        .iter()
+        .filter(|event| event.name() == "v10.AnswerReceived");
+    answers.map(|event| event.args().to_string()).collect()
+}
+
+fn typed_words_reach_the_agent_whole(_: &()) -> Outcome {
+    for retries in [true, false] {
+        let world = World::new();
+        let id = asking(&world)?;
+        let engine = world.engine();
+        let answer = match retries {
+            true => engine.retry(
+                &id,
+                Retry::Stage("code".into()),
+                Some(LOOKS_ALIKE.into()),
+                false,
+            ),
+            false => engine.message(&id, LOOKS_ALIKE),
+        };
+        ensure!(answer.refusal().is_none(), "the typed answer: {answer:?}");
+        let agent = World::identity("fix", "one", "code", 1);
+        let sent = world.terminal.sent_to(&agent);
+        ensure!(
+            sent.iter().any(|sent| sent.contains(LOOKS_ALIKE)),
+            "the agent did not get the words as they were typed: {sent:?}"
+        );
+        let told = answers_told(&world);
+        ensure_eq!(told.len(), 1, "the events of the answer");
+        for event in world.drive.events() {
+            let said = event.args().to_string();
+            ensure!(
+                !said.contains("/home/ann") && !said.contains("3rd-Party-Logins2"),
+                "an event holds what was typed: {said}"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn a_signed_secret_is_refused_as_it_is_taken(_: &()) -> Outcome {
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    let secret = format!("On a weekend, the lead.\nUse {token} for it.");
+    let length = format!("in line 2, {} characters long", token.len());
+    let world = World::new();
+    let id = asking(&world)?;
+    let key = asking_key().to_string();
+    let before = world.held(&id);
+    let lead = |words: &str| json!({ "who": { "options": ["lead"], "words": words } });
+    let signal = || SaidFacts {
+        signal: "palette/dlv-1#1".into(),
+        words: secret.clone(),
+    };
+    let picked: Answers = serde_json::from_value(lead(&secret)).map_err(|why| why.to_string())?;
+    let clean: Answers = serde_json::from_value(lead("Yes.")).map_err(|why| why.to_string())?;
+    let moves = [
+        (pick(&world, &id, lead(&secret), None, 1)?, "`who`"),
+        (
+            make_on(&world, &id, &key, "answer", Some(&secret), 2)?,
+            "the answer",
+        ),
+        (
+            made(&world, &id, &key, "answer", 3, |made| {
+                made.answers = Some(clean.clone());
+                made.said = vec![signal()];
+            })?,
+            "the new words",
+        ),
+        (
+            made(&world, &id, &key, "ask", 4, |made| {
+                made.words = Some("What does it cost?".into());
+                made.picked = Some(picked.clone());
+            })?,
+            "`who`",
+        ),
+    ];
+    let private = [
+        "-----BEGIN PRIVATE",
+        " KEY-----\nMIIBVgIBADANBgkqhkiG9w0BAQEFAASC",
+    ]
+    .concat();
+    let holds_key = make_on(&world, &id, &key, "answer", Some(&private), 6)?;
+    answer_moves(&world)?;
+    answered_not_done(
+        &world,
+        &holds_key,
+        &["the answer", "hold a secret", "still takes an answer"],
+    )?;
+    for (made, naming) in &moves {
+        answered_not_done(
+            &world,
+            made,
+            &[naming, "hold a secret", &length, "still takes an answer"],
+        )?;
+    }
+    let stored = world.drive.place(&store_id(&world, &id)?)?;
+    for (made, _) in &moves {
+        let answer = stored.as_ref().and_then(|place| place.move_of(made));
+        let words = answer.and_then(|made| made.answer.as_ref()?.words.clone());
+        ensure!(
+            !words.unwrap_or_default().contains(&token),
+            "the move's answer repeats the secret"
+        );
+    }
+    ensure_eq!(world.held(&id), before, "the place after the refused moves");
+    let made = pick(&world, &id, lead("It is where the keys are kept."), None, 5)?;
+    answer_moves(&world)?;
+    answered_done(&world, &made)
 }

@@ -20,6 +20,7 @@ use crate::machine::asks::runs::{
     RunOpening, StageClaimed, StartEnded, StartEnds,
 };
 use crate::open_sessions::told;
+use crate::parted::{given_words, Parted, KIND};
 use crate::prompt::{
     after_roles, amendments_text, asks, before_last_needs, group_text, may_name, notes_path,
     render, session_part, unasked_words, way_to_stop_short,
@@ -105,13 +106,25 @@ pub(crate) struct RunClaim {
 
 /// The first prompt of a session of `agent`'s: `text`, headed by the
 /// standing prompt where the agent's program has no way to take one.
-pub(crate) fn headed(standing: Option<&str>, agent: &dyn Agent, text: String) -> String {
+pub(crate) fn headed(standing: Option<&Parted>, agent: &dyn Agent, text: Parted) -> Parted {
     match standing {
         Some(standing) if !agent.parts().builds(Part::Instructions) => {
-            format!("{standing}{}{text}", crate::prompt::LAYERS_APART)
+            let mut headed = standing.clone();
+            headed.text.push_str(crate::prompt::LAYERS_APART);
+            headed.push(text);
+            headed
         }
         _ => text,
     }
+}
+
+/// The source of what was said so far in a talk.
+const SAID: &str = "said";
+
+/// What a prompt says of the setup of its place, which holds the words of the
+/// step that failed.
+fn setup(readiness: &Readiness) -> Parted {
+    Parted::of("setup", None, unready(readiness))
 }
 
 /// A start written as live, its agent still to open.
@@ -527,14 +540,14 @@ impl Engine {
         held: &HeldState,
         index: usize,
         identity: &Identity,
-        words: Option<&str>,
+        words: Option<&Parted>,
         agent: Option<&dyn Agent>,
         group: Option<Option<&GroupHeld>>,
         listed: &[AnsweringRole],
         kinds: &BTreeMap<String, String>,
-        batch: Option<&str>,
+        batch: Option<&Parted>,
         by: Option<&ProposedBy>,
-    ) -> Result<String, PromptPart> {
+    ) -> Result<Parted, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
         let bound = self.bound(place).ok();
@@ -562,17 +575,29 @@ impl Engine {
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
         let again =
             crate::context::holds_the_intent(place, stage).then_some(crate::prompt::INTENT_AGAIN);
-        let stop_short = agent.map(|agent| {
+        let stop_short = agent.and_then(|agent| {
             let way = way_to_stop_short(agent, identity);
-            [batch, proposing.as_deref(), again, Some(&way)]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("\n\n")
+            let own = [proposing, again.map(str::to_string), Some(way)];
+            let own = own.into_iter().flatten().map(Parted::flumes);
+            Parted::joined(batch.cloned().into_iter().chain(own), "\n\n")
         });
-        let fill = |part: PromptPart| -> Option<String> {
-            match part {
-                PromptPart::Brief => place.brief.clone(),
+        // A name or a path that the kind's text asks for stands in that text
+        // as a part of it. What another gives is a part of its own.
+        let version = place.kind.version.to_string();
+        let kinds_own = |text: &str| Parted::of(KIND, Some(&version), text);
+        let fill = |part: PromptPart| -> Option<Parted> {
+            let text = match part {
+                PromptPart::Brief => {
+                    let brief = place.brief.as_deref()?;
+                    return Some(Parted::of(part.name(), None, brief));
+                }
+                PromptPart::Words => return words.cloned(),
+                PromptPart::Needs => return stop_short.clone(),
+                PromptPart::Unready => return Some(setup(&held.readiness)),
+                PromptPart::Group => {
+                    let text = group.filter(|_| stage.repeats).map(group_text)?;
+                    return Some(Parted::of(PromptPart::Change.name(), None, text));
+                }
                 PromptPart::Name => Some(place.name.clone()),
                 PromptPart::Kind => Some(place.kind.name.clone()),
                 PromptPart::Stage => Some(stage.name.clone()),
@@ -585,11 +610,7 @@ impl Engine {
                     Some(Deliverable::CommittedReport { path }) => Some(path.clone()),
                     _ => None,
                 },
-                PromptPart::Words => words.map(str::to_string),
-                PromptPart::Unready => Some(unready(&held.readiness)),
-                PromptPart::Needs => stop_short.clone(),
                 PromptPart::Made => (!stage.makes.is_empty()).then(|| self.made_path(&place.id)),
-                PromptPart::Group => group.filter(|_| stage.repeats).map(group_text),
                 PromptPart::Notes => stage
                     .repeats
                     .then(|| notes_path(&self.store.folder(&place.id), &stage.name)),
@@ -597,7 +618,8 @@ impl Engine {
                     session_part(part, held.stages[index].session.as_ref())
                 }
                 PromptPart::Checks => checks.clone(),
-            }
+            };
+            text.map(|text| kinds_own(&text))
         };
         // The words a template has no place for come last, but before the
         // way to stop short where that ends the prompt
@@ -610,31 +632,26 @@ impl Engine {
                 !asks(&stage.prompt, PromptPart::Needs),
             ),
         };
-        let mut text = render(body, fill)?;
+        let mut text = render(body, kinds_own, fill)?;
         if let Some(words) = unasked {
-            text.push_str("\n\n");
-            text.push_str(&unasked_words(words));
+            text.then(unasked_words(words.clone()));
         }
         if way_after {
-            text.push_str("\n\n");
-            text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
+            text.then(stop_short.clone().ok_or(PromptPart::Needs)?);
         }
         if held.first_stage(index)
             && held.readiness.failed().is_some()
             && !asks(&stage.prompt, PromptPart::Unready)
         {
-            text.push_str("\n\n");
-            text.push_str(&unready(&held.readiness));
+            text.then(setup(&held.readiness));
         }
         if let Some(after) =
             agent.and_then(|agent| after_roles(listed, kinds, &place.stream.name, agent))
         {
-            text.push_str("\n\n");
-            text.push_str(&after);
+            text.then(Parted::flumes(after));
         }
         if let Some(amended) = amendments_text(&held.amendments.iter().collect::<Vec<_>>()) {
-            text.push_str("\n\n");
-            text.push_str(&amended);
+            text.then(amended);
         }
         Ok(text)
     }
@@ -1245,10 +1262,17 @@ impl Engine {
             // session's first prompt, and a start that goes on with that
             // session does not repeat it.
             let standing = match (&kept, given) {
-                (Some((_, standing)), _) => standing.text.clone(),
-                (None, Some(context)) => {
-                    context.standing(held.declared(index), &resolution.resolved.settings)
-                }
+                (Some((start, standing)), _) => standing.text.clone().map(|text| {
+                    let parts = start.parts.iter();
+                    let parts = parts.filter(|part| part.of == PromptKind::Standing);
+                    let parts = parts.cloned().collect();
+                    Parted { text, parts }
+                }),
+                (None, Some(context)) => context.standing(
+                    &held.place.kind,
+                    held.declared(index),
+                    &resolution.resolved.settings,
+                ),
                 (None, None) => None,
             };
             // A start that carries its conversation is sent flume's words,
@@ -1268,23 +1292,31 @@ impl Engine {
                 Some(last) if resume.is_some() => crate::amendments::lacked_by(held, last),
                 _ => every(),
             };
-            let way = |first: String| {
-                let way = way_to_stop_short(agent, &identity);
+            let way = |mut first: Parted| {
+                first.then(Parted::flumes(way_to_stop_short(agent, &identity)));
                 let after = after_roles(&listed, &kinds, stream, agent);
-                let parts = [Some(first), Some(way), after, amendments_text(&gives)];
-                parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
+                let after = after.map(Parted::flumes);
+                for next in [after, amendments_text(&gives)].into_iter().flatten() {
+                    first.then(next);
+                }
+                first
             };
             let batch = batched
                 .as_ref()
                 .filter(|batched| batched.identity == identity)
-                .map(|batched| batched.words.as_str());
-            let then_batch = |first: String| match batch {
-                Some(batch) => format!("{first}\n\n{batch}"),
-                None => first,
+                .map(|batched| &batched.words);
+            let then_batch = |mut first: Parted| {
+                if let Some(batch) = batch {
+                    first.then(batch.clone());
+                }
+                first
             };
             let filled = match &resume {
                 Some(_) if lost => {
-                    let resumed = then_words(StartReason::Resumed.words(), words.as_deref());
+                    let mut resumed = Parted::flumes(StartReason::Resumed.words());
+                    if let Some(words) = &words {
+                        resumed.then(given_words(held, words));
+                    }
                     Ok((way(then_batch(resumed)), words.clone()))
                 }
                 // A resume of a hibernated start is sent the resume's words,
@@ -1297,13 +1329,13 @@ impl Engine {
                     let again = crate::said::left_open(held, index, true, woke)
                         .map(|end| crate::said::put_again(end, words.is_some()));
                     let first = match (&words, &again, batch) {
-                        (Some(words), ..) => Some(words.clone()),
+                        (Some(words), ..) => Some(given_words(held, words)),
                         (None, None, Some(_)) => None,
-                        (None, ..) => Some(StartReason::Woken.words()),
+                        (None, ..) => Some(Parted::flumes(StartReason::Woken.words())),
                     };
-                    let parts = [first, again, batch.map(str::to_string)];
-                    let resumed = parts.into_iter().flatten().collect::<Vec<_>>();
-                    let resumed = resumed.join("\n\n");
+                    let parts = [first, again.map(Parted::flumes), batch.cloned()];
+                    let parts = parts.into_iter().flatten();
+                    let resumed = Parted::joined(parts, "\n\n").unwrap_or_default();
                     let given = resumes.as_ref().and_then(|from| from.words.clone());
                     Ok((way(resumed), given))
                 }
@@ -1316,14 +1348,15 @@ impl Engine {
                         .as_deref()
                         .and_then(|words| StartReason::Spent.rest(words));
                     let given = then_words(carried.clone(), told);
-                    Ok((way(then_batch(carried)), Some(given)))
+                    Ok((way(then_batch(Parted::flumes(carried))), Some(given)))
                 }
                 None => {
                     let own = fresh_words(&held.stages[index], fresh.as_deref());
                     // What was said so far goes in the prompt alone. The
                     // record keeps the start's own words, so a later fresh
                     // start says it once, as it stands then.
-                    let given = [own.as_deref(), batch].map(Option::unwrap_or_default);
+                    let batched = batch.map(|batch| batch.text.as_str());
+                    let given = [own.as_deref(), batched].map(Option::unwrap_or_default);
                     let given = given.join("\n\n");
                     let retried = after
                         .as_ref()
@@ -1333,14 +1366,15 @@ impl Engine {
                     let said = self.said_so_far(held, index, &given, again);
                     let again = again
                         .map(|end| crate::said::put_again(end, retried && kept_words.is_some()));
-                    let parts = [said, own, again];
-                    let parts = parts.into_iter().flatten().collect::<Vec<_>>();
-                    let own = (!parts.is_empty()).then(|| parts.join("\n\n"));
+                    let said = said.map(|said| Parted::of(SAID, None, said));
+                    let own = own.map(|own| given_words(held, &own));
+                    let parts = [said, own, again.map(Parted::flumes)];
+                    let own = Parted::joined(parts.into_iter().flatten(), "\n\n");
                     self.fill(
                         held,
                         index,
                         &identity,
-                        own.as_deref(),
+                        own.as_ref(),
                         Some(agent),
                         group.as_ref().map(Option::as_ref),
                         &listed,
@@ -1348,7 +1382,7 @@ impl Engine {
                         batch,
                         claims.and_then(|claims| claims.by.as_ref().ok()),
                     )
-                    .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone()))
+                    .map(|text| (headed(standing.as_ref(), agent, text), fresh.clone()))
                 }
             };
             let waits = match admit {
@@ -1367,7 +1401,12 @@ impl Engine {
                 identity,
                 head,
                 group: group.flatten(),
-                standing,
+                standing_parts: standing
+                    .as_ref()
+                    .filter(|_| agent.parts().builds(Part::Instructions))
+                    .map(|standing| standing.parts_of(PromptKind::Standing))
+                    .unwrap_or_default(),
+                standing: standing.map(|standing| standing.text),
                 filled,
                 amendments: gives.iter().map(|of| of.amendment.id.clone()).collect(),
                 waits,
@@ -1542,7 +1581,7 @@ impl Engine {
                 identity: prompt.identity,
                 secret: opening.secret,
                 hold: opening.hold.words,
-                text,
+                text: text.text,
                 standing: prompt
                     .standing
                     .filter(|_| resolution.agent.parts().builds(Part::Instructions)),
@@ -2403,7 +2442,7 @@ mod tests {
             ..Binding::default()
         };
         assert_eq!(held.place.base, "main");
-        let text = fill(&held).expect("the prompt filled");
+        let text = fill(&held).expect("the prompt filled").text;
         assert!(text.starts_with("run queue-checks main once\n\n"), "{text}");
         assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
         held.place.binding = Binding::default();

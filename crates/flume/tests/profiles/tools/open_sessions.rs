@@ -216,7 +216,7 @@ fn s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one(
     // its agent reads the message whole and confirms it, commits, and the
     // place lands.
     let host = Walk::under_herdr("open-s104");
-    host.configure("agents = 1\n", "[agents]\nkeep_open = \"5s\"\n");
+    host.configure("max_agents = 1\n", "[agents]\nkeep_open = \"5s\"\n");
     // Code stops short once the test says go, so its five seconds kept
     // open start only after the test read its agent and launched the
     // second fix, however slowly a loaded host runs the test.

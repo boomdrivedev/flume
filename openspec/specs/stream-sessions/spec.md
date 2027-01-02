@@ -67,11 +67,11 @@ agent already started SHALL stay where it opened (32, 107, 143, 199).
 ### Requirement: A launch names its place's session
 
 A launch SHALL name a session for every stage or one by its settings'
-`session`, which SHALL come before every session its stream names, for
-the place's kind's stage, for its kind or for itself; no layer of clause 32 but the launch's
-SHALL give one, a declaration's agents table naming `session` refused
-and a host's giving nothing; and a stage whose settings name a pane SHALL open beside
-it, whatever session is named (32, 107, 158, 199).
+`session`, which SHALL come before every session its stream names. No
+other layer SHALL give one: a declaration's agents table naming `session`
+is refused, and a host's refuses its file. A stage whose settings name a
+pane SHALL open beside it, whatever session is named (32, 107, 158, 199;
+`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`).
 
 #### Scenario: A launch's session over its stream's
 
@@ -90,8 +90,13 @@ it, whatever session is named (32, 107, 158, 199).
 
 #### Scenario: A session no other layer gives
 
-- **WHEN** a launch's declaration gives a stage's agent `session = "x"` and the host's `[kinds.fix.agents]` gives `session = "y"`
+- **WHEN** a launch's declaration gives a stage's agent `session = "x"`
 - **THEN** the launch is refused naming the declaration's `session`, and without that key the fix's agents open in its stream's session (32, 158)
+
+#### Scenario: A session in the host's agents table
+
+- **WHEN** the host's `[kinds.fix.agents]` gives `session = "y"`
+- **THEN** the configuration is refused naming the table and `session` (107)
 
 #### Scenario: A launch's session over the stream's word for a kind
 
@@ -186,24 +191,6 @@ not run are (199, C.7).
 
 - **WHEN** the host's `[streams.work.kinds.change.stages.review]` gives `session = "x"`, and a change is launched on `work`
 - **THEN** its agents open in `work`, and no start is refused (199, C.7)
-
-### Requirement: A table's other key refuses the starts that read it
-
-Any key of a stream's table for a kind or a stage but `session` and a
-kind's `stages` SHALL be kept, and SHALL refuse every start that reads
-that table, naming the key and the
-table, until the configuration is mended and the stage retried, every
-other start running (4, 27, 182, 199).
-
-#### Scenario: A table's other key
-
-- **WHEN** the host's managed `[streams.work.kinds.research]` gives `session = "work-design"` and `label = "inception"`, and a research place and a change are launched on `work` and a research place on `personal`
-- **THEN** the research stage on `work` is refused naming `streams.work.kinds.research` and `label`, the change on `work` and the research place on `personal` start, and, once `label` is gone, a retry starts the research stage in `work-design` (4, 199, S107)
-
-#### Scenario: A stage's table's other key
-
-- **WHEN** the host's `[streams.work.kinds.release.stages.review]` gives `session = "work-review"` and `pool = "work"`, and a release is launched on `work`
-- **THEN** its review stage is refused naming `streams.work.kinds.release.stages.review` and `pool`, and its stages before review start in `work` (4, 182, 199)
 
 ### Requirement: A session a stream names for a kind or a stage is its alone
 

@@ -4337,7 +4337,7 @@ fn a_startups_setup_is_given_by_status_while_its_server_runs() {
     fs::create_dir_all(server.scratch.path("config/flume")).expect("flume's configuration");
     fs::write(
         server.scratch.path("config/flume/config.toml"),
-        "[host]\nterminal = \"herdr\"\n",
+        "[host]\nmultiplexer = \"herdr\"\n",
     )
     .expect("flume's configuration");
     let herdr_config = server.scratch.path("herdr.toml");

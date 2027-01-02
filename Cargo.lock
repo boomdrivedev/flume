@@ -1203,6 +1203,7 @@ dependencies = [
  "livestore-schema",
  "serde",
  "serde_json",
+ "unicode-normalization",
  "weir-delivery",
  "weir-instance",
  "weir-schema",

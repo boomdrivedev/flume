@@ -292,21 +292,21 @@ SHALL take the session a start resumes (49, 88, 179).
 
 The host's facts SHALL give, as its configuration stands when asked,
 each stream's `session`, the sessions it names for its kinds and their
-stages, and its labels' shares with their `owed` and `reserved`,
-each table with any other key it holds; the label the configuration
+stages, and its labels' shares with their `owed` and `reserved`;
+the label the configuration
 gives a repository's kind or a kind, with where from; and every value
 of the configuration with its layer, whether its local layer was taken,
 and each key passed over with its pin (143, 180, 181, 199, C.7).
 
 #### Scenario: The fake host's sessions, labels and layers
 
-- **WHEN** a test scripts the fake host's `work` with the session `office` and `operation` owed two, one of them reserved, `[kinds.research] label = "inception"`, and `streams.work.agents` from the local layer
-- **THEN** the core reads `office` for `work`, `operation`'s share, `inception` from `host-kind` for research in any repository, and `streams.work.agents` from `local` (143, 180, 181, C.7)
+- **WHEN** a test scripts the fake host's `work` with the session `office` and `operation` owed two, one of them reserved, `[kinds.research] label = "inception"`, and `streams.work.max_agents` from the local layer
+- **THEN** the core reads `office` for `work`, `operation`'s share, `inception` from `host-kind` for research in any repository, and `streams.work.max_agents` from `local` (143, 180, 181, C.7)
 
 #### Scenario: The fake host's sessions for its kinds and stages
 
-- **WHEN** a test scripts the fake host's `work` naming `work-design` for research and for release's review, and `work-plan` for plan with the other key `label`
-- **THEN** the core reads `work-design` for research, `work-design` for release's review, and `work-plan` for plan with `label` named as its table's other key (199, C.7)
+- **WHEN** a test scripts the fake host's `work` naming `work-design` for research and for release's review, and `work-plan` for plan
+- **THEN** the core reads `work-design` for research, `work-design` for release's review, and `work-plan` for plan (199, C.7)
 
 ### Requirement: The types of a session, a label and the layers
 
@@ -920,13 +920,21 @@ SHALL end nothing in the terminal (107, 221, 222).
 ### Requirement: A relay's screen gives the terminal's own size and cursor
 
 A relay's screen SHALL give the terminal's own columns and rows and where
-its cursor stands, each only where the terminal gives it, and SHALL change
-no terminal's size.
+its cursor stands, each only where the terminal gives it.
 
 #### Scenario: A screen with its size and cursor
 
 - **WHEN** `round_trip.rs` writes a screen alone, and one with its columns, its rows and its cursor, and reads each back
 - **THEN** each reads as written, the first naming none of the three
+
+### Requirement: A relay sets its terminal's size where nobody has it open at the computer
+
+A relay's handle SHALL give the agent's terminal the columns and the rows asked for only where nobody has that terminal open at the computer, and SHALL otherwise say why it keeps its size. Of two relays of one terminal the last to ask SHALL get its size. A terminal that builds no such way SHALL refuse with `the terminal offers no way to set its size`, the seam's default (`a-page-asks-for-a-terminals-size-and-its-computer-decides`).
+
+#### Scenario: A terminal that sets no size
+
+- **WHEN** the unit test `a_relay_that_sets_no_size_says_so` asks a relay that builds no size for 120 columns and 40 rows
+- **THEN** it is refused with `the terminal offers no way to set its size`
 
 ### Requirement: A relay refuses a key its terminal cannot type
 

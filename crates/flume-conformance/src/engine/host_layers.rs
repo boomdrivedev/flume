@@ -67,7 +67,7 @@ fn fix_on_work(world: &World, name: &str) -> Result<PlaceId, String> {
 fn s83_both_layers_in_status(_: &()) -> Outcome {
     let world = World::new();
     let mut values = managed();
-    values.push(value("streams.work.agents", "3", ConfigLayer::Local));
+    values.push(value("streams.work.max_agents", "3", ConfigLayer::Local));
     values.push(value("streams.work.priority", "30", ConfigLayer::Local));
     let configuration = HostConfiguration {
         local: LocalLayer::Taken,
@@ -111,7 +111,7 @@ fn s83_both_layers_in_status(_: &()) -> Outcome {
     );
     ensure_eq!(
         given["values"][2],
-        serde_json::json!({"key": "streams.work.agents", "value": "3", "layer": "local"}),
+        serde_json::json!({"key": "streams.work.max_agents", "value": "3", "layer": "local"}),
         "work's agents from the local layer"
     );
     ensure_eq!(
@@ -149,7 +149,7 @@ fn s83_both_layers_in_status(_: &()) -> Outcome {
     );
     world
         .host
-        .set_value("streams.work.agents", "4", ConfigLayer::Local);
+        .set_value("streams.work.max_agents", "4", ConfigLayer::Local);
     world.engine().settle(None);
     ensure!(
         world

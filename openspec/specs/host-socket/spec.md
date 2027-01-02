@@ -763,6 +763,39 @@ Before any word of the place, `flume host` SHALL check that the touch was made l
 - **WHEN** 64 keys are made for relays
 - **THEN** version 10's schema takes each
 
+### Requirement: A page asks for its terminal's size
+
+On a relay that it was offered, a page SHALL ask for a size by the line `{"size":{"columns":…,"rows":…}}`, whole numbers from 20 to 500 and from 5 to 300. A `screen` line read after the ask SHALL go as soon as the page has drawn the last, changed or not, with the size that holds, and none read before the ask SHALL go after it. Any other numbers SHALL get an `untyped` line with those bounds, and ask the terminal for nothing.
+
+#### Scenario: A size taken, and one that is none
+
+- **WHEN** a page on an open relay asks for 2 columns and 1 row, and then for 120 columns and 40 rows
+- **THEN** the first gets an `untyped` line naming the bounds, and after the second a screen has 120 columns and 40 rows
+
+#### Scenario: A size refused is told
+
+- **WHEN** the terminal then refuses sizes, and the page asks twice for 60 columns and 30 rows
+- **THEN** each ask gets the same screen again, with 120 columns and 40 rows
+
+#### Scenario: A screen that waits at the ask
+
+- **WHEN** the unit test `a_size_is_answered_by_a_screen_read_after_it` has a page ask for a size while a screen waits for it to draw the last
+- **THEN** that screen does not go, and the one read after the ask does
+
+### Requirement: Neither side leaves a relay at the other's `size`
+
+`flume host` SHALL answer a page's line that it does not know with `untyped`, type nothing of it, and go on with the relay, as a flume older than `size` does. It SHALL answer an ask for a size with no line of a kind of its own, so a page older than `size` knows each line that it gets.
+
+#### Scenario: An older computer
+
+- **WHEN** the unit test `an_older_flume_takes_no_size_for_input` has an older flume's reader read the ask, and a page sends a line of an unknown name and then a text
+- **THEN** the ask reads as no input, and the page gets `untyped` and then a screen with the text
+
+#### Scenario: An older page
+
+- **WHEN** an older page's reader reads the first screen of a relay, and the lines after a key that flume does not name, a text and a size
+- **THEN** it knows each of them
+
 ### Requirement: A relay to a page keeps nothing it carried
 
 No screen, no key pressed and no typed word of a relay to a page SHALL stand in a store, a line of flume host's, a trace or an error (`a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).

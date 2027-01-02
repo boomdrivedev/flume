@@ -848,6 +848,7 @@ pub(crate) mod tests {
             start_record: StartRecord::default(),
             holds: None,
             standing: None,
+            parts: vec![],
             record: None,
             prompt: Prompt {
                 text: format!("the brief: {PHRASE}"),
@@ -890,6 +891,7 @@ pub(crate) mod tests {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         }
     }
 

@@ -341,6 +341,15 @@ neither where the start carries none (88, 179, C.4).
 - **WHEN** the profile gives the command for a start resuming the session `s-1`, and for a start resuming none
 - **THEN** the first holds `--resume s-1` beside `--plugin-dir`, and the second holds no `--resume` (88, 179)
 
+### Requirement: Claude Code never reaches the person's browser
+
+The Claude Code profile's command SHALL hold `--no-chrome` at each start, one that resumes a session and one on a host that keeps the person's setup among them, so a session gets no tool of the person's browser and asks no question about it.
+
+#### Scenario: The command of any start
+
+- **WHEN** the profile gives the command for a first start, for a start resuming the session `s-1`, and for a start on a host that gives `servers = "account"`
+- **THEN** each holds `--no-chrome`
+
 ### Requirement: A failed turn's reason gives way to a later message
 
 The Claude Code profile SHALL give as an agent's last words the reason that the StopFailure hook recorded until the agent took another prompt and wrote a message after the failed turn, and then the last such message. A message from before the failed turn SHALL never take the reason's place. The hook SHALL say with the reason how long the transcript was when the turn failed; a reason with no such length SHALL stand (43).
@@ -458,7 +467,7 @@ layer gives it for SHALL get no `attribution` from flume (195, C.4).
 
 #### Scenario: A fork that carries no tagline
 
-- **WHEN** the host's `[repos."<fork>".agents.programs.claude.settings]` gives `attribution = { commit = "", pr = "", sessionUrl = false }`, and a fix and a chore run in the fork
+- **WHEN** the host's `[repositories."<fork>".agents.programs.claude.settings]` gives `attribution = { commit = "", pr = "", sessionUrl = false }`, and a fix and a chore run in the fork
 - **THEN** the `--settings` file of every stage of each holds `attribution` as `{"commit":"","pr":"","sessionUrl":false}`, the stand-in read it, and status names `programs.claude.settings.attribution` from `host-repository` (S102, 195)
 
 #### Scenario: A repository's own words from its file

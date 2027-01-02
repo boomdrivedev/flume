@@ -205,13 +205,15 @@ pub enum CallerAsk {
     },
     /// A finish of the conversation of the stage at its index, or, with the
     /// facts of a `close`, the close of the elaboration that the place runs,
-    /// whose stage is none where nothing of the place started yet.
+    /// whose stage is none where nothing of the place started yet. `head` is
+    /// the branch's head that a manual stage's word is given at.
     Finish {
         stage: Option<usize>,
         words: Option<String>,
         by: Option<String>,
         forced: bool,
         close: Option<CloseFacts>,
+        head: Option<Revision>,
     },
     /// The run of the stage at its index ended well, and these are its
     /// agent's last words, which the run's end alone says.
@@ -1515,9 +1517,10 @@ pub enum EndOf {
         /// For a stuck start, the first quiet reading it ran from.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quiet_from: Option<Seconds>,
-        /// How many answers the start had taken in its session when the
-        /// end was read, so a stop-short after an answer is an end of its
-        /// own. Zero, written by no field, for every other end.
+        /// How many questions the start was done with when the end was
+        /// read, each answered, asked back on, or open when its agent asked
+        /// another, so a later stop-short is an end of its own. Zero,
+        /// written by no field, for every other end.
         #[serde(default, skip_serializing_if = "is_zero")]
         answered: u32,
         /// What was read of it: the head or report, the agent's words and
@@ -3145,6 +3148,34 @@ pub struct StandingHeld {
     pub text: Option<String>,
 }
 
+/// Which of the two prompts of a start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptKind {
+    /// The standing prompt, which its agent's program took apart.
+    Standing,
+    /// The first prompt.
+    Prompt,
+}
+
+/// A part of what a start was given: where it stands in the text as it was
+/// sent, and where it came from. It holds no copy of the text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartHeld {
+    /// The prompt that it stands in.
+    #[serde(rename = "in")]
+    pub of: PromptKind,
+    /// Where it came from: `goals`, `intent`, `brief`, `kind`, `settings`,
+    /// `words`, `answer`, `message`, `amendment`, `change`, `setup`, `said`,
+    /// `flume`, or the name of a source of the stage's context.
+    pub source: String,
+    /// The version of that source, none where it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Its first byte in the text, and the byte after its last.
+    pub at: (usize, usize),
+}
+
 /// One start of a stage and its agent, or of a command stage's run.
 /// Whether its agent lives is never a flag of its own: it is the one
 /// observation of the agent, which [`StartHeld::observed`] caches
@@ -3157,6 +3188,10 @@ pub struct StartHeld {
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<StandingHeld>,
+    /// The parts of both prompts, in their order; none for a start of a
+    /// flume that kept none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartHeld>,
     /// Whether it is a command stage's run, which is no agent: it took no
     /// room and no account, and its terminal runs its command; false for
     /// an agent's start.
@@ -3261,8 +3296,9 @@ pub struct StartHeld {
     /// keys. None when no layer gave its program an entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub own: Option<OwnHeld>,
-    /// How many answers its agent took in its session, each handed to it
-    /// while it was kept open. Zero is not written.
+    /// How many questions its agent is done with: each that took an answer,
+    /// that a person asked back on, or in whose place the agent asked
+    /// another. It numbers the next one's key. Zero is not written.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub answered: u32,
     /// The amendments that its prompt held, by their ids: its agent has
@@ -3365,6 +3401,12 @@ pub struct StartHeld {
     /// (a-stop-ends-the-agent-and-nothing-else).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stop_asked: bool,
+    /// The commit at the branch's head when the caller gave the word that its
+    /// manual stage waits for, which holds for that commit alone. None while
+    /// nobody gave it
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_at: Option<Revision>,
 }
 
 /// How a start's agent exited, as its watch heard it or its record

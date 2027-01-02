@@ -11,26 +11,26 @@ from its file with each setting's layer.
 ### Requirement: The host's configuration
 
 The host's configuration SHALL be read from
-`$XDG_CONFIG_HOME/flume/config.toml` at every start: `[host]` `agents`,
-`terminal` and `pool`; `[streams.<stream>]`; `[pools.<pool>]`; agents'
+`$XDG_CONFIG_HOME/flume/config.toml` at every start: `[host]` `max_agents`,
+`multiplexer` and `pool`; `[streams.<stream>]`; `[pools.<pool>]`; agents'
 model, mode and instructions by kind and by repository and kind, each
-with `.stages.<stage>`; and `stream` where C.7 names it, and no
+with `.stages.<stage>`; and `[[selectors]]`, and no
 `[roles]` (193). A key left out SHALL be no bound, the printed command,
 no stream, pool or settings (32, 70, 105, 143, 144, 162, C.7).
 
 #### Scenario: A bound stated
 
-- **WHEN** the configuration states `[host] agents = 2`
+- **WHEN** the configuration states `[host] max_agents = 2`
 - **THEN** the host's bound reads two
 
 #### Scenario: Settings for a kind and for a repository's kind
 
-- **WHEN** the configuration gives `[kinds.change.agents] model = "opus"` and `[repos."/r".kinds.change.agents.stages.verify] model = "sonnet"`
+- **WHEN** the configuration gives `[kinds.change.agents] model = "opus"` and `[repositories."/r".kinds.change.agents.stages.verify] model = "sonnet"`
 - **THEN** the host's settings for change@1 in `/r` read `opus` for the kind at the host-kind layer and `sonnet` for verify at the host-repository layer, and for change@1 elsewhere only `opus` (32, C.7)
 
 #### Scenario: C.7's example
 
-- **WHEN** the configuration is C.7's example, with streams `work` and `personal`, pools `work` and `personal`, and `[repos."~/Code/acme"] stream = "work"`
+- **WHEN** the configuration is C.7's example, with streams `work` and `personal`, pools `work` and `personal`, and a selector of `match = { repository = "~/Code/acme" }` with `stream = "work"`
 - **THEN** acme's places read the stream `work` from `host-repository` and the pool `work` from the stream, whose accounts read work-1, bounded at four, then work-2, each with its `CLAUDE_CONFIG_DIR` under the host user's home (143, 144, C.7)
 
 #### Scenario: A configuration that refuses
@@ -47,7 +47,7 @@ and any other SHALL refuse the configuration naming the table and
 
 #### Scenario: A mode for a kind and a table for a repository's stage
 
-- **WHEN** the configuration gives `[kinds.fix.agents] mode = "edits"` and `[repos."/r".kinds.fix.agents.stages.code] mode = { claude = "auto" }`
+- **WHEN** the configuration gives `[kinds.fix.agents] mode = "edits"` and `[repositories."/r".kinds.fix.agents.stages.code] mode = { claude = "auto" }`
 - **THEN** the host's settings for fix@1 in `/r` read `edits` for the kind at the host-kind layer and the table for code at the host-repository layer (32, 162, C.7)
 
 #### Scenario: A mode that is neither
@@ -83,7 +83,7 @@ and any other shape SHALL refuse the configuration naming the table and
 
 #### Scenario: Own settings for a kind and for a repository's stage
 
-- **WHEN** the configuration gives `[kinds.fix.agents.programs.claude.settings] tui = "fullscreen"` and `[repos."/r".kinds.fix.agents.stages.code.programs.claude] file = "fix-code.json"`, a file beside the configuration giving a `statusLine`
+- **WHEN** the configuration gives `[kinds.fix.agents.programs.claude.settings] tui = "fullscreen"` and `[repositories."/r".kinds.fix.agents.stages.code.programs.claude] file = "fix-code.json"`, a file beside the configuration giving a `statusLine`
 - **THEN** the host's settings for fix@1 in `/r` read `tui` at `host-kind` and, for code, the file's `statusLine` at `host-repository` with the file's path (32, 195, C.7)
 
 #### Scenario: A programs that is no table of entries
@@ -107,22 +107,22 @@ configuration naming the file (195, C.7).
 
 ### Requirement: The host's table for every kind of a repository
 
-The host's configuration SHALL read `[repos."<repository>".agents]`,
+The host's configuration SHALL read `[repositories."<repository>".agents]`,
 settings for every agent of every kind in that repository, by its
-location as `[repos."<repository>"]` is, giving `model`, `effort`,
+location as `[repositories."<repository>"]` is, giving `model`, `effort`,
 `mode`, `instructions` and `programs` as the host's kind tables do. A
 `program`, `env`, `beside`, `stages` or `streams` there SHALL refuse
 the configuration naming the table and the key (32, 195, 197, C.7).
 
 #### Scenario: A fork's table for every kind
 
-- **WHEN** the configuration gives `[repos."~/Code/upstream-fork".agents.programs.claude.settings] attribution = { commit = "", pr = "", sessionUrl = false }`
+- **WHEN** the configuration gives `[repositories."~/Code/upstream-fork".agents.programs.claude.settings] attribution = { commit = "", pr = "", sessionUrl = false }`
 - **THEN** the host's settings for every kind of the repository at `~/Code/upstream-fork`, under the host user's home, read `attribution` as written, at the `host-repository` layer beneath its kinds' tables (S102, 32, C.7)
 
 #### Scenario: A repository's table that names a stage
 
-- **WHEN** the configuration gives `[repos."/r".agents.stages.code] model = "opus"`, or `[repos."/r".agents] program = "claude"`
-- **THEN** every launch and start is refused naming `repos."/r".agents` and the key (C.7)
+- **WHEN** the configuration gives `[repositories."/r".agents.stages.code] model = "opus"`, or `[repositories."/r".agents] program = "claude"`
+- **THEN** every launch and start is refused naming `repositories."/r".agents` and the key (C.7)
 
 ### Requirement: An effort in the host's agents tables
 
@@ -130,7 +130,7 @@ An effort in an agents table of the host's configuration SHALL be read as a stri
 
 #### Scenario: An effort for a kind and one for a repository's stage
 
-- **WHEN** the configuration gives `[kinds.fix.agents] effort = "high"` and `[repos."/r".kinds.fix.agents.stages.code] effort = { claude = "xhigh" }`
+- **WHEN** the configuration gives `[kinds.fix.agents] effort = "high"` and `[repositories."/r".kinds.fix.agents.stages.code] effort = { claude = "xhigh" }`
 - **THEN** the host's settings for fix@1 in `/r` read `high` for the kind at the host-kind layer and the table for code at the host-repository layer
 
 #### Scenario: An effort for every agent from the local layer
@@ -148,14 +148,14 @@ An effort in an agents table of the host's configuration SHALL be read as a stri
 The host's configuration SHALL read `keep_open` in every agents table it
 reads, for a repository, a kind, a stream and every agent, and in each
 `.stages.<stage>` table, in its managed layer and its local one over
-it, as a string `<n>`, `<n>s`, `<n>m` or `<n>h`, kept as written, and
-SHALL refuse any other value, a table of programs among them, naming
+it, as a whole number and one unit, `s`, `m`, `h`, `d` or `w`, kept as
+written, and SHALL refuse any other value, a table of programs among them, naming
 the table and the key (32, 198, C.7).
 
 #### Scenario: A time for a kind and for one stage
 
-- **WHEN** the configuration gives `[kinds.change.agents] keep_open = "30m"` and `[kinds.change.agents.stages.verify] keep_open = "0"`
-- **THEN** it reads `30m` for change's agents and `0` for verify's, each as written (32, C.7)
+- **WHEN** the configuration gives `[kinds.change.agents] keep_open = "30m"` and `[kinds.change.agents.stages.verify] keep_open = "0s"`
+- **THEN** it reads `30m` for change's agents and `0s` for verify's, each as written (32, C.7)
 
 #### Scenario: A time for a stream and for every agent
 
@@ -175,15 +175,14 @@ the table and the key (32, 198, C.7).
 ### Requirement: The host's span for an end
 
 The host's configuration SHALL read `[host] ends_expire` as `keep_open`
-is written, `<n>`, `<n>s`, `<n>m` or `<n>h`, from the managed layer
-alone, giving a week where it is not given, refusing `0` and any other
-form naming the key, and status SHALL give it with its layer (43, 56,
+is written, from the managed layer alone, giving a week where it is
+not given, refusing `0s` and any other form naming the key, and status SHALL give it with its layer (43, 56,
 C.7; core.45; weir 104).
 
 #### Scenario: A span stated
 
 - **WHEN** the managed layer gives `[host] ends_expire = "48h"`
-- **THEN** the host's span reads 172800 seconds from the managed layer, and an end read then expires 48 hours after it was read
+- **THEN** the host's span reads 172800 seconds from the managed layer, and an end read then expires 48 hours after it was read; `"2d"` reads the same
 
 #### Scenario: No span stated
 
@@ -192,7 +191,7 @@ C.7; core.45; weir 104).
 
 #### Scenario: A span refused
 
-- **WHEN** the managed layer gives `[host] ends_expire = "0"`, or `"2d"`
+- **WHEN** the managed layer gives `[host] ends_expire = "0s"`, or `"48"`
 - **THEN** the configuration is refused naming `host.ends_expire`, as any `[host]` key out of its form is (4, C.7)
 
 #### Scenario: A span in the local layer
@@ -233,7 +232,7 @@ give it with its layer (C.7; workers-within-their-tools-limit).
 The host's configuration SHALL read a pool's `strategy`, `fill-first`,
 `least-busy` or `most-left`, and its optional `threshold`, a whole
 number from 1 to 100, in the managed layer alone, and an account's
-`name`, `program`, `env`, `agents` and `usage`, kept as written and
+`name`, `program`, `env`, `max_agents` and `usage`, kept as written and
 given among the values as `<set>`; it SHALL refuse an empty `usage`,
 every word an account does not hold, naming the account and the key, and
 any other value of the pool's keys, naming the key (144, 184, 185, C.7).
@@ -292,7 +291,7 @@ A model in an agents table of the host's configuration SHALL be read as a string
 
 #### Scenario: A model for a kind and a table for a repository's stage
 
-- **WHEN** the unit test `the_hosts_tables_give_a_model_or_a_table_of_programs` reads a configuration giving `[kinds.fix.agents] model = "sonnet"` and `[repos."/r".kinds.fix.agents.stages.code] model = { claude = "opus", codex = "gpt-5.5" }`
+- **WHEN** the unit test `the_hosts_tables_give_a_model_or_a_table_of_programs` reads a configuration giving `[kinds.fix.agents] model = "sonnet"` and `[repositories."/r".kinds.fix.agents.stages.code] model = { claude = "opus", codex = "gpt-5.5" }`
 - **THEN** the host's settings for fix@1 in `/r` read `sonnet` for the kind at the host-kind layer and the table for code at the host-repository layer
 
 #### Scenario: A model that is neither

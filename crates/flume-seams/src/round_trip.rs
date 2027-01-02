@@ -501,6 +501,7 @@ pub(crate) fn held() -> HeldState {
                 start_record: start_record(),
                 holds: None,
                 standing: None,
+                parts: vec![],
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
@@ -582,6 +583,7 @@ pub(crate) fn held() -> HeldState {
                 outlives_since: None,
                 ended_quiet_at: None,
                 stop_asked: false,
+                word_at: Some(Revision::new("c6")),
             }),
             since: Some(120),
             session: None,
@@ -2760,7 +2762,6 @@ fn a_starts_session_from_its_streams_word_for_its_stage() {
                         "review".into(),
                         StageSession {
                             session: Some("work-review".into()),
-                            unknown: vec![],
                         },
                     )]),
                     ..KindSessions::default()
@@ -2786,17 +2787,9 @@ fn a_starts_session_from_its_streams_word_for_its_stage() {
     let written = serde_json::to_string(&before).unwrap();
     assert!(!written.contains("kinds"), "{written} gives no kinds");
 
-    // A table's other keys are kept, by the kind's table and the stage's.
     round_trips(KindSessions {
         session: Some("work-plan".into()),
-        stages: BTreeMap::from([(
-            "review".into(),
-            StageSession {
-                session: None,
-                unknown: vec!["pool".into()],
-            },
-        )]),
-        unknown: vec!["label".into()],
+        stages: BTreeMap::from([("review".into(), StageSession { session: None })]),
     });
     round_trips(KindSessions::default());
     assert_eq!(
@@ -2833,8 +2826,42 @@ fn a_starts_session_from_its_streams_word_for_its_stage() {
     });
     round_trips(TableFault {
         table: "streams.work.kinds.research".into(),
-        refused: "streams.work.kinds.research holds label".into(),
+        refused: "streams.work.kinds.research.session: another stream's".into(),
     });
+}
+
+/// A document of an older Flume that holds a key `unknown`, as the host's
+/// facts held the keys flume did not know, still reads, the key passed
+/// over.
+#[test]
+fn a_stored_document_with_unknown_still_reads() {
+    let mut written = serde_json::to_value(held()).unwrap();
+    for at in ["", "/place", "/stages/0", "/stages/0/start"] {
+        let table = written.pointer_mut(at).and_then(|at| at.as_object_mut());
+        let table = table.unwrap_or_else(|| panic!("no table at {at:?}"));
+        table.insert("unknown".into(), serde_json::json!(["pool"]));
+    }
+    let read: HeldState = serde_json::from_value(written).expect("the document reads");
+    assert_eq!(read, held());
+
+    let stream: Stream = serde_json::from_value(serde_json::json!({
+        "priority": 0,
+        "labels": {"operation": {"owed": 2, "reserved": 1, "unknown": ["pool"]}},
+        "kinds": {"release": {
+            "session": "work-release",
+            "stages": {"review": {"session": "work-review", "unknown": ["pool"]}},
+            "unknown": ["label"],
+        }},
+    }))
+    .expect("the host's facts read");
+    assert_eq!(stream.labels["operation"].owed, 2);
+    let release = &stream.kinds["release"];
+    assert_eq!(release.session.as_deref(), Some("work-release"));
+    assert_eq!(
+        release.stages["review"].session.as_deref(),
+        Some("work-review")
+    );
+    assert!(!serde_json::to_string(&stream).unwrap().contains("unknown"));
 }
 
 #[test]
@@ -2867,9 +2894,8 @@ fn a_label_and_its_share() {
         Share {
             owed: 2,
             reserved: 0,
-            unknown: vec![],
         },
-        "zero reserved and nothing unknown where its table gives none"
+        "zero reserved where its table gives none"
     );
     let before: Stream = serde_json::from_str(r#"{"agents":5,"priority":10}"#).unwrap();
     assert_eq!((before.session, before.labels.len()), (None, 0));
@@ -2964,7 +2990,7 @@ fn the_hosts_configuration_and_its_layers() {
         local: LocalLayer::Taken,
         values: vec![
             ConfigValue {
-                key: "streams.work.agents".into(),
+                key: "streams.work.max_agents".into(),
                 value: "3".into(),
                 layer: ConfigLayer::Local,
             },
@@ -2988,7 +3014,7 @@ fn the_hosts_configuration_and_its_layers() {
         LocalLayer::NoFile,
         LocalLayer::Taken,
         LocalLayer::NotTaken {
-            keys: vec!["pools.work".into(), "host.agents".into()],
+            keys: vec!["pools.work".into(), "host.max_agents".into()],
             fault: None,
         },
         LocalLayer::NotTaken {
@@ -4374,6 +4400,28 @@ fn a_start_with_what_it_holds_round_trips() {
             ..bare.clone()
         });
     }
+    assert!(written.get("parts").is_none(), "{written}");
+    let part = |of, version: Option<&str>| PartHeld {
+        of,
+        source: "intent".into(),
+        version: version.map(str::to_string),
+        at: (0, 7),
+    };
+    let parted = StartHeld {
+        parts: vec![
+            part(PromptKind::Standing, Some("93d0eae827c6")),
+            part(PromptKind::Prompt, None),
+        ],
+        ..bare.clone()
+    };
+    assert_eq!(
+        serde_json::to_value(&parted).unwrap()["parts"],
+        serde_json::json!([
+            {"in": "standing", "source": "intent", "version": "93d0eae827c6", "at": [0, 7]},
+            {"in": "prompt", "source": "intent", "at": [0, 7]},
+        ])
+    );
+    round_trips(parted);
     let start = StartHeld {
         holds: Some(session_held()),
         ..bare
@@ -4748,7 +4796,6 @@ fn streams_and_pools_as_the_configuration_names_them() {
                 Share {
                     owed: 2,
                     reserved: 1,
-                    unknown: vec![],
                 },
             ),
             (
@@ -4756,7 +4803,6 @@ fn streams_and_pools_as_the_configuration_names_them() {
                 Share {
                     owed: 0,
                     reserved: 0,
-                    unknown: vec!["pool".into()],
                 },
             ),
         ]),

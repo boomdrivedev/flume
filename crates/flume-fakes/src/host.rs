@@ -619,7 +619,7 @@ impl FakeHost {
     }
 
     /// The settings the configuration gives every kind's agents in
-    /// `repository`, its `[repos."<repository>".agents]`; empty settings
+    /// `repository`, its `[repositories."<repository>".agents]`; empty settings
     /// remove them.
     pub fn set_every_kind(&self, repository: &str, settings: Settings) {
         let mut state = lock(&self.state);

@@ -144,7 +144,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_hosts_sessions_labels_and_layers,
         },
         Scenario {
-            name: "streams: the host's facts give the sessions a stream names for a kind and for a kind's stage, and each other key of their tables, as the core reads them",
+            name: "streams: the host's facts give the sessions a stream names for a kind and for a kind's stage, as the core reads them",
             cites: &["143", "199"],
             run: the_hosts_sessions_for_its_kinds_and_stages,
         },
@@ -1068,7 +1068,7 @@ fn each_attached_drive_has_its_stream(_: &()) -> Outcome {
 }
 
 /// streams' "A drive's stream that the host does not declare": `[host]
-/// agents = 4` and `pool = "work"`, `drv-a` named `vpp`.
+/// max_agents = 4` and `pool = "work"`, `drv-a` named `vpp`.
 fn a_drives_stream_takes_the_hosts_settings(_: &()) -> Outcome {
     let world = drives_named(&["drv-a"], &[("drv-a", "vpp")]);
     world.host.set_bound(Some(4));
@@ -1227,7 +1227,7 @@ fn a_drive_given_another_name(_: &()) -> Outcome {
 }
 
 /// streams' "The host declares the drive's stream": `[streams.vpp]
-/// agents = 1`, `drv-a` named `vpp`, two fixes of `drv-a`.
+/// max_agents = 1`, `drv-a` named `vpp`, two fixes of `drv-a`.
 fn a_declared_drives_stream_keeps_its_settings(_: &()) -> Outcome {
     let world = drives_named(&["drv-a"], &[("drv-a", "vpp")]);
     world.host.set_stream(
@@ -1287,7 +1287,6 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
     let operation = Share {
         owed: 2,
         reserved: 1,
-        unknown: vec![],
     };
     world
         .host
@@ -1297,7 +1296,7 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
         .name_label(None, Some("research"), Some("inception"));
     world
         .host
-        .set_value("streams.work.agents", "3", ConfigLayer::Local);
+        .set_value("streams.work.max_agents", "3", ConfigLayer::Local);
     let host: &dyn Host = world.host.as_ref();
     let streams = host.streams();
     let work = streams
@@ -1325,17 +1324,17 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
         configuration
             .values
             .iter()
-            .find(|value| value.key == "streams.work.agents")
+            .find(|value| value.key == "streams.work.max_agents")
             .map(|value| (value.value.as_str(), value.layer)),
         Some(("3", ConfigLayer::Local)),
-        "streams.work.agents and its layer"
+        "streams.work.max_agents and its layer"
     );
     Ok(())
 }
 
 /// The fake host's sessions for its kinds and stages: `work` naming
 /// `work-design` for research and for release's review, and `work-plan`
-/// for plan with the other key `label`.
+/// for plan.
 fn the_hosts_sessions_for_its_kinds_and_stages(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_kind_sessions(
@@ -1354,7 +1353,6 @@ fn the_hosts_sessions_for_its_kinds_and_stages(_: &()) -> Outcome {
                 "review".to_string(),
                 StageSession {
                     session: Some("work-design".into()),
-                    unknown: vec![],
                 },
             )]
             .into(),
@@ -1366,7 +1364,6 @@ fn the_hosts_sessions_for_its_kinds_and_stages(_: &()) -> Outcome {
         "plan",
         Some(KindSessions {
             session: Some("work-plan".into()),
-            unknown: vec!["label".into()],
             ..KindSessions::default()
         }),
     );
@@ -1393,9 +1390,9 @@ fn the_hosts_sessions_for_its_kinds_and_stages(_: &()) -> Outcome {
     );
     let plan = work.kinds.get("plan").ok_or("work names no plan")?;
     ensure_eq!(
-        (plan.session.as_deref(), plan.unknown.clone()),
-        (Some("work-plan"), vec!["label".to_string()]),
-        "work's session for plan and its table's other key"
+        plan.session.as_deref(),
+        Some("work-plan"),
+        "work's session for plan"
     );
     ensure_eq!(work.session, None, "work's own session unnamed");
     Ok(())

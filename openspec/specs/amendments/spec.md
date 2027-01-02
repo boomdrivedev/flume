@@ -62,12 +62,21 @@ Flume SHALL answer `not_kept`, with the reason `no_agent`, to an amendment of a 
 
 ### Requirement: An amendment with a secret is not kept
 
-Flume SHALL NOT keep an amendment that holds the secret of a start or a value shaped as a credential, or one that holds a path of the computer outside its words and what to change, and SHALL write nothing for it. It SHALL answer `not_kept` with `secret_in_words` or `secret_in_change`, and with `other` for another field. Neither the answer nor its explanation SHALL repeat the value (`no-tool-repeats-a-secret-or-a-private-name`).
+Flume SHALL NOT keep an amendment whose words or what to change hold a sure secret, that of a start or a value of a known form, or whose other fields hold a secret, a value shaped as one or a path of the computer, and SHALL write nothing for it. It SHALL answer `not_kept` with `secret_in_words` or `secret_in_change`, and with `other` for another field. Neither the answer nor its explanation SHALL repeat the value (`no-tool-repeats-a-secret-or-a-private-name`).
 
 #### Scenario: A token beside a path
 
 - **WHEN** the unit test `an_amendment_with_a_secret_is_refused_and_nothing_is_written` amends a place with a token of a known form in its words, then with one beside a path in what to change, and then with a path as a claim
 - **THEN** the first is not kept for `secret_in_words`, the second for `secret_in_change` and the third for `other`, no answer holds the value, and no store changed
+
+### Requirement: An amendment is not refused for a likeness
+
+Flume SHALL NOT answer `not_kept` for words or a change in which a run only looks like a secret. Where the store takes no such run, the amendment SHALL have no answer, so that the same one can be kept later.
+
+#### Scenario: A run that only looks like a secret
+
+- **WHEN** the unit test `an_amendment_is_not_refused_for_what_only_looks_like_a_secret` amends a place with a long name of letters of both cases and digits in its words
+- **THEN** the amendment is kept, or has no answer while the store takes no such run, and is not answered `not_kept`
 
 ### Requirement: An amendment's words keep a path as it was written
 

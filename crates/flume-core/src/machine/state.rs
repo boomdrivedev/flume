@@ -9,7 +9,9 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
-use super::asks::runs::{give_word, says_it_owes_nothing, waits_for_word};
+use super::asks::runs::{
+    ended_by_word, give_word, says_it_owes_nothing, waits_for_word, word_lapses,
+};
 use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, Sent,
     SettingsFile, StartFile,
@@ -44,7 +46,7 @@ pub trait Reads {
     fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<StandingRead>;
 }
 
-type Files<'a> = &'a dyn Reads;
+pub(crate) type Files<'a> = &'a dyn Reads;
 
 /// One run of a stage: its stage by its index, and its number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,7 +254,7 @@ impl std::ops::Deref for PlaceState {
 }
 
 /// The time of an event, zero where it reads as none.
-fn at(time: &str) -> Seconds {
+pub(crate) fn at(time: &str) -> Seconds {
     rfc3339_read(time).unwrap_or_default()
 }
 
@@ -335,7 +337,7 @@ fn whole(files: Files, words: &str, file: &Option<String>) -> String {
         .unwrap_or_else(|| words.to_string())
 }
 
-fn text(files: Files, of: &v10::Text) -> String {
+pub(crate) fn text(files: Files, of: &v10::Text) -> String {
     whole(files, &of.text, &of.full_text_file)
 }
 
@@ -795,6 +797,11 @@ impl PlaceState {
         self.running(run_id)?.start.as_mut()
     }
 
+    /// The index of the stage whose current run is `run_id`.
+    fn index_of_run(&self, run_id: &str) -> Option<usize> {
+        (0..self.held.stages.len()).find(|index| self.current_run(*index) == Some(run_id))
+    }
+
     /// Puts the current start of `run_id` in `state`, from `at` on.
     fn stand(&mut self, run_id: &str, state: StageState, at: Seconds) {
         if let Some(stage) = self.running(run_id) {
@@ -1131,9 +1138,13 @@ impl PlaceState {
                 at(&of.at)
             }
             BranchHeadMoved(of) => {
+                let head = revision(&of.branch_head);
                 if let Some(start) = self.start_of(&of.run_id) {
-                    start.last_head = revision(&of.branch_head);
+                    start.last_head = head.clone();
                     start.last_head_move = at(&of.at);
+                }
+                if let Some(index) = self.index_of_run(&of.run_id) {
+                    word_lapses(&mut self.held, index, &head, at(&of.at));
                 }
                 at(&of.at)
             }
@@ -1513,9 +1524,11 @@ impl PlaceState {
                     answered: false,
                 };
                 self.questions.insert(of.question_key.to_string(), question);
-                if let Some(set) = &of.question_set {
-                    self.asked_as(&of.question_key, &set.into());
-                }
+                self.asked_anew(&of.question_key, at(&of.at));
+                // The end of a question that was asked anew is read here.
+                crate::held::record_ends(&mut self.held, at(&of.at));
+                let set = of.question_set.as_ref().map(QuestionSet::from);
+                self.asked_as(&of.question_key, set);
                 at(&of.at)
             }
             V10QuestionAnswered(of) => {
@@ -2506,6 +2519,7 @@ impl PlaceState {
             start_record: file.start_record,
             holds: file.holds,
             standing: file.standing,
+            parts: file.parts,
             record: None,
             prompt: Prompt {
                 text: file.prompt,
@@ -2573,6 +2587,7 @@ impl PlaceState {
             outlives_since: None,
             ended_quiet_at: None,
             stop_asked: false,
+            word_at: None,
         });
         began
     }
@@ -2581,9 +2596,11 @@ impl PlaceState {
     /// as the end that it was told with first holds it.
     fn set_asked(&self, of: &v10::StageEnded, files: Files) -> Option<QuestionSet> {
         let run = self.runs.get(&*of.run_id)?;
-        let name = &self.held.stages[run.stage].name;
+        let stage = &self.held.stages[run.stage];
+        let name = &stage.name;
         let words = text_of(files, &of.closing_message);
-        let count = count(*of.answer_count);
+        let held = stage.start.as_ref().map_or(0, |start| start.answered);
+        let count = count(*of.answer_count).max(held);
         self.held.ends.iter().rev().find_map(|end| match &end.of {
             EndOf::Stage {
                 stage,
@@ -2599,8 +2616,61 @@ impl PlaceState {
         })
     }
 
+    /// Whether `of` ends its run short on another question than the one that
+    /// stands unanswered under the key that the run's next end has. One that
+    /// says the same is told again. Where flume ended the run itself before,
+    /// the event of the question says it by its key ([`Self::asked_anew`]).
+    fn asks_another(&self, of: &v10::StageEnded, files: Files) -> bool {
+        let Some(index) = self.index_of_run(&of.run_id) else {
+            return false;
+        };
+        let stage = &self.held.stages[index];
+        let Some(start) = &stage.start else {
+            return false;
+        };
+        let needs: Option<StopKind> = of.stop_short_reason.as_deref().and_then(word);
+        let words = text_of(files, &of.closing_message);
+        matches!(of.outcome, v10::Outcome::EndedShort)
+            && self.held.ends.iter().any(|end| {
+                let open = end.answer.is_none();
+                matches!(&end.of, EndOf::Stage { stage: name, start: n, state: StageState::EndedShort, answered, end, .. }
+                    if open && *name == stage.name && *n == start.n && *answered == start.answered
+                        && (needs == Some(StopKind::FoundWork) || !end.is_flumes_own())
+                        && (&end.words, end.needs, &end.addressee)
+                            != (&words, needs, &of.addressee.0))
+            })
+    }
+
+    /// The question `key` was asked: where it is the next of the run that
+    /// stands ended short on it, and no end has that key yet, the run asks it
+    /// in place of the one before, which said the same in its text.
+    fn asked_anew(&mut self, key: &str, asked: Seconds) {
+        let Ok(EndKey::Stage {
+            stage,
+            start: n,
+            state: StageState::EndedShort,
+            answered,
+        }) = key.parse()
+        else {
+            return;
+        };
+        let ours = self.held.stages.iter_mut().find(|held| {
+            held.name == stage
+                && held.state == StageState::EndedShort
+                && held.start.as_ref().is_some_and(|start| start.n == n)
+        });
+        let Some(held) = ours else {
+            return;
+        };
+        if let Some(start) = held.start.as_mut().filter(|of| answered > of.answered) {
+            start.answered = answered;
+            held.since = Some(asked);
+        }
+    }
+
     fn stage_ended(&mut self, of: &v10::StageEnded, files: Files) -> Seconds {
         let ended = at(&of.at);
+        let another = self.asks_another(of, files);
         self.run_ends.insert(of.run_id.to_string(), *of.end_number);
         let asked = self.set_asked(of, files);
         let Some(stage) = self.running(&of.run_id) else {
@@ -2665,16 +2735,19 @@ impl PlaceState {
         // slept and was woken since, which leaves it to the ends.
         let set = stage.end.take().filter(|end| end.words == words);
         let set = set.and_then(|end| end.set).or(asked);
-        let answered = count(*of.answer_count);
-        if let Some(start) = stage
-            .start
-            .as_mut()
-            .filter(|start| answered > start.answered)
-        {
-            // A question asked in place of an open one counts one more, and
-            // the stage stands on it from its own time.
-            start.answered = answered;
-            stage.since = None;
+        let counted = count(*of.answer_count);
+        if let Some(start) = &mut stage.start {
+            // A question asked in place of an open one has the next key, and
+            // the stage stands on it from its own time. An earlier flume
+            // counted it among the answers.
+            let next = match another {
+                true => counted.max(start.answered + 1),
+                false => counted,
+            };
+            if next > start.answered {
+                start.answered = next;
+                stage.since = None;
+            }
         }
         stage.end = Some(StageEnd {
             set,
@@ -2717,6 +2790,9 @@ impl PlaceState {
             stage.untaken = None;
         }
         put(stage, state, ended);
+        if let Some(index) = self.index_of_run(&of.run_id) {
+            ended_by_word(&mut self.held, index);
+        }
         ended
     }
 
@@ -2768,6 +2844,7 @@ impl PlaceState {
                     start_record: made.start_record,
                     holds: made.holds,
                     standing: made.standing,
+                    parts: made.parts,
                     record: None,
                     prompt: Prompt {
                         text: made.prompt,
@@ -2805,6 +2882,7 @@ impl PlaceState {
                     outlives_since: None,
                     ended_quiet_at: None,
                     stop_asked: false,
+                    word_at: None,
                     counts: file.counts.clone(),
                     ..start.clone()
                 };
@@ -2886,9 +2964,10 @@ impl PlaceState {
         })
     }
 
-    /// The stop-short of the question `key` asked `set`: no other event says
-    /// it of the end, which the same turn made.
-    fn asked_as(&mut self, key: &str, set: &QuestionSet) {
+    /// The stop-short of the question `key` asked `set`, or one text and no
+    /// set: no other event says it of the end, which the same turn made, and
+    /// which can have the words of the set before it.
+    fn asked_as(&mut self, key: &str, set: Option<QuestionSet>) {
         let HeldState { ends, stages, .. } = &mut self.held;
         let of = ends.iter_mut().rev().map(|end| &mut end.of);
         for of in of.filter(|of| of.end_key().to_string() == key) {
@@ -2898,14 +2977,14 @@ impl PlaceState {
             else {
                 continue;
             };
-            end.set = Some(set.clone());
+            end.set.clone_from(&set);
             let ours = stages.iter_mut().find(|held| {
                 held.name == *stage
                     && held.state == StageState::EndedShort
                     && held.start.as_ref().is_some_and(|held| held.n == *start)
             });
             if let Some(end) = ours.and_then(|held| held.end.as_mut()) {
-                end.set = Some(set.clone());
+                end.set = set;
             }
             return;
         }

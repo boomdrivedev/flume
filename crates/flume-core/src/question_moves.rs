@@ -168,9 +168,12 @@ pub(crate) fn taking(held: &HeldState, key: &str, made: &str) -> Result<HeldQues
             "the question {key} takes {} now, and no {made}",
             and_list(asked.facts.moves)
         )),
-        _ => Err(format!(
-            "the question {key} takes no move now, so it takes no {made}"
-        )),
+        _ => Err(match crate::acts::replaced(held, key) {
+            Some(why) => {
+                format!("the question takes no {made}: {why}, so nothing was done of this {made}")
+            }
+            None => format!("the question {key} takes no move now, so it takes no {made}"),
+        }),
     }
 }
 
@@ -492,6 +495,11 @@ impl Engine {
         if let Some(words) = unanswering(&asked, made) {
             return not_done(words);
         }
+        // What was taken before is handed on whole. Nothing is refused after
+        // the act took the move.
+        if let Some(words) = self.move_with_secret(made) {
+            return not_done(words);
+        }
         // A retry refuses each other act that would run beside it, and a person's
         // words are never lost for that: the move is left for the next run, and
         // no retry that names its question begins until this one is over.
@@ -615,7 +623,7 @@ impl Engine {
                         answers: answers.map(|(answers, _)| {
                             let known = self.known_words(held);
                             answers.with_words(|words| {
-                                limits::Words::or_nothing(words, &known).as_str().into()
+                                limits::Words::given(words, &known).as_str().into()
                             })
                         }),
                         asks_back: false,
