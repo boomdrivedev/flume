@@ -501,6 +501,7 @@ pub(crate) fn held() -> HeldState {
                 start_record: start_record(),
                 holds: None,
                 standing: None,
+                parts: vec![],
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
@@ -4375,6 +4376,28 @@ fn a_start_with_what_it_holds_round_trips() {
             ..bare.clone()
         });
     }
+    assert!(written.get("parts").is_none(), "{written}");
+    let part = |of, version: Option<&str>| PartHeld {
+        of,
+        source: "intent".into(),
+        version: version.map(str::to_string),
+        at: (0, 7),
+    };
+    let parted = StartHeld {
+        parts: vec![
+            part(PromptKind::Standing, Some("93d0eae827c6")),
+            part(PromptKind::Prompt, None),
+        ],
+        ..bare.clone()
+    };
+    assert_eq!(
+        serde_json::to_value(&parted).unwrap()["parts"],
+        serde_json::json!([
+            {"in": "standing", "source": "intent", "version": "93d0eae827c6", "at": [0, 7]},
+            {"in": "prompt", "source": "intent", "at": [0, 7]},
+        ])
+    );
+    round_trips(parted);
     let start = StartHeld {
         holds: Some(session_held()),
         ..bare

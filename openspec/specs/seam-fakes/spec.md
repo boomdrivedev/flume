@@ -406,6 +406,15 @@ input refused with words (106, 222).
 - **WHEN** a test scripts the fake terminal to refuse relay with `no relay here`, then to answer it, its reads with the screens `one` and `two`, its next read unread with `slow` and its next input refused with `no such key`
 - **THEN** the first relay is refused with `no relay here`, the second's reads give `unread` with `slow`, `one` and `two` in turn, and its first input is refused with `no such key` and its second typed (222)
 
+### Requirement: The fake terminal takes a relay's size
+
+The fake terminal SHALL give each screen of a relay the columns and the rows that a test or a relay set last, none until then, SHALL log each size asked for, and SHALL refuse every size with the words a test scripts.
+
+#### Scenario: A size refused
+
+- **WHEN** a test scripts the fake terminal to refuse sizes, and a relay of 120 columns and 40 rows asks for 60 and 30
+- **THEN** the next screen has 120 columns and 40 rows, and the log names the size asked for
+
 ### Requirement: The fake telemetry keeps every signal
 
 There SHALL be a fake of the telemetry the core hands its signals to: a

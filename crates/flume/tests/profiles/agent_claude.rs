@@ -28,8 +28,8 @@ use flume::host::config::HostConfig;
 use flume::host::process::Listed;
 use flume::profiles::agent::claude::record::{self, Asking, Failure, Record, Started};
 use flume::profiles::agent::claude::{
-    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, REVISION, SHARED_START_FLAG,
-    STANDING_PROMPT_FLAG, TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT,
+    as_received, as_sent, digest, written, Claude, NAME, NO_BROWSER_FLAG, PLUGIN, REVISION,
+    SHARED_START_FLAG, STANDING_PROMPT_FLAG, TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT,
 };
 use flume::profiles::agent::claude::{carry, effort, live, settings, transcript, windows};
 use flume::profiles::terminal::common::{asked, Asked};
@@ -866,6 +866,7 @@ fn the_standing_prompt_goes_whole_by_the_starts_file() {
                 .into_owned(),
             "--model".into(),
             "opus".into(),
+            NO_BROWSER_FLAG.into(),
             SHARED_START_FLAG.into(),
             STANDING_PROMPT_FLAG.into(),
             file.to_string_lossy().into_owned(),
@@ -962,6 +963,7 @@ fn the_command_passes_the_mode_it_is_given() {
             "opus",
             "--permission-mode",
             "acceptEdits",
+            NO_BROWSER_FLAG,
             SHARED_START_FLAG
         ]
     );
@@ -1008,6 +1010,7 @@ fn the_command_for_a_stage_with_no_effort() {
             "opus",
             "--permission-mode",
             "acceptEdits",
+            NO_BROWSER_FLAG,
             SHARED_START_FLAG
         ]
     );
@@ -1047,6 +1050,7 @@ fn the_command_for_a_stage_at_xhigh() {
             "xhigh",
             "--permission-mode",
             "acceptEdits",
+            NO_BROWSER_FLAG,
             SHARED_START_FLAG
         ]
     );
@@ -1117,7 +1121,12 @@ fn the_command_for_a_stage_in_edits() {
     assert_eq!(command.program, NAME);
     assert_eq!(
         after_settings(&command),
-        ["--permission-mode", "acceptEdits", SHARED_START_FLAG]
+        [
+            "--permission-mode",
+            "acceptEdits",
+            NO_BROWSER_FLAG,
+            SHARED_START_FLAG
+        ]
     );
 }
 
@@ -1236,6 +1245,7 @@ fn the_command_for_a_stage_with_own_settings() {
             &file,
             "--model",
             "opus",
+            NO_BROWSER_FLAG,
             SHARED_START_FLAG
         ]
     );
@@ -2570,6 +2580,7 @@ fn the_command_of_a_carried_start() {
             "s-1",
             "--model",
             "opus",
+            NO_BROWSER_FLAG,
             SHARED_START_FLAG
         ]
     );
@@ -2582,6 +2593,7 @@ fn the_command_of_a_carried_start() {
             &file,
             "--model",
             "opus",
+            NO_BROWSER_FLAG,
             SHARED_START_FLAG
         ]
     );
@@ -2646,7 +2658,7 @@ fn a_conversation_carried_to_a_home_whose_projects_links_the_firsts() {
     );
     assert_eq!(
         after_settings(&command),
-        ["--resume", SESSION, SHARED_START_FLAG]
+        ["--resume", SESSION, NO_BROWSER_FLAG, SHARED_START_FLAG]
     );
     assert_eq!(
         (tree(&harness.home("work-1")), tree(&second)),

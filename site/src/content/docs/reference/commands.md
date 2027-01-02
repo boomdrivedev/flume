@@ -610,6 +610,7 @@ or flume's core could not be built.
 
 ```sh
 flume prompt <place> <stage>
+flume prompt <place> <stage> --start <n>
 ```
 
 The [standing prompt](/guides/agent-settings/#what-an-agent-starts-with)
@@ -619,6 +620,24 @@ started, sent, settled or written. With `--json` they are apart, as
 `standing` and `text`; for a program with no way to take a standing
 prompt, `text` begins with it. A prompt that asks for a part with nothing
 to fill it is refused, naming the part.
+
+With `--start`, what the agent of an earlier start was given, as it was
+sent: the standing prompt and the first prompt of its first session and of
+each resume, then each message, amendment and answer that it got later,
+with its time and who sent it. No source is asked again, so a text stands
+as the agent got it even where its source changed since. The place's own
+folder holds these texts, and they go with the place. A start of an older
+Flume that kept no standing prompt says so. Each prompt has a line that
+names what it is made of, as the goals, the kind with its version, and the
+brief; with `--json`, `parts` says where in the text each stands.
+
+Flume shows `<secret>` in place of each secret that it finds, and says so:
+the agent got the whole text. In a text that no member signed, it also
+hides what only looks like a secret. A secret of no known form can still
+stand.
+
+It is what Flume gave the agent, and no more: the agent program's own
+instructions and tools aren't in it.
 
 ## `flume intent`
 
@@ -2430,9 +2449,9 @@ on standard output:
 
 | Line | |
 |---|---|
-| `{"screen": "<text>", "columns": …, "rows": …, "cursor": {"column": …, "row": …}}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. `columns` and `rows` are the terminal's own size, and `cursor` is where its cursor stands, each from 0. Each of the three is left out where the terminal does not give it: herdr 0.9.5 gives `rows` alone, and Rex 1.0.1 `columns` and `rows`. |
+| `{"screen": "<text>", "columns": …, "rows": …, "cursor": {"column": …, "row": …}}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. `columns` and `rows` are the terminal's own size, and `cursor` is where its cursor stands, each from 0. Each of the three is left out where the terminal does not give it: herdr 0.9.5 gives `rows`, and `columns` while a size that a relay asked for holds, and Rex 1.0.1 `columns` and `rows`. |
 | `{"unread": "<why>"}` | A read the terminal did not answer, in its words, given once until a read answers again. |
-| `{"untyped": "<why>"}` | An input not typed: a line of neither form below, a key flume does not name, or the terminal's refusal, in its words. |
+| `{"untyped": "<why>"}` | An input not typed: a line of no form below, a key flume does not name, or the terminal's refusal, in its words. |
 | `{"relayed": {"place": …, "agent": …, "ended": …}}` | The last line, its answer: the place, the agent by its identity, and `caller` or `gone` for what ended it. |
 
 In, on standard input, one object a line, an empty line passed over:
@@ -2441,6 +2460,7 @@ In, on standard input, one object a line, an empty line passed over:
 |---|---|
 | `{"text": "<text>"}` | Typed as it is. |
 | `{"keys": ["<key>", …]}` | Each key typed in order, named by flume's key names. |
+| `{"size": {"columns": <n>, "rows": <n>}}` | An ask for the terminal to take that size, whole numbers from 20 to 500 and from 5 to 300. The newest ask counts. The computer gives the size only where nobody has the terminal open there, and a `screen` follows with the size that holds, changed or not. Under herdr 0.9.5 nobody may be attached to the agent's herdr session at all, since herdr does not say which tab a person sees; asking herdr that clears a window title set through its API. Once the relay ends, the terminal keeps the size. |
 
 **Key names.** `enter`, `tab`, `esc`, `backspace`, `delete`, `insert`,
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,

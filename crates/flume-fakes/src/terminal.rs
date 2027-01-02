@@ -1,8 +1,8 @@
 use crate::{lock, FakeHost, Log};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, Heard, Host, Identity,
-    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Seconds,
-    Sent, SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession,
+    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, ScreenShown,
+    Seconds, Sent, SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession,
     TrustAnswer, Typed, View, ViewCommand, Wake, Watch, NO_PROCESS,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -168,6 +168,11 @@ struct TerminalState {
     relay_reads: VecDeque<RelayScreen>,
     /// The next input a relay is given refused with these words.
     typed_refused: Option<String>,
+    /// The columns and the rows a relay gives each screen, none until a
+    /// test or a relay sets them.
+    relay_size: Option<(u32, u32)>,
+    /// Every size a relay asks for refused with these words, as scripted.
+    size_refused: Option<String>,
     /// Each kind the terminal cannot start, with its words, as scripted.
     kinds_refused: BTreeMap<String, String>,
     /// The process each agent's program runs in, by its identity, as
@@ -527,6 +532,8 @@ impl FakeTerminal {
                 processes: BTreeMap::new(),
                 watched: BTreeMap::new(),
                 typed_refused: None,
+                relay_size: None,
+                size_refused: None,
                 run_count: 0,
                 armed: vec![],
                 held_exits: BTreeSet::new(),
@@ -1166,6 +1173,17 @@ impl FakeTerminal {
         lock(&self.state).typed_refused = Some(reason.into());
     }
 
+    /// Every terminal has `columns` and `rows` from now on.
+    pub fn sized(&self, columns: u32, rows: u32) {
+        lock(&self.state).relay_size = Some((columns, rows));
+    }
+
+    /// Every size that a relay asks for is refused with `reason`, as where
+    /// somebody has the terminal open at the computer, or, with none, taken.
+    pub fn refuse_size(&self, reason: Option<&str>) {
+        lock(&self.state).size_refused = reason.map(str::to_string);
+    }
+
     fn read(&self, key: &str) -> AgentState {
         let now = self.host.now();
         let state = lock(&self.state);
@@ -1209,10 +1227,27 @@ impl Relay for FakeRelay<'_> {
             (true, false) => running.typed.clone(),
             (false, false) => format!("{shown}\n{}", running.typed),
         };
+        let size = state.relay_size;
         state
             .relay_reads
             .pop_front()
-            .unwrap_or(RelayScreen::shows(screen))
+            .unwrap_or(RelayScreen::Shows(ScreenShown {
+                columns: size.map(|(columns, _)| columns),
+                rows: size.map(|(_, rows)| rows),
+                ..ScreenShown::from(screen)
+            }))
+    }
+
+    fn size(&mut self, columns: u32, rows: u32) -> Result<(), String> {
+        self.terminal
+            .log
+            .push(format!("relay size {columns} by {rows}"));
+        let mut state = lock(&self.terminal.state);
+        if let Some(reason) = &state.size_refused {
+            return Err(reason.clone());
+        }
+        state.relay_size = Some((columns, rows));
+        Ok(())
     }
 
     fn typed(&mut self, input: &Typed) -> Result<(), String> {

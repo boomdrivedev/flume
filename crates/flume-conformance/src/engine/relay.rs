@@ -11,7 +11,7 @@
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
+use flume_core::{Answer, RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands, SizeAsked};
 use flume_seams::*;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -72,6 +72,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "place relay: an agent closed while the relay (221) runs reads gone at the next read, which ends it gone",
             cites: &["96"],
             run: the_agent_closed,
+        },
+        Scenario {
+            name: "place relay: a relay (221) asks the terminal for the newest size its caller asked for, once a tick, and its next screen says the size that holds, given or not",
+            cites: &["221", "222"],
+            run: the_newest_size_is_asked_for,
         },
         Scenario {
             name: "place relay: a relay (221) writes and keeps nothing: the held state stands at its version, status answers as before, and no document holds what was typed or shown",
@@ -505,6 +510,57 @@ fn the_caller_closes(_: &()) -> Outcome {
         "the lines it took"
     );
     ensure_eq!(full.asked.len(), 1, "the link asked for its next once");
+    Ok(())
+}
+
+fn the_newest_size_is_asked_for(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = a_live_fix(&world)?;
+    world.terminal.sized(80, 24);
+    let sized = |columns: u32, rows: u32| Step::Next(RelayNext::Sized(SizeAsked { columns, rows }));
+    let terminal = world.terminal.clone();
+    let mut link = Script::new(vec![
+        sized(200, 50),
+        sized(120, 40),
+        tick(),
+        tick(),
+        Step::Do(Box::new(move || {
+            terminal.refuse_size(Some("somebody has it open"));
+        })),
+        sized(60, 30),
+        tick(),
+        tick(),
+    ]);
+    relayed(&world.engine().relay(&id, &mut link))?;
+    let sizes: Vec<(Option<u32>, Option<u32>)> = link
+        .given
+        .iter()
+        .map(|line| match line {
+            RelayLine::Screen(shown) => Ok((shown.columns, shown.rows)),
+            other => Err(format!("a line that is no screen: {other:?}")),
+        })
+        .collect::<Result<_, _>>()?;
+    let held = (Some(120), Some(40));
+    ensure_eq!(
+        sizes,
+        vec![(Some(80), Some(24)), held, held],
+        "the sizes that the screens say"
+    );
+    let asked: Vec<String> = world
+        .terminal
+        .log
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("relay size"))
+        .collect();
+    ensure_eq!(
+        asked,
+        vec![
+            "relay size 120 by 40".to_string(),
+            "relay size 60 by 30".to_string()
+        ],
+        "the sizes that the terminal was asked for"
+    );
     Ok(())
 }
 

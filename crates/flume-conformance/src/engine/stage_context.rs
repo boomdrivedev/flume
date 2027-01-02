@@ -157,14 +157,14 @@ const BRIEF: &str = "Mend the parser, and keep `{{words}}` as written.";
 
 /// Every rule of the repository as its source prints them: several lines, a
 /// part that a prompt fills, and a last line break.
-const RULES: &str = "# Every rule\n\nKeep `{{brief}}` as written.\n\ttabbed \n";
+pub(super) const RULES: &str = "# Every rule\n\nKeep `{{brief}}` as written.\n\ttabbed \n";
 
 /// The rules that the work names, as the source prints them.
 const WORK: &str = "# b-rule@2\n\nA test for each act.\n";
 
 /// The word that the source's command ends with, by which the fake place
 /// answers it.
-const COMMAND: &str = "print";
+pub(super) const COMMAND: &str = "print";
 
 /// What the command says where the drive has no store.
 const NO_STORE: &str = "no store for the drive";
@@ -186,7 +186,7 @@ fn asks(words: &[(&str, serde_json::Value)]) -> ContextEntry {
 }
 
 /// The entry of a stage that starts with every rule of its repository.
-fn repository() -> ContextEntry {
+pub(super) fn repository() -> ContextEntry {
     asks(&[
         ("of", json!("repository")),
         ("kinds", json!(["invariant", "decision", "assumption"])),
@@ -203,7 +203,7 @@ fn work() -> ContextEntry {
 
 /// The kind `name`, landing nothing, whose one stage `code` delivers commits
 /// and lists `context`.
-fn listing(name: &str, context: Option<Vec<ContextEntry>>) -> Kind {
+pub(super) fn listing(name: &str, context: Option<Vec<ContextEntry>>) -> Kind {
     let code = Stage {
         context,
         ..stage(
@@ -218,7 +218,7 @@ fn listing(name: &str, context: Option<Vec<ContextEntry>>) -> Kind {
 /// A world whose repository names the source `boom`, a command that prints
 /// [`RULES`] for the repository and [`WORK`] for the work, and declares
 /// `kinds`.
-fn sourced(kinds: Vec<Kind>) -> World {
+pub(super) fn sourced(kinds: Vec<Kind>) -> World {
     let world = World::new();
     world
         .kinds
@@ -231,7 +231,7 @@ fn sourced(kinds: Vec<Kind>) -> World {
 
 /// The kind `plan`, whose stage starts with every rule, and `fix`, whose
 /// stage starts with nothing.
-fn plan_and_fix() -> World {
+pub(super) fn plan_and_fix() -> World {
     sourced(vec![
         listing("plan", Some(vec![repository()])),
         listing("fix", Some(vec![])),
@@ -250,32 +250,36 @@ fn giving_all(kind: &str, of: &str) -> Launch {
 }
 
 /// The place `<kind>--<name>` launched with [`BRIEF`], and its id.
-fn begins(world: &World, kind: &str, name: &str) -> Result<PlaceId, String> {
+pub(super) fn begins(world: &World, kind: &str, name: &str) -> Result<PlaceId, String> {
     launched(&world.engine().launch(&launch(kind, name, Some(BRIEF))))?;
     Ok(World::id(kind, name))
 }
 
 /// The standing prompt that the agent under `identity` was opened with.
-fn standing(world: &World, identity: &Identity) -> Result<Option<String>, String> {
+pub(super) fn standing(world: &World, identity: &Identity) -> Result<Option<String>, String> {
     let args = opened(world, identity)?.args;
     let mut args = args.into_iter().skip_while(|arg| arg != "--instructions");
     Ok(args.nth(1))
 }
 
 /// Start `n` of the code of the place `<kind>--<name>`.
-fn code(kind: &str, name: &str, n: u32) -> Identity {
+pub(super) fn code(kind: &str, name: &str, n: u32) -> Identity {
     World::identity(kind, name, "code", n)
 }
 
 /// The prompt that the agent under `identity` was opened with.
-fn prompt_of(world: &World, id: &PlaceId, identity: &Identity) -> Result<String, String> {
+pub(super) fn prompt_of(
+    world: &World,
+    id: &PlaceId,
+    identity: &Identity,
+) -> Result<String, String> {
     world
         .prompt(id, identity)
         .ok_or_else(|| format!("{identity} was not started"))
 }
 
 /// How many commands of the repository ran.
-fn commands(world: &World) -> usize {
+pub(super) fn commands(world: &World) -> usize {
     world.place.log.count("answer")
 }
 
@@ -338,7 +342,7 @@ fn given(world: &World, id: &PlaceId) -> Result<Vec<(Layer, String)>, String> {
 
 /// The stopped agent of start `n` of the plan `name`'s code retried with
 /// `words`, and the place settled.
-fn retried(world: &World, name: &str, n: u32, words: Option<&str>) -> Outcome {
+pub(super) fn retried(world: &World, name: &str, n: u32, words: Option<&str>) -> Outcome {
     let id = World::id("plan", name);
     world
         .terminal

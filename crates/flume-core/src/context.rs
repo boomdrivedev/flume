@@ -11,11 +11,12 @@
 //! (code-outside-a-profile-names-no-tool).
 
 use crate::machine::asks::runs::ContextReadAgain;
+use crate::parted::{Parted, KIND};
 use crate::settings::{with_drive, Resolved};
 use crate::{lock, ContextSourceStatus, Engine, RoomWanted};
 use flume_seams::{
     rfc3339_of, Answered, ContextEntry, ContextGives, ContextRead, ContextSource, Given, HeldState,
-    Layer, Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
+    Kind, Layer, Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -126,10 +127,13 @@ pub(crate) struct StartContext {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ContextPart {
-    Text(String),
+    Text(Parted),
     /// The stage's standing instructions, then those of its settings.
     Instructions,
 }
+
+/// The source of the instructions that a stage's settings give.
+const SETTINGS: &str = "settings";
 
 /// What a setting of a start's that says what its context held begins with.
 pub(crate) const SETTING: &str = "context.";
@@ -142,19 +146,29 @@ impl StartContext {
     /// agents whose lists begin alike share their beginning
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order,
     /// a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work).
-    pub(crate) fn standing(&self, stage: &Stage, settings: &Settings) -> Option<String> {
-        let instructions = [stage.standing.as_deref(), settings.instructions.as_deref()];
-        let mut layers = vec![];
+    pub(crate) fn standing(
+        &self,
+        kind: &Kind,
+        stage: &Stage,
+        settings: &Settings,
+    ) -> Option<Parted> {
+        let version = kind.version.to_string();
+        let of_stage = stage.standing.as_deref();
+        let of_stage = of_stage.map(|text| Parted::of(KIND, Some(&version), text));
+        let of_settings = settings.instructions.as_deref();
+        let of_settings = of_settings.map(|text| Parted::of(SETTINGS, None, text));
+        let instructions = [of_stage, of_settings];
+        let mut layers: Vec<Parted> = vec![];
         for part in &self.parts {
             match part {
-                ContextPart::Text(text) => layers.push(Some(text.as_str())),
-                ContextPart::Instructions => layers.extend(instructions),
+                ContextPart::Text(text) => layers.push(text.clone()),
+                ContextPart::Instructions => layers.extend(instructions.iter().flatten().cloned()),
             }
         }
         if !self.parts.contains(&ContextPart::Instructions) {
-            layers.extend(instructions);
+            layers.extend(instructions.into_iter().flatten());
         }
-        crate::prompt::standing_prompt(layers)
+        Parted::joined(layers, crate::prompt::LAYERS_APART)
     }
 }
 
@@ -223,6 +237,17 @@ fn stands<'a>(entry: &ContextEntry, place: &'a PlaceRecord, sources: &'a Named) 
         (None, ContextEntry::Name(_)) => Stands::Nobody("nobody gives it".into()),
         (None, ContextEntry::Asks(_)) => Stands::Nobody(format!("nobody names the source {name}")),
     }
+}
+
+/// The version of the launch's text that `entry` names, which the words of an
+/// intent alone have.
+fn version_of<'a>(entry: &ContextEntry, place: &'a PlaceRecord) -> Option<&'a str> {
+    let given = match LaunchText::named(entry.of())? {
+        LaunchText::Goals => place.goals.as_ref(),
+        LaunchText::Intent => place.intent_brief.as_ref(),
+        LaunchText::Brief => None,
+    };
+    given.and_then(|given| given.version.as_deref())
 }
 
 /// The entries of `stage`, none where it lists no context.
@@ -749,12 +774,15 @@ impl Engine {
                     (Layer::Kind, value)
                 }
                 Stands::Text { layer, text } => {
-                    read.parts.push(ContextPart::Text(text.into()));
+                    let version = version_of(entry, place);
+                    let text_of = Parted::of(entry.of(), version, text);
+                    read.parts.push(ContextPart::Text(text_of));
                     (layer, sized(entry, "", text))
                 }
                 Stands::Source(layer, source) => match &source.gives {
                     ContextGives::File { path, text } => {
-                        read.parts.push(ContextPart::Text(text.clone()));
+                        let text_of = Parted::of(entry.of(), None, text.as_str());
+                        read.parts.push(ContextPart::Text(text_of));
                         (layer, sized(entry, &format!(": {path}"), text))
                     }
                     ContextGives::Command { run } => {
@@ -767,7 +795,8 @@ impl Engine {
                             (layer, left)
                         } else {
                             let value = sized(entry, &format!(": {}", run.join(" ")), &text);
-                            read.parts.push(ContextPart::Text(text));
+                            let text_of = Parted::of(entry.of(), None, text);
+                            read.parts.push(ContextPart::Text(text_of));
                             (layer, value)
                         }
                     }

@@ -583,7 +583,7 @@ pub(crate) fn handed_words(
     let given: Vec<_> = given.filter(|of| ids.contains(&of.amendment.id)).collect();
     let answer = asked(question, words);
     match crate::prompt::amendments_text(&given) {
-        Some(amended) => format!("{answer}\n\n{amended}"),
+        Some(amended) => format!("{answer}\n\n{}", amended.text),
         None => answer,
     }
 }

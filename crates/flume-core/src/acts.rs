@@ -199,7 +199,7 @@ impl Engine {
         let settings = resolved
             .map(|resolved| resolved.settings)
             .unwrap_or_default();
-        let standing = context.standing(declared, &settings);
+        let standing = context.standing(&held.place.kind, declared, &settings);
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -217,7 +217,8 @@ impl Engine {
                 &held.stages[index],
                 untaken_words(&held.stages[index]).as_deref(),
             )
-            .as_deref(),
+            .map(|words| crate::parted::given_words(&held, &words))
+            .as_ref(),
             agent.as_deref(),
             group.as_ref().map(Option::as_ref),
             &listed,
@@ -233,10 +234,10 @@ impl Engine {
                     place: place.clone(),
                     stage: stage.into(),
                     text: match &agent {
-                        Some(agent) => headed(standing.as_deref(), agent.as_ref(), text),
-                        None => text,
+                        Some(agent) => headed(standing.as_ref(), agent.as_ref(), text).text,
+                        None => text.text,
                     },
-                    standing: standing.filter(|_| takes),
+                    standing: standing.filter(|_| takes).map(|standing| standing.text),
                 }
             }
             Err(part) => Answer::refused(format!(

@@ -1969,6 +1969,19 @@ impl RexRelay<'_> {
     }
 }
 
+/// The cells of `side` that `size`, Rex's answer to `block call size`,
+/// gives: its `columns`, or `cols` as an earlier Rex names them, or its
+/// `rows`.
+fn cells(size: &Value, side: &str) -> Option<u32> {
+    let given = match side {
+        "columns" => size.get("columns").or_else(|| size.get("cols")),
+        side => size.get(side),
+    };
+    given
+        .and_then(Value::as_u64)
+        .and_then(|cells| u32::try_from(cells).ok())
+}
+
 impl Relay for RexRelay<'_> {
     fn every(&self) -> Duration {
         RELAY_EVERY
@@ -1976,7 +1989,7 @@ impl Relay for RexRelay<'_> {
 
     /// `capture --format vt --trim`, then `block call size`, and the
     /// capture's last `rows` lines as Rex wrote them, 24 where Rex gives
-    /// none, with the block's own `cols` and `rows` where it gives them;
+    /// none, with the block's own columns and rows where it gives them;
     /// gone where Rex holds no such block or no server runs at its
     /// socket.
     fn screen(&mut self) -> RelayScreen {
@@ -1988,12 +2001,11 @@ impl Relay for RexRelay<'_> {
             Ok(size) => serde_json::from_str::<Value>(size.trim()).unwrap_or_default(),
             Err(call) => return self.unread(call),
         };
-        let given = |side: &str| size.get(side).and_then(Value::as_u64);
-        let shown = |side: &str| given(side).and_then(|cells| u32::try_from(cells).ok());
-        let rows = usize::try_from(given("rows").unwrap_or(ROWS)).unwrap_or(usize::MAX);
+        let given = size.get("rows").and_then(Value::as_u64);
+        let rows = usize::try_from(given.unwrap_or(ROWS)).unwrap_or(usize::MAX);
         RelayScreen::Shows(ScreenShown {
-            columns: shown("cols"),
-            rows: shown("rows"),
+            columns: cells(&size, "columns"),
+            rows: cells(&size, "rows"),
             ..ScreenShown::from(screen_rows(&captured, rows))
         })
     }
@@ -2045,6 +2057,27 @@ impl Relay for RexRelay<'_> {
             "{}; nothing was sent for {them}, and the keys around {them} were typed",
             untyped.join("; ")
         ))
+    }
+
+    /// `block call resize`, where `block call size` says that no client owns
+    /// the block's size: Rex gives a block the size of the client that owns
+    /// it, and holds another's ask until it can take its place. Nothing is
+    /// held, and the block keeps the size.
+    fn size(&mut self, columns: u32, rows: u32) -> Result<(), String> {
+        let refused = |call: Call| call.answer().err().unwrap_or_default();
+        let size = self
+            .printed(&["block", "call"], &["size"])
+            .map_err(refused)?;
+        let size: Value = serde_json::from_str(size.trim()).unwrap_or_default();
+        match size.get("owner") {
+            Some(Value::Null) => {}
+            Some(_) => return Err("somebody has the block open at the computer".into()),
+            None => return Err("Rex does not say who owns the block's size".into()),
+        }
+        let asked = json!({ "columns": columns, "rows": rows }).to_string();
+        self.printed(&["block", "call"], &["resize", &asked])
+            .map(|_| ())
+            .map_err(refused)
     }
 }
 
@@ -3708,6 +3741,40 @@ mod tests {
             "24 rows where Rex gives none"
         );
         let _ = fs::remove_dir_all(scratch);
+    }
+
+    #[test]
+    fn a_block_is_sized_only_where_no_client_owns_it() {
+        let resize = r#"block call -s s1 -b block:b1 resize {"columns":120,"rows":40}"#;
+        for (name, size, taken) in [
+            (
+                "size-free",
+                r#"{"columns":80,"rows":24,"owner":null}"#,
+                true,
+            ),
+            (
+                "size-owned",
+                r#"{"columns":80,"rows":24,"owner":"client:c1"}"#,
+                false,
+            ),
+            ("size-untold", r#"{"cols":80,"rows":24}"#, false),
+        ] {
+            let (rex, scratch, answers, socket) = over_relay(name, move |call, _| {
+                printed(match call.args.last() {
+                    Some(&"size") => size,
+                    _ => "{}",
+                })
+            });
+            let mut relay = rex.relay(&identity()).expect("the block is recorded");
+            assert_eq!(relay.size(120, 40).is_ok(), taken, "{name}");
+            let resized = answers.calls(&socket).iter().any(|call| call == resize);
+            assert_eq!(resized, taken, "{name}: {:?}", answers.calls(&socket));
+            let RelayScreen::Shows(shown) = relay.screen() else {
+                panic!("{name} shows no screen");
+            };
+            assert_eq!((shown.columns, shown.rows), (Some(80), Some(24)), "{name}");
+            let _ = fs::remove_dir_all(scratch);
+        }
     }
 
     #[test]

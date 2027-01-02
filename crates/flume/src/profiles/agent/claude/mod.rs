@@ -76,6 +76,12 @@ pub const STANDING_PROMPT_FLAG: &str = "--append-system-prompt-file";
 /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
 pub const SHARED_START_FLAG: &str = "--exclude-dynamic-system-prompt-sections";
 
+/// The option that keeps the browser of the person whose computer it runs
+/// on from a session, and Claude Code's question about it from holding the
+/// start up, since no stage lists that browser
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+pub const NO_BROWSER_FLAG: &str = "--no-chrome";
+
 /// The revision of flume's binary, which the plugin it writes names as its
 /// version, so an agent that loaded a plugin of another revision is
 /// reported.
@@ -169,7 +175,8 @@ pub const TRUST_CONFIRM: &str = "enter";
 
 /// The source fragments of the pinned release the command rests on, each
 /// named and as the release's program holds it: `--plugin-dir`, which
-/// loads flume's plugin for the session alone; `--model`; and the file
+/// loads flume's plugin for the session alone; `--model`;
+/// [`NO_BROWSER_FLAG`]; and the file
 /// [`STANDING_PROMPT_FLAG`] names read as `--append-system-prompt`'s text
 /// is, its words where no such file is. The settings', the resume's, the
 /// effort's and the mode's options are their own modules' fragments.
@@ -182,6 +189,10 @@ pub fn command_fragments() -> Vec<(&'static str, String)> {
         (
             "the option that names the session's model",
             "\"--model <model>\",\"Model for the current session.".into(),
+        ),
+        (
+            "the option that keeps the person's browser from the session",
+            format!("\"{NO_BROWSER_FLAG}\",\"Disable Claude in Chrome integration\""),
         ),
         (
             "the option that puts what differs between two places after the standing prompt",
@@ -515,7 +526,7 @@ impl Agent for Claude {
 
     /// `claude [<the options of its list>] --plugin-dir <plugin> --settings <file> [--resume
     /// <session>] [--model <m>] [--effort <word>] [--permission-mode
-    /// <mode>] --exclude-dynamic-system-prompt-sections
+    /// <mode>] --no-chrome --exclude-dynamic-system-prompt-sections
     /// [--append-system-prompt-file <file>]` in the place. The
     /// agent's resolved own settings are written as one JSON object to the
     /// file it lists beside the start's record and named by `--settings`,
@@ -628,7 +639,7 @@ impl Agent for Claude {
         if let Some(mode) = mode {
             args.extend([mode::FLAG.to_string(), mode.to_string()]);
         }
-        args.push(SHARED_START_FLAG.to_string());
+        args.extend([NO_BROWSER_FLAG, SHARED_START_FLAG].map(String::from));
         if let Some(standing) = flume_core::standing_prompt([instructions.as_deref(), standing]) {
             // A file that cannot be written is named all the same, as the
             // plugin is: Claude Code's words that it is missing are the

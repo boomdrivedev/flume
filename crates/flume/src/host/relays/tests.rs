@@ -540,6 +540,107 @@ async fn a_page_gets_the_agents_screen_and_types_to_it() {
     assert!(!held.contains("relayed-"), "{held}");
 }
 
+/// A page asks for a size, and gets a screen with the size that the computer
+/// gave, also where the computer refuses and nothing changed; one out of the bounds is no size, and asks for nothing.
+#[tokio::test]
+async fn a_page_that_asks_for_a_size_is_told_the_one_that_holds() {
+    let computer = Computer::new();
+    let (place, _) = computer.fix("one");
+    let mut desk = computer.desk();
+    let mut page = Page::new(&relay(1), &place);
+    desk.asked(page.asked.clone());
+    let (_, offered) = frame(&mut desk).await;
+    let mut open = page.open(&offered);
+    open.line(&mut desk).await;
+    open.say(&mut desk, json!({ "size": { "columns": 2, "rows": 1 } }));
+    let line = open.line(&mut desk).await;
+    assert!(
+        line["untyped"]
+            .as_str()
+            .is_some_and(|why| why.contains("from 20 to 500 columns")),
+        "{line}"
+    );
+    open.say(&mut desk, json!({ "size": { "columns": 120, "rows": 40 } }));
+    let line = open.line(&mut desk).await;
+    assert_eq!(
+        (&line["columns"], &line["rows"]),
+        (&json!(120), &json!(40)),
+        "{line}"
+    );
+    computer
+        .world
+        .terminal
+        .refuse_size(Some("somebody has it open"));
+    for _ in 0..2 {
+        open.say(&mut desk, json!({ "size": { "columns": 60, "rows": 30 } }));
+        assert_eq!(open.line(&mut desk).await, line, "a refusal is not told");
+    }
+}
+
+/// What the page that the cloud served before `size` takes a line of the
+/// computer's for, as its own reader does; none where it leaves the relay.
+fn older_page_reads(line: &Value) -> Option<&'static str> {
+    let line = line.as_object()?;
+    if line.get("screen").is_some_and(Value::is_string) {
+        return Some("screen");
+    }
+    ["unread", "untyped"]
+        .into_iter()
+        .find(|kind| line.contains_key(*kind))
+}
+
+/// A page that knows no `size` leaves the relay at no line of this computer,
+/// not even at the answer to such an ask, which is a screen.
+#[tokio::test]
+async fn an_older_page_reads_each_line() {
+    let computer = Computer::new();
+    let (place, _) = computer.fix("one");
+    let mut desk = computer.desk();
+    let mut page = Page::new(&relay(1), &place);
+    desk.asked(page.asked.clone());
+    let (_, offered) = frame(&mut desk).await;
+    let mut open = page.open(&offered);
+    let first = open.line(&mut desk).await;
+    assert_eq!(older_page_reads(&first), Some("screen"), "{first}");
+    for (said, read) in [
+        (json!({ "keys": ["hyper+x"] }), "untyped"),
+        (json!({ "text": "yes" }), "screen"),
+        (json!({ "size": { "columns": 120, "rows": 40 } }), "screen"),
+    ] {
+        open.say(&mut desk, said);
+        let line = open.line(&mut desk).await;
+        assert_eq!(older_page_reads(&line), Some(read), "{line}");
+    }
+    assert_eq!(older_page_reads(&json!({ "later": 1 })), None);
+}
+
+/// A computer that meets a line that it does not know, as an older one meets
+/// `size`, answers that it was not typed, and the relay goes on.
+#[tokio::test]
+async fn a_line_that_the_computer_does_not_know_ends_no_relay() {
+    let computer = Computer::new();
+    let (place, agent) = computer.fix("one");
+    let mut desk = computer.desk();
+    let mut page = Page::new(&relay(1), &place);
+    desk.asked(page.asked.clone());
+    let (_, offered) = frame(&mut desk).await;
+    let mut open = page.open(&offered);
+    open.line(&mut desk).await;
+    let typed = computer.world.terminal.sent_to(&agent);
+    open.say(&mut desk, json!({ "later": { "columns": 120 } }));
+    let line = open.line(&mut desk).await;
+    assert!(line["untyped"].is_string(), "{line}");
+    assert_eq!(computer.world.terminal.sent_to(&agent), typed);
+    open.say(&mut desk, json!({ "text": "relayed-typed" }));
+    let line = open.line(&mut desk).await;
+    assert!(
+        line["screen"]
+            .as_str()
+            .is_some_and(|screen| screen.contains("relayed-typed")),
+        "{line}"
+    );
+}
+
 /// Each check that refuses an ask is named in the form's words.
 #[tokio::test]
 async fn a_refusal_says_which_check_refused() {

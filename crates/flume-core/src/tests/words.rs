@@ -111,6 +111,38 @@ fn a_secret_is_found_where_it_stands() {
     }
 }
 
+/// tidying's "Secrets of each kind, in each order": the first secret is the
+/// one that stands first, and no secret is left in words for the log or the
+/// status, whatever its kind and the order that the secrets stand or are
+/// known in (no-tool-repeats-a-secret-or-a-private-name).
+#[test]
+fn each_secret_is_hidden_whatever_its_kind_and_order() {
+    let (token, longer) = (token(), format!("{SECRET_OF_A_START}-and-more"));
+    let another = "another-start";
+    let mut known = known();
+    known.secrets = vec![SECRET_OF_A_START.into(), another.into(), longer.clone()];
+    for secrets in [
+        [token.as_str(), SECRET_OF_A_START],
+        [SECRET_OF_A_START, token.as_str()],
+        [another, SECRET_OF_A_START],
+        [SECRET_OF_A_START, another],
+        [longer.as_str(), token.as_str()],
+        [token.as_str(), longer.as_str()],
+    ] {
+        let [first, second] = secrets;
+        let words = format!("held at /srv/x by {first} and {second}, twice {first}");
+        let at = "held at /srv/x by ".len();
+        let found = Some((at, at + first.len()));
+        assert_eq!(secret_in(&words, &known), found, "{words}");
+        assert_eq!(sure_secret_in(&words, &known), found, "{words}");
+        assert_eq!(
+            without_secrets(&words, &known),
+            "held at /srv/x by <secret> and <secret>, twice <secret>",
+            "{words}"
+        );
+    }
+}
+
 #[test]
 fn the_secrets_of_a_place_are_held_until_its_starts_end() {
     let live = LiveSecrets::default();
@@ -174,4 +206,52 @@ proptest! {
         prop_assert_eq!(cleaned.differs, cleaned.words != said);
         prop_assert_eq!(&clean(&cleaned.words, &known).words, &cleaned.words);
     }
+}
+
+/// command-line's "A secret in what an agent was given": each secret hidden
+/// and all else as it stands, a path among it, and a run that only looks like
+/// a secret hidden unless a member signed the words.
+#[test]
+fn what_is_shown_hides_each_secret_and_keeps_the_rest() {
+    let (token, run) = (token(), "3rd-Party-Logins2-And-TheRestOfThem99");
+    let words = format!(
+        "see /home/ann/notes.md\n{token} then {SECRET_OF_A_START}\n\tand {token} again\n  {run} "
+    );
+    let rest = "see /home/ann/notes.md\n<secret> then <secret>\n\tand <secret> again\n  ";
+    let signed = hiding(&words, &known(), &[(0, words.len())]);
+    assert_eq!(signed.words, format!("{rest}{run} "));
+    assert!(signed.hidden);
+    let unsigned = hiding(&words, &known(), &[]);
+    assert!(unsigned.words.starts_with(rest), "{}", unsigned.words);
+    assert!(!unsigned.words.contains("TheRestOfThem99"));
+    let plain = "nothing to hide\n\tin /home/ann ";
+    for signed in [vec![(0, plain.len())], vec![]] {
+        let shown = hiding(plain, &known(), &signed);
+        assert_eq!((shown.words.as_str(), shown.hidden), (plain, false));
+    }
+    assert!(
+        !hiding(run, &known(), &[(0, run.len())]).hidden,
+        "a member let it through"
+    );
+}
+
+/// command-line's "The parts of a prompt": a member's own words within a
+/// longer text let what only looks like a secret stand there alone, and each
+/// part keeps its place around what is hidden.
+#[test]
+fn a_signed_part_of_a_text_lets_only_its_own_run_through() {
+    let run = "3rd-Party-Logins2-And-TheRestOfThem99";
+    let (unsigned, signed) = (format!("say {run} "), format!("{run} and {}", token()));
+    let words = format!("{unsigned}\n\n{signed}");
+    let at = (unsigned.len() + 2, words.len());
+    let shown = hiding(&words, &known(), &[at]);
+    assert!(shown.hidden);
+    let place = |at| shown.place(at).map(|(from, to)| &shown.words[from..to]);
+    assert_eq!(place((0, unsigned.len())), Some("say <secret> "));
+    assert_eq!(
+        place(at),
+        Some(format!("{run} and <secret>").as_str()),
+        "{}",
+        shown.words
+    );
 }

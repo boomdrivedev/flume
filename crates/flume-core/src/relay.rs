@@ -30,6 +30,26 @@ pub enum RelayLine {
     Untyped(String),
 }
 
+/// The size that a relay's caller asks the agent's terminal to take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SizeAsked {
+    pub columns: u32,
+    pub rows: u32,
+}
+
+impl SizeAsked {
+    /// The columns and the rows that a caller can ask for: a narrow phone
+    /// and a wide screen are within them, and no agent's program draws
+    /// past them for nothing.
+    pub const COLUMNS: std::ops::RangeInclusive<u32> = 20..=500;
+    pub const ROWS: std::ops::RangeInclusive<u32> = 5..=300;
+
+    /// Whether it is within both bounds.
+    pub fn is_sane(&self) -> bool {
+        Self::COLUMNS.contains(&self.columns) && Self::ROWS.contains(&self.rows)
+    }
+}
+
 /// A [`RelayLine`] as its JSON holds it.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
@@ -59,12 +79,13 @@ impl From<RelayLine> for Written {
     }
 }
 
-/// What a relay's caller gives it next: the person's input as it comes, a
-/// tick once the relay's bound has passed since the last, or the caller's
-/// close.
+/// What a relay's caller gives it next: the person's input as it comes, an
+/// ask for a size of the terminal, a tick once the relay's bound has passed
+/// since the last, or the caller's close.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelayNext {
     Typed(Typed),
+    Sized(SizeAsked),
     Tick,
     Closed,
 }
@@ -106,10 +127,12 @@ pub enum RelayEnded {
 }
 
 /// What a relay holds while it runs: the last screen given, to compare
-/// with, whether an unread read was given since a read last answered,
+/// with, the newest size asked for that the terminal was not asked yet,
+/// whether an unread read was given since a read last answered,
 /// and the second of the host's clock it last read the agent's state in.
 struct Relaying {
     last: Option<ScreenShown>,
+    size: Option<SizeAsked>,
     unread_given: bool,
     state_read_in: Option<Seconds>,
 }
@@ -196,6 +219,7 @@ impl Engine {
         let every = relay.every();
         let mut relaying = Relaying {
             last: None,
+            size: None,
             unread_given: false,
             state_read_in: None,
         };
@@ -214,7 +238,16 @@ impl Engine {
                             }
                         }
                     }
+                    RelayNext::Sized(size) => relaying.size = Some(size),
                     RelayNext::Tick => {
+                        // The newest ask alone. Given or not, what the
+                        // terminal shows goes again, with the size that
+                        // holds, also where nothing of it changed.
+                        if let Some(size) = relaying.size.take() {
+                            let _ = relay.size(size.columns, size.rows);
+                            relaying.last = None;
+                            relaying.unread_given = false;
+                        }
                         if let Goes::Ends(ended) =
                             relaying.read(relay.as_mut(), terminal.as_ref(), identity, link)
                         {

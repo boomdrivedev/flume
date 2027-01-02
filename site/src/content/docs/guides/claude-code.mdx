@@ -22,7 +22,7 @@ manifest naming the binary's revision as its version, and starts each
 agent with it:
 
 ```sh
-claude --setting-sources project --strict-mcp-config --mcp-config <servers> --tools <tools> --plugin-dir <plugin>... --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] --exclude-dynamic-system-prompt-sections [--append-system-prompt-file <file>] '<prompt>'
+claude --setting-sources project --strict-mcp-config --mcp-config <servers> --tools <tools> --plugin-dir <plugin>... --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] --no-chrome --exclude-dynamic-system-prompt-sections [--append-system-prompt-file <file>] '<prompt>'
 ```
 
 The options before `--settings` hold the session to its list ([a session
@@ -62,6 +62,9 @@ and status says so on the agent's line, naming the variable.
 
 `--resume` is there only for a start that carries a spent agent's
 conversation ([a conversation carried](#a-conversation-carried)).
+`--no-chrome` stands at every start: an agent gets no tool of the browser
+of the person whose computer it runs on, and Claude Code asks nothing
+about it.
 `--exclude-dynamic-system-prompt-sections` has Claude Code say what differs
 from machine to machine and folder to folder, such as the working
 directory, in the first message and not ahead of the standing prompt. So

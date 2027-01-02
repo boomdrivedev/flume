@@ -79,6 +79,11 @@ pub struct StartFile {
     /// flume kept none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub standing: Option<StandingHeld>,
+    /// The parts of both prompts, each a place in the text as it was sent,
+    /// none where a flume kept none. A flume that knows nothing of them reads
+    /// the file as it does one without.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartHeld>,
     pub from: BTreeMap<String, Given>,
     pub pool_from: Option<PoolFrom>,
     pub group: Option<GroupHeld>,
