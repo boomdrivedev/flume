@@ -1182,13 +1182,45 @@ a terminal a person can be shown, with nothing run (222, C.5).
 
 The herdr profile's relay SHALL give the pane's rows with each screen, as
 `pane get <pane>` gives them in `scroll.viewport_rows`, read once a second
-at most, and SHALL give neither columns nor a cursor, which herdr 0.9.5
-does not tell.
+at most; its columns too while a control of the pane that flume holds
+says them, and never a cursor, which herdr 0.9.5 does not tell.
 
 #### Scenario: The rows over a stand-in herdr
 
 - **WHEN** the stand-in `herdr` answers `pane get w1:p2` with 41 `viewport_rows`, and the relay reads
 - **THEN** the screen has 41 rows, no columns and no cursor
+
+### Requirement: herdr's relay sizes a pane by one held control
+
+The herdr profile's relay SHALL set a pane's size by `terminal session control <pane> --cols <n> --rows <n>`, held, and a later size by its `terminal.resize`. The relays of a pane in one process SHALL share one control, which ends with the last of them. It SHALL never pass `--takeover`, so a pane that another program controls keeps its size.
+
+#### Scenario: Two relays of one pane
+
+- **WHEN** the unit test `two_relays_of_a_pane_share_one_control_and_the_last_to_ask_sizes_it` has one relay ask for 120 columns and 40 rows and another for 60 and 30, and then drops both
+- **THEN** one control is made and resized once, each relay's screen says the size asked for last, and the control ends with the second
+
+#### Scenario: A pane that another program controls
+
+- **WHEN** herdr answers the control that the pane already has an attached client
+- **THEN** the size is refused in herdr's words, and the pane is read as before
+
+### Requirement: herdr's relay sizes no pane under a client at the computer
+
+Before each size, and each second while it holds a control, the herdr profile's relay SHALL ask the pane's server by `terminal title clear` whether a client is attached, since herdr 0.9.5 lists none. On any answer but the reason `no_foreground_client` it SHALL ask for no size and let go of the control, and herdr then gives the pane the size of who is attached.
+
+#### Scenario: A client attached before the ask and during the hold
+
+- **WHEN** the unit test `a_pane_is_never_sized_under_a_client_at_the_computer` asks for a size while a client is attached, again once it left, and a client attaches later
+- **THEN** the first makes no control, the second is given, and the control ends within about a second of the attach
+
+### Requirement: Rex's relay sizes a block that no client owns
+
+The Rex profile's relay SHALL read `block call size`, and SHALL ask `block call resize` for the columns and the rows only where its `owner` is null. Where a client owns the block's size, or Rex does not say, it SHALL refuse and call nothing more. It SHALL read a block's columns from `columns`, or from `cols` where Rex gives that.
+
+#### Scenario: A block with no owner, with one, and one that is not told
+
+- **WHEN** the unit test `a_block_is_sized_only_where_no_client_owns_it` asks for 120 columns and 40 rows of each
+- **THEN** `resize` is called for the first alone
 
 ### Requirement: Rex relays an agent's block
 

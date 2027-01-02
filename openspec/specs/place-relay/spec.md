@@ -107,6 +107,15 @@ At the link's ask for a start of one of the place's stages, the core SHALL give 
 - **WHEN** a fix's code is started again, and the link of its relay asks for the starts 1, 2 and 3
 - **THEN** it is given the prompt of each of the first two and, for the third, that the stage's last start is 2, and the agent is typed nothing
 
+### Requirement: A relay asks for the newest size and says the size that holds
+
+At each tick the core SHALL ask the terminal for the newest size that the link asked for since the last, and for no earlier one, and SHALL then give a screen whether or not it differs, with the size that holds. A terminal that keeps its size SHALL end no relay and give no other line. A link that asks for none SHALL change no size (`a-page-asks-for-a-terminals-size-and-its-computer-decides`).
+
+#### Scenario: Two asks at once, and one that the computer refuses
+
+- **WHEN** the link of a relay of 80 columns and 24 rows asks for 200 and 50 and then for 120 and 40 before a tick, and later for 60 and 30 while the fake terminal refuses sizes
+- **THEN** the terminal is asked for the second and the third, and the screens say 80 and 24, then 120 and 40, then 120 and 40 again
+
 ### Requirement: A relay ends at its caller's close or once the agent's terminal goes
 
 The core SHALL end a relay as the caller's when the link closes or

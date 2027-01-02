@@ -777,6 +777,15 @@ On a relay that it was offered, a page SHALL ask for one start by the line `{"gi
 - **WHEN** the unit test `a_start_goes_to_the_page_that_asked_for_it` has a page ask for a start and gives it texts within the limit and past it
 - **THEN** the first go at once, whatever the page has drawn, and the second are refused naming `flume prompt` and the start
 
+### Requirement: A page asks for its terminal's size
+
+On a relay that it was offered, a page SHALL ask for a size by the line `{"size":{"columns":…,"rows":…}}`, whole numbers from 20 to 500 and from 5 to 300, and the next `screen` line SHALL say the size that holds. Any other numbers SHALL get an `untyped` line with those bounds, and ask the terminal for nothing. The line is of the sealed talk alone.
+
+#### Scenario: A size taken, and one that is none
+
+- **WHEN** a page on an open relay asks for 2 columns and 1 row, and then for 120 columns and 40 rows
+- **THEN** the first gets an `untyped` line naming the bounds, and after the second the next screen has 120 columns and 40 rows
+
 ### Requirement: A relay to a page keeps nothing it carried
 
 No screen, no key pressed and no typed word of a relay to a page SHALL stand in a store, a line of flume host's, a trace or an error (`a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).

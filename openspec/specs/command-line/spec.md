@@ -526,8 +526,7 @@ where the terminal gives it.
 
 `flume relay` SHALL read standard input one line at a time on a thread
 of the command's own, typing each `{"text": …}` and `{"keys": [ … ]}` as
-it comes, giving the core each ask `{"given": {"stage": …, "start": …}}`,
-passing over an empty line, and writing `{"untyped": …}` for
+it comes, giving the core each ask, `{"given": …}` or `{"size": …}`, passing over an empty line, and writing `{"untyped": …}` for
 a line that is none of these or names a key flume does not name; it SHALL take
 the input's close, or an output no longer read, as the caller's close
 (120, 221, 222; core.13).

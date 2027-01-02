@@ -180,7 +180,11 @@
 //! second, a read past it unread and an input past it refused, naming the
 //! bound; the relay makes, keeps and closes nothing in herdr, and no words
 //! of its repeat what was typed
-//! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
+//! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing). A size
+//! that a page asks for is given by a held control of the pane, whose
+//! columns and rows the screens then have, and never while a client is
+//! attached to the pane's server, as [`control`] says
+//! (a-page-asks-for-a-terminals-size-and-its-computer-decides).
 //!
 //! send_watching finds the pane as send does, clears what the agent holds
 //! typed with `agent send-keys <pane> ctrl+c`, then submits the text with
@@ -230,6 +234,7 @@
 //! recorded server's socket passed
 //! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
+mod control;
 mod late;
 mod watch;
 
@@ -241,6 +246,7 @@ use super::common::{
 use super::unanswered::{NoAnswer, Silence};
 use crate::host::exit;
 use crate::host::process::program_path;
+pub use control::{Controls, Said};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay,
@@ -551,6 +557,12 @@ pub struct HerdrCall<'a> {
 /// answer.
 pub trait Runs: Send + Sync + std::fmt::Debug {
     fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), NoAnswer>;
+
+    /// `call`, a `terminal session control`, run and held until what it
+    /// gives is dropped; or why it could not be run. The default holds none.
+    fn control(&self, _call: &HerdrCall<'_>) -> Result<Box<dyn Controls>, String> {
+        Err("no control of a pane is held here".into())
+    }
 }
 
 /// herdr run as a process of its program, every `HERDR_*` of the
@@ -2591,7 +2603,8 @@ pub const CANNOT_TYPE: [KeyName; 6] = [
 
 /// The relay of one agent's pane: its pane as found at the ask, found
 /// again by the agent's herdr name where it moved, each call under the
-/// profile's environment and socket and bounded at one second
+/// profile's environment and socket and bounded at one second; and, once it
+/// asked for a size, the control that the pane's relays share
 /// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 struct HerdrRelay {
     herdr: Herdr,
@@ -2599,6 +2612,7 @@ struct HerdrRelay {
     pane: Pane,
     /// The pane's rows as last read, and when.
     rows: Option<(Option<u32>, Instant)>,
+    control: Option<Arc<control::Shared>>,
 }
 
 impl HerdrRelay {
@@ -2640,10 +2654,21 @@ impl HerdrRelay {
         rows
     }
 
-    /// What the pane shows as `screen`, with its rows.
+    /// What the pane shows as `screen`, with the columns and the rows that
+    /// a control of a relay of this process holds, or else its rows.
     fn shown(&mut self, screen: String) -> RelayScreen {
+        let control = self.control.clone().or_else(|| control::asked(&self.pane));
+        let held = control.and_then(|control| control.holds(&self.herdr, &self.pane));
+        let (columns, rows) = match held {
+            Some((columns, rows)) => {
+                self.rows = None;
+                (Some(columns), Some(rows))
+            }
+            None => (None, self.rows()),
+        };
         RelayScreen::Shows(ScreenShown {
-            rows: self.rows(),
+            columns,
+            rows,
             ..ScreenShown::from(screen)
         })
     }
@@ -2721,6 +2746,18 @@ impl Relay for HerdrRelay {
                 untyped.join("; ")
             ))
         }
+    }
+
+    /// By a control of the pane, where no client is attached to its server,
+    /// which this process's relays of the pane share and the last of them
+    /// ends, as [`control`] says.
+    fn size(&mut self, columns: u32, rows: u32) -> Result<(), String> {
+        let control = match &self.control {
+            Some(control) => control.clone(),
+            None => self.control.insert(control::shared(&self.pane)).clone(),
+        };
+        self.rows = None;
+        control.size(&self.herdr, &self.pane, columns, rows)
     }
 }
 
@@ -3928,6 +3965,7 @@ impl Terminal for Herdr {
                 identity: agent.clone(),
                 pane,
                 rows: None,
+                control: None,
             })),
             Found::Gone => Err(format!("herdr holds no pane of the agent {agent}")),
             Found::Unknown(reason) => Err(reason),
@@ -4047,14 +4085,11 @@ impl Herdr {
     }
 }
 
-impl Runs for Process {
-    fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), NoAnswer> {
+impl Process {
+    /// `call`'s command, its arguments and its environment.
+    fn command(call: &HerdrCall<'_>) -> Command {
         let mut command = Command::new(call.program);
-        command
-            .args(call.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        command.args(call.args);
         if let Some(env) = call.env {
             command
                 .env_clear()
@@ -4071,7 +4106,20 @@ impl Runs for Process {
         if let Some(socket) = call.socket {
             command.env("HERDR_SOCKET_PATH", socket);
         }
-        let mut child = command
+        command
+    }
+}
+
+impl Runs for Process {
+    fn control(&self, call: &HerdrCall<'_>) -> Result<Box<dyn Controls>, String> {
+        Process::controlling(call)
+    }
+
+    fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), NoAnswer> {
+        let mut child = Process::command(call)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| NoAnswer::NotRun(format!("herdr could not be run: {error}")))?;
         let read = |pipe: Option<Box<dyn Read + Send>>| {
@@ -4547,6 +4595,155 @@ mod tests {
             "dropping the relay called herdr: {:?}",
             answers.relay_calls()
         );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// A control that says each size it is asked at once, and logs its end.
+    #[derive(Debug)]
+    struct Sizes {
+        said: Said,
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl Controls for Sizes {
+        fn resize(&mut self, columns: u32, rows: u32) -> Result<(), String> {
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("resize {columns} {rows}"));
+            self.said = Said::Size(columns, rows);
+            Ok(())
+        }
+
+        fn said(&self) -> Said {
+            self.said.clone()
+        }
+    }
+
+    impl Drop for Sizes {
+        fn drop(&mut self) {
+            self.log.lock().unwrap().push("ended".into());
+        }
+    }
+
+    /// A herdr whose server has a client attached where `attached`, and
+    /// whose control of a pane is refused with `refuses` where that is set.
+    #[derive(Debug, Default)]
+    struct Sizing {
+        attached: std::sync::atomic::AtomicBool,
+        refuses: Option<String>,
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl Runs for Sizing {
+        fn run(&self, call: &HerdrCall<'_>) -> Answer {
+            match &call.args[..2] {
+                ["pane", "get"] => pane_got(call),
+                ["terminal", "title"] => {
+                    let attached = self.attached.load(std::sync::atomic::Ordering::SeqCst);
+                    let reason = if attached {
+                        "cleared"
+                    } else {
+                        "no_foreground_client"
+                    };
+                    printed(json!({ "result": { "changed": attached, "reason": reason } }))
+                }
+                _ => Ok((true, "x".into(), String::new())),
+            }
+        }
+
+        fn control(&self, call: &HerdrCall<'_>) -> Result<Box<dyn Controls>, String> {
+            self.log.lock().unwrap().push(call.args.join(" "));
+            let said = match &self.refuses {
+                Some(why) => Said::Closed(why.clone()),
+                None => Said::Size(call.args[5].parse().unwrap(), call.args[7].parse().unwrap()),
+            };
+            Ok(Box::new(Sizes {
+                said,
+                log: self.log.clone(),
+            }))
+        }
+    }
+
+    /// The profile over `sizing`, its agent in a pane of the socket
+    /// `/run/<name>.sock`, since the controls are the process's.
+    fn over_sizing(name: &str, sizing: &Arc<Sizing>) -> (Herdr, PathBuf) {
+        let (herdr, _, scratch) = over_answers(name, pane_got);
+        keep_pane(&herdr, "w1:p2", &format!("/run/{name}.sock"));
+        (herdr.with_runs(sizing.clone()), scratch)
+    }
+
+    /// The columns and the rows of what `relay` shows.
+    fn size_of(relay: &mut dyn Relay) -> (Option<u32>, Option<u32>) {
+        match relay.screen() {
+            RelayScreen::Shows(shown) => (shown.columns, shown.rows),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn two_relays_of_a_pane_share_one_control_and_the_last_to_ask_sizes_it() {
+        let sizing = Arc::new(Sizing::default());
+        let (herdr, scratch) = over_sizing("two-sizes", &sizing);
+        let log = || sizing.log.lock().unwrap().clone();
+        let mut first = herdr.relay(&identity()).expect("the pane is found");
+        let mut second = herdr.relay(&identity()).expect("the pane is found");
+        assert_eq!(size_of(first.as_mut()), (None, Some(41)));
+        assert!(log().is_empty(), "a relay that asked for no size held one");
+        assert_eq!(first.size(120, 40), Ok(()));
+        assert_eq!(size_of(second.as_mut()), (Some(120), Some(40)));
+        assert_eq!(second.size(60, 30), Ok(()));
+        assert_eq!(size_of(first.as_mut()), (Some(60), Some(30)));
+        drop(first);
+        assert_eq!(size_of(second.as_mut()), (Some(60), Some(30)));
+        drop(second);
+        assert_eq!(
+            log(),
+            [
+                "terminal session control w1:p2 --cols 120 --rows 40",
+                "resize 60 30",
+                "ended"
+            ]
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    #[test]
+    fn a_pane_is_never_sized_under_a_client_at_the_computer() {
+        let sizing = Arc::new(Sizing::default());
+        let attach = |now: bool| {
+            sizing
+                .attached
+                .store(now, std::sync::atomic::Ordering::SeqCst)
+        };
+        let (herdr, scratch) = over_sizing("attended", &sizing);
+        let log = || sizing.log.lock().unwrap().clone();
+        let mut relay = herdr.relay(&identity()).expect("the pane is found");
+        attach(true);
+        assert!(relay.size(120, 40).is_err());
+        assert!(log().is_empty(), "{:?}", log());
+        assert_eq!(size_of(relay.as_mut()), (None, Some(41)));
+        attach(false);
+        assert_eq!(relay.size(120, 40), Ok(()));
+        // One attaches while the size is held.
+        attach(true);
+        std::thread::sleep(Duration::from_millis(1100));
+        assert_eq!(size_of(relay.as_mut()), (None, Some(41)));
+        assert_eq!(log().last().map(String::as_str), Some("ended"));
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    #[test]
+    fn a_pane_that_another_program_controls_keeps_its_size() {
+        let why = "terminal attach failed: terminal t1 already has an attached client";
+        let sizing = Arc::new(Sizing {
+            refuses: Some(why.into()),
+            ..Sizing::default()
+        });
+        let (herdr, scratch) = over_sizing("controlled", &sizing);
+        let mut relay = herdr.relay(&identity()).expect("the pane is found");
+        assert_eq!(relay.size(120, 40), Err(why.to_string()));
+        assert_eq!(size_of(relay.as_mut()), (None, Some(41)));
         let _ = fs::remove_dir_all(scratch);
     }
 

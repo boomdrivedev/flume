@@ -589,6 +589,35 @@ async fn a_start_is_given_to_who_may_open_the_terminal() {
     assert_eq!(computer.world.terminal.sent_to(&agent), typed);
 }
 
+/// A page asks for a size, and its next screen says the size that the
+/// computer gave; one out of the bounds is no size, and asks for nothing.
+#[tokio::test]
+async fn a_page_asks_for_a_size_and_its_next_screen_says_the_one_that_holds() {
+    let computer = Computer::new();
+    let (place, _) = computer.fix("one");
+    let mut desk = computer.desk();
+    let mut page = Page::new(&relay(1), &place);
+    desk.asked(page.asked.clone());
+    let (_, offered) = frame(&mut desk).await;
+    let mut open = page.open(&offered);
+    open.line(&mut desk).await;
+    open.say(&mut desk, json!({ "size": { "columns": 2, "rows": 1 } }));
+    let line = open.line(&mut desk).await;
+    assert!(
+        line["untyped"]
+            .as_str()
+            .is_some_and(|why| why.contains("from 20 to 500 columns")),
+        "{line}"
+    );
+    open.say(&mut desk, json!({ "size": { "columns": 120, "rows": 40 } }));
+    let line = open.line(&mut desk).await;
+    assert_eq!(
+        (&line["columns"], &line["rows"]),
+        (&json!(120), &json!(40)),
+        "{line}"
+    );
+}
+
 /// Each check that refuses an ask is named in the form's words.
 #[tokio::test]
 async fn a_refusal_says_which_check_refused() {

@@ -6,14 +6,15 @@
 //! beside it where the terminal gives them, `{"unread": …}` or
 //! `{"untyped": …}`, `{"given": …}` to one that asked for it, and last the
 //! core's answer as `--json` gives it; in, one input a line, `{"text": …}`
-//! or `{"keys": [ … ]}` by flume's key names, or an ask, `{"given": …}`,
-//! read on a thread of the command's own and ended with it. The
+//! or `{"keys": [ … ]}` by flume's key names, or an ask, `{"given": …}`
+//! or `{"size": …}`, read on a thread of the command's own and ended with
+//! it. The
 //! input's close, or an output no longer read, is the caller's close. The
 //! command computes nothing of the relay itself: the core relays
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 
 use super::place;
-use flume_core::{Answer, Engine, GivenAsked, RelayLine, RelayLink, RelayNext};
+use flume_core::{Answer, Engine, GivenAsked, RelayLine, RelayLink, RelayNext, SizeAsked};
 use flume_seams::{Key, Typed};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,7 +25,7 @@ use std::time::{Duration, Instant};
 /// What a line of input that is no input of either form is given back
 /// as.
 const NO_INPUT: &str =
-    "a line of input is one JSON object, {\"text\": \"<text>\"}, {\"keys\": [\"<key>\", …]} or {\"given\": {\"stage\": \"<stage>\", \"start\": <n>}}";
+    "a line of input is one JSON object, {\"text\": \"<text>\"}, {\"keys\": [\"<key>\", …]}, {\"given\": {\"stage\": \"<stage>\", \"start\": <n>}} or {\"size\": {\"columns\": <n>, \"rows\": <n>}}";
 
 /// Relays the place `named` to `output` and from `input` until the
 /// input closes, the output is no longer read or the agent's terminal
@@ -130,6 +131,21 @@ pub(crate) fn said(line: &str) -> Result<RelayNext, String> {
             .map(RelayNext::Given)
             .map_err(|_| NO_INPUT.into());
     }
+    if let Some(asked) = object.get("size") {
+        let size: SizeAsked =
+            serde_json::from_value(asked.clone()).map_err(|_| NO_INPUT.to_string())?;
+        if size.is_sane() {
+            return Ok(RelayNext::Sized(size));
+        }
+        let (columns, rows) = (SizeAsked::COLUMNS, SizeAsked::ROWS);
+        return Err(format!(
+            "a terminal's size is from {} to {} columns and from {} to {} rows",
+            columns.start(),
+            columns.end(),
+            rows.start(),
+            rows.end()
+        ));
+    }
     typed(object).map(RelayNext::Typed)
 }
 
@@ -180,6 +196,22 @@ mod tests {
                 start: 2
             }))
         );
+        for (columns, rows) in [(20, 5), (500, 300)] {
+            assert_eq!(
+                said(&format!(
+                    r#"{{"size":{{"columns":{columns},"rows":{rows}}}}}"#
+                )),
+                Ok(RelayNext::Sized(SizeAsked { columns, rows }))
+            );
+        }
+        for (columns, rows) in [(19, 40), (501, 40), (80, 4), (80, 301)] {
+            assert_eq!(
+                said(&format!(
+                    r#"{{"size":{{"columns":{columns},"rows":{rows}}}}}"#
+                )),
+                Err("a terminal's size is from 20 to 500 columns and from 5 to 300 rows".into())
+            );
+        }
         for no in [
             "hello",
             "[]",
@@ -188,6 +220,8 @@ mod tests {
             r#"{"keys":[1]}"#,
             r#"{"text":"a","keys":[]}"#,
             r#"{"given":"code"}"#,
+            r#"{"size":{"columns":80}}"#,
+            r#"{"size":{"columns":80.5,"rows":24}}"#,
             r#"{"given":{"stage":"code"}}"#,
             r#"{"given":{"stage":"code","start":-1}}"#,
         ] {
