@@ -61,9 +61,9 @@ let
 
   unsigned = types.ints.unsigned;
   positive = types.ints.positive;
-  # A span as flume reads `ends_expire`: `<n>`, `<n>s`, `<n>m` or `<n>h`,
-  # `<n>` from 1.
-  span = types.strMatching "0*[1-9][0-9]*[smh]?";
+  # A length of time as flume reads `ends_expire`: `<n>s`, `<n>m`, `<n>h`,
+  # `<n>d` or `<n>w`, `<n>` from 1.
+  span = types.strMatching "0*[1-9][0-9]*[smhdw]";
   # A path on the host as a source's file, `host.clones` and
   # `host.main_checkouts` name one, and
   # as flume reads it: absolute, or under `~`.
@@ -77,13 +77,19 @@ let
     "terminal"
     "app"
   ];
-  # An agents table: `memories` and `more`, the keys of that table alone,
-  # and every other key free-form.
+  # A length of time as flume reads `keep_open` and `hibernate_after`: a
+  # whole number and one unit.
+  time = types.strMatching "[0-9]+[smhdw]";
+  # An agents table: its two times, `memories` and `more`, the keys of that
+  # table alone, and every other key free-form, a stage's own table and a
+  # stream's among them.
   agentsTable =
     more:
     unset
       (table (
         {
+          keep_open = unset time "How long an agent that stops short is kept open for an answer, as `90s`, `30m`, `2h`, `1d` or `1w`, `0s` keeping none; the next layer's where unset, flume's one hour last.";
+          hibernate_after = unset time "How long a conversation that its kind hibernates may idle first, as `90s`, `30m`, `2h`, `1d` or `1w`, `0s` never hibernating it on its idling; the next layer's where unset, flume's one hour last.";
           memories =
             unset
               (types.enum [
@@ -94,7 +100,7 @@ let
         }
         // more
       ))
-      "An agents table, free-form whole: flume reads and judges its keys at each start (32, 195 to 198). Its `keep_open` is how long an agent that stops short is kept open for an answer, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `0` keeping none; flume's one hour where every layer leaves it unset (198).";
+      "An agents table, free-form whole: flume reads and judges its keys at each start (32, 195 to 198). Its `keep_open` is how long an agent that stops short is kept open for an answer, `<n>s` seconds, `<n>m` minutes, `<n>h` hours, `<n>d` days or `<n>w` weeks, `0s` keeping none; flume's one hour where every layer leaves it unset (198).";
   agents = agentsTable { };
   # A collector on the host's loopback, as flume reads one: `http://`,
   # `localhost`, an address of 127.0.0.0/8 or `[::1]`, a port, and at most
@@ -106,7 +112,7 @@ let
   version = types.strMatching "[0-9][0-9A-Za-z.+_-]{0,63}";
 
   stream = {
-    agents = unset positive "The stream's agents running at once, within the host's bound, a whole number from 1; the host's bound alone where unset (70, 143).";
+    max_agents = unset positive "The stream's agents running at once, within the host's bound, a whole number from 1; the host's bound alone where unset (70, 143).";
     priority = unset types.int "The stream's priority among streams, a whole number, negative allowed, a stream of higher priority starting first; flume's 0 where unset (143).";
     pool = unset types.str "The pool the stream's agents start under; the host's where unset.";
     threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of the usage windows of an account of the stream's pool, past which the account takes no new start of the stream's agents until that window resets; the pool's threshold alone holds where unset (185).";
@@ -131,7 +137,7 @@ let
     name = unset types.str "The account's name, one of its pool's.";
     program = unset types.str "The agent program the account runs.";
     env = unset (types.attrsOf types.str) "The account's environment, each value as written, a variable of the host user's login environment named by `$NAME` (29). It holds no credential.";
-    agents = unset positive "The agents running under the account at once, a whole number from 1; no bound of its own where unset (144).";
+    max_agents = unset positive "The agents running under the account at once, a whole number from 1; no bound of its own where unset (144).";
     usage = unset types.str "The path of the host's own reading of the account, `{read_at, windows}`, each window `{name, used, resets_at}`; `~` and `$NAME` read against the host user's login environment. flume reads it at each choice and in status, and takes it where it is newer than a session's report; no host's reading where unset (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).";
   };
 
@@ -215,8 +221,8 @@ in
     settings = mkOption {
       type = table {
         host = unset (table {
-          agents = unset positive "The agents of flume's places running at once on the host, every caller's and stream's together, a whole number from 1; no bound where unset (70).";
-          ends_expire = unset span "How long an end stays pending for a recipient before status shows it expired, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1, at least a second; flume's `168h` where unset (43, C.7).";
+          max_agents = unset positive "The agents of flume's places running at once on the host, every caller's and stream's together, a whole number from 1; no bound where unset (70).";
+          ends_expire = unset span "How long an end stays pending for a recipient before status shows it expired, `<n>s` seconds, `<n>m` minutes, `<n>h` hours, `<n>d` days or `<n>w` weeks, `<n>` from 1; flume's `168h` where unset (43, C.7).";
           max_settles = unset positive "The places flume host's watch settles at once, each in its own task, a whole number from 1; flume's 8 where unset. A place past it waits for a settle to end, and a place whose settle runs is passed over until it ends. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
           multiplexer = unset types.str "The terminal profile the host binds; the printed command where unset (190).";
           pool = unset types.str "The host's own pool (144).";
@@ -240,13 +246,13 @@ in
         pools = unset (tables pool) "The host's pools, `[pools.<pool>]` (144).";
         selectors = unset (types.listOf (table selector)) "The host's selectors, each a `[[selectors]]` section, which give each place its stream and its label in one order: the first selector that gives each, the one for its repository and kind, then the one for its kind, then the one for its repository, whatever their order here. Every module's selectors are written; a match two of them give is refused by flume (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).";
         kinds = unset (tables kind) "Each kind's agents' settings in every repository, `[kinds.<kind>]`.";
-        repos =
+        repositories =
           unset
             (tables {
               inherit agents;
               kinds = unset (tables kind) "Each kind's agents' settings in the repository.";
             })
-            "Each repository's agents' settings, `[repos.\"<repository>\"]`, its key an address, `<owner>/<name>`, or a folder, as written.";
+            "Each repository's agents' settings, `[repositories.\"<repository>\"]`, its key an address, `<owner>/<name>`, or a folder, as written.";
         agents = agentsTable {
           servers =
             unset

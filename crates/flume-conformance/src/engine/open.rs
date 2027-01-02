@@ -519,7 +519,7 @@ fn named_for(session: &str, kinds: &[&str], stages: &[&str]) -> Option<NamedSess
 fn the_design_session_by_its_name(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_title("work", Some("Work Agents"));
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     let answer = opened(&world.engine.open_session(Some("work-design")))?;
     ensure_eq!(
         world.terminal.log.of("attach"),
@@ -558,7 +558,6 @@ fn a_stages_session_by_its_name(_: &()) -> Outcome {
         "release",
         None,
         &[("review", "work-review")],
-        &[],
     );
     let answer = opened(&world.engine.open_session(Some("work-review")))?;
     ensure_eq!(
@@ -593,7 +592,7 @@ fn a_streams_own_session_named_for_a_kind(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_stream_session("work", Some("office"));
     world.host.set_title("work", Some("Work Agents"));
-    named(&world, "work", "research", Some("office"), &[], &[]);
+    named(&world, "work", "research", Some("office"), &[]);
     let answer = opened(&world.engine.open_session(Some("office")))?;
     ensure_eq!(
         world.terminal.log.of("attach"),
@@ -626,7 +625,7 @@ fn a_streams_own_session_named_for_a_kind(_: &()) -> Outcome {
 fn a_design_session_in_the_streams_app(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_display("work", None, Some(View::App), None);
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     let answer = opened(&world.engine.open_session(Some("work-design")))?;
     ensure_eq!(
         world.terminal.log.of("attach"),
@@ -645,7 +644,7 @@ fn a_design_session_in_the_streams_app(_: &()) -> Outcome {
 
 fn a_name_no_streams_word_gives(_: &()) -> Outcome {
     let world = World::new();
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     refused_with(
         &world,
         Some("nightly"),

@@ -41,6 +41,7 @@ pub mod files;
 pub mod follows;
 pub mod history;
 pub mod hold;
+mod known_keys;
 mod locks;
 pub mod mark;
 pub(crate) mod member_messages;

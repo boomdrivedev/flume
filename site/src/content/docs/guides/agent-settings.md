@@ -21,7 +21,7 @@ with the layer it came from, and the account with what chose it.
 | `instructions` | text for the agent beyond its prompt, the last layer of its standing prompt, which may hold newlines ([what an agent starts with](#what-an-agent-starts-with)) |
 | `beside` | a pane the agent's pane opens beside, under herdr |
 | `mode` | how far the agent may act in its place without asking a person: one of flume's four modes, or a table of programs ([the mode](#the-mode)) |
-| `keep_open` | how long the agent is kept open for an answer once it stops short needing one, as `<n>`, `<n>s`, `<n>m` or `<n>h` ([how long an agent is kept open](#how-long-an-agent-is-kept-open)) |
+| `keep_open` | how long the agent is kept open for an answer once it stops short needing one, as `90s`, `10m` or `2h` ([how long an agent is kept open](#how-long-an-agent-is-kept-open)) |
 | `hibernate_after` | how long a conversation whose kind hibernates it may idle before flume hibernates it, in the same form ([how long a conversation idles](#how-long-a-conversation-idles)) |
 | `drive_variables` | the names of variables flume sets in the agent's environment, each to the id of its place's drive, for a tool that reads its drive from a variable; only the host gives them ([the place's drive](#the-places-drive)) |
 | `skills`, `tools`, `subagents`, `plugins` | what the agent's session holds, each a list of names that a kind's stage and a repository add to ([what a session holds](#what-a-session-holds)) |
@@ -84,7 +84,7 @@ gives it:
 | Layer | Status names it | Where it is written |
 |---|---|---|
 | the launch | `launch` | `flume launch --agent [<stage>.]<field>=<value>` |
-| the host, for a repository | `host-repository` | the host's `[repos."<repository>".kinds.<kind>.agents]`, then its `[repos."<repository>".agents]` for every kind |
+| the host, for a repository | `host-repository` | the host's `[repositories."<repository>".kinds.<kind>.agents]`, then its `[repositories."<repository>".agents]` for every kind |
 | the host, for a kind | `host-kind` | the host's `[kinds.<kind>.agents]` |
 | the host, for a stream | `host-stream` | the host's `[agents.streams.<stream>]`, for the place's stream |
 | the host, for every agent | `host` | the host's `[agents]` |
@@ -103,7 +103,7 @@ program's own settings key by key ([key by key](#key-by-key)).
 The host's layers give `model`, `effort`, `instructions`, `mode`,
 `memories`, `keep_open`, `hibernate_after`, `drive_variables` and
 `programs`, and never a program, since the host chooses a program by the accounts
-it pools. flume reads no other key of a host's kind tables. Its tables
+it pools. Any other key of a host's kind table refuses the file. Its tables
 for a stream, for every agent and for all of a repository's kinds name
 no stage, since a stage's name is its kind's. Each refuses a `program`,
 an `env`, a `beside` or a `stages` table, naming the table and the key
@@ -219,7 +219,7 @@ model = "opus"
 [kinds.fix.agents]
 model = "sonnet"
 
-[repos."acme/acme".kinds.fix.agents]
+[repositories."acme/acme".kinds.fix.agents]
 instructions = "This repository's tests need the database: run them with `just test`."
 ```
 
@@ -237,7 +237,7 @@ gives.
 
 The host also gives settings to every agent it runs, by `[agents]`, to
 every agent of one stream, by `[agents.streams.<stream>]`, and to every
-kind in one repository, by `[repos."<repository>".agents]`:
+kind in one repository, by `[repositories."<repository>".agents]`:
 
 ```toml
 [agents]
@@ -246,7 +246,7 @@ model = "haiku"
 [agents.streams.personal]
 model = "sonnet"
 
-[repos."acme/acme".agents]
+[repositories."acme/acme".agents]
 instructions = "Every commit in this repository names its ticket."
 ```
 
@@ -270,7 +270,7 @@ table's `mode` table is taken whole. flume writes neither file.
 
 The local layer sets only what runs the host's work from hour to hour:
 
-- a stream's `agents`, `priority`, `session` and `multiplexer`, the
+- a stream's `max_agents`, `priority`, `session` and `multiplexer`, the
   `session` it names for a kind or a kind's stage, and its labels'
   `owed` and `reserved`;
 - each selector's `stream` and `label`, a local selector's replacing
@@ -278,8 +278,8 @@ The local layer sets only what runs the host's work from hour to hour:
   added ([the local layer's selectors](/reference/configuration/#the-local-layers-selectors));
 - every agents table of the host's, `[agents]`,
   `[agents.streams.<stream>]`, `[kinds.<kind>.agents]`,
-  `[repos."<repository>".agents]` and
-  `[repos."<repository>".kinds.<kind>.agents]`, with their stages'.
+  `[repositories."<repository>".agents]` and
+  `[repositories."<repository>".kinds.<kind>.agents]`, with their stages'.
   Each setting of one is a key of its own, and so is each of a
   program's own settings and each program's `file`. So the local layer
   replaces one own setting, or names another file, and keeps the
@@ -293,7 +293,7 @@ status until you mend the file:
 
 ```text
 The host's local layer is not taken: flume runs by the managed layer alone until /home/you/.config/flume/config.local.toml is right
-  Line 3, streams.work.agnets: the local layer may not set it; under streams.work it may set agents, kinds, labels, multiplexer, priority, session. Take it out, or set it in config.toml
+  Line 3, streams.work.max_agnts: [streams.work] max_agnts is no key of Flume's: the closest is max_agents
 ```
 
 A command that starts an agent, or lets a waiting stage start one, says
@@ -307,17 +307,17 @@ under `[host]`:
 ```toml
 # config.toml
 [host]
-pin = ["streams.work.agents"]
+pin = ["streams.work.max_agents"]
 
 [streams.work]
-agents = 6
+max_agents = 6
 pool = "work"
 ```
 
 ```toml
 # config.local.toml
 [streams.work]
-agents = 3
+max_agents = 3
 priority = 30
 ```
 
@@ -385,7 +385,10 @@ and a later answer starts a fresh agent with the question and the
 answer. flume's own hour is about as long as an account's prompt cache
 lives.
 
-It is `<n>`, `<n>s`, `<n>m` or `<n>h`, as `90s`, `10m` or `2h`. `0`
+In the host's files it is a whole number and one unit, `s`, `m`, `h`,
+`d` or `w`, as `90s`, `10m` or `2h`
+([lengths of time](/reference/configuration/#the-hosts-configuration));
+at a launch, `<n>`, `<n>s`, `<n>m` or `<n>h`. `0s`
 keeps no agent open: the first settle after its stop-short lets it go,
 and flume ends it once quiet. Only the launch and the host's agents
 tables give it, a stage's own first in each, as for every other
@@ -444,7 +447,7 @@ which carries what it had read. flume's own hour is about as long as an
 account's prompt cache lives, past which a resumed session pays the
 same as a fresh one.
 
-It is `<n>`, `<n>s`, `<n>m` or `<n>h`, `0` hibernating no conversation
+It is written as `keep_open` is, `0s` hibernating no conversation
 on its idling, and only the launch and the host's agents tables give
 it, a stage's own first in each, as `keep_open`:
 
@@ -1204,7 +1207,7 @@ A host whose fork of another project must carry no tagline says so for
 every kind and every stage run there, in its table for the repository:
 
 ```toml
-[repos."acme/upstream-fork".agents.programs.claude.settings]
+[repositories."acme/upstream-fork".agents.programs.claude.settings]
 attribution = { commit = "", pr = "", sessionUrl = false }
 ```
 
@@ -1255,21 +1258,21 @@ unless a `[streams.default]` table gives it one of its own.
 
 ```toml
 [host]
-agents = 8
+max_agents = 8
 
 [streams.work]
-agents = 5
+max_agents = 5
 priority = 10
 pool = "work"
 
 [streams.personal]
-agents = 3
+max_agents = 3
 pool = "personal"
 
 [pools.work]
 strategy = "fill-first"
 accounts = [
-  { name = "work-1", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-work-1" }, agents = 4 },
+  { name = "work-1", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-work-1" }, max_agents = 4 },
   { name = "work-2", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-work-2" } },
 ]
 
@@ -1392,7 +1395,7 @@ research apart from the rest of its work:
 
 ```toml
 [streams.work]
-agents = 5
+max_agents = 5
 
 [streams.work.kinds.research]
 session = "work-design"
@@ -1502,7 +1505,7 @@ agents from 0, 0 where left out:
 
 ```toml
 [streams.work]
-agents = 5
+max_agents = 5
 
 [streams.work.labels.operation]
 owed = 2
@@ -1556,18 +1559,17 @@ none.
 A stream holds what its labels are owed only where it states a bound,
 and in one that states none status says what they are owed is passed
 over. A stream starts no stage while its labels are owed more together
-than its bound, a label holds more reserved than it is owed, or a
-label's table holds any key but `owed` and `reserved`, `reserve` and
-`keep_free` among them. Each of its starts is refused, naming the
+than its bound, or a label holds more reserved than it is owed. Each of its starts is refused, naming the
 stream and why, until the configuration is mended and the stage
 retried ([what refuses](/reference/configuration/#what-refuses)). A label has no pool, account or bound of its own: those
-are its stream's.
+are its stream's, and any key but `owed` and `reserved` in a label's
+table refuses the file.
 
 ## Pools of accounts
 
 A pool, `[pools.<pool>]`, lists accounts in order. Each account is a
 `name`, the `program` it runs, an `env` that is its agents'
-environment, and an optional `agents`, the bound on agents running
+environment, and an optional `max_agents`, the bound on agents running
 under it. It names nothing for its reading, which its program reports
 ([an account's reading](#an-accounts-reading)). A stage's pool is its stream's `pool`,
 else the host's `[host] pool`. With no pool named anywhere, flume
@@ -1708,7 +1710,7 @@ agents than work-2. A pool with no fresh reading anywhere chooses as
 A reading moves only when a session flume started on the account
 reports its windows, or the host's reading is newer, so every start
 between two readings goes to the account with most left, up to its own
-`agents`. A place's later stage goes where the strategy sends it too,
+`max_agents`. A place's later stage goes where the strategy sends it too,
 though its earlier stage ran on another account ([flume keeps no
 affinity](#flume-keeps-no-affinity)), and the threshold stops new work
 on an account once a reading shows it near its limit.
@@ -2266,7 +2268,7 @@ top of status instead:
   the host's local layer is taken, setting:
     streams.work.kinds.release.stages.review.session = "work-review"
     streams.work.priority = 30
-    streams.work.agents passed over: the managed layer pins streams.work.agents
+    streams.work.max_agents passed over: the managed layer pins streams.work.max_agents
 ```
 
 ### A pool's accounts and their readings

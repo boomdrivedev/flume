@@ -237,9 +237,7 @@ impl StreamRoom {
     /// stream `name`, when its launch names none: the one the stream names
     /// for the kind's stage, else for the kind, else its own
     /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
-    /// It is refused naming the table and the key when the stream's table
-    /// for the kind, or for the stage, holds another key. It is refused
-    /// naming both streams when the session it names is one that another
+    /// It is refused naming both streams when the session it names is one that another
     /// stream of `others` gives by its word. A table for a kind or a stage
     /// that the place does not run is never read.
     pub fn session_for(
@@ -252,9 +250,6 @@ impl StreamRoom {
         let Some(table) = self.kinds.get(kind) else {
             return Ok(self.own_session(name));
         };
-        if let Some(refused) = kind_other_key(name, kind, table) {
-            return Err(refused);
-        }
         if let Some(staged) = table.stages.get(stage) {
             if let Some(refused) = stage_fault(name, kind, stage, staged, others) {
                 return Err(refused);
@@ -311,16 +306,14 @@ impl StreamRoom {
 
     /// Each fault of the stream's tables for its kinds and their stages,
     /// once by its table, with the refusal it causes every start that
-    /// reads it: another key it holds, else a session it names that
-    /// another stream of `others` gives by its word.
+    /// reads it: a session it names that another stream of `others` gives by its word.
     pub fn faults(&self, name: &str, others: &BTreeMap<String, StreamRoom>) -> Vec<TableFault> {
         let mut faults = vec![];
         for (kind, table) in &self.kinds {
-            let refused = kind_other_key(name, kind, table).or_else(|| {
-                let session = table.session.as_ref()?;
-                kind_theirs(name, kind, session, others)
-            });
-            if let Some(refused) = refused {
+            let session = table.session.as_ref();
+            if let Some(refused) =
+                session.and_then(|session| kind_theirs(name, kind, session, others))
+            {
                 faults.push(TableFault {
                     table: format!("streams.{name}.kinds.{kind}"),
                     refused,
@@ -375,8 +368,7 @@ impl StreamRoom {
 }
 
 /// Why the stream `name`'s table for the stage `stage` of `kind`
-/// refuses the stage's starts: another key it holds, else a session
-/// it names that another stream of `others` gives by its word.
+/// refuses the stage's starts: a session it names that another stream of `others` gives by its word.
 fn stage_fault(
     name: &str,
     kind: &str,
@@ -385,12 +377,6 @@ fn stage_fault(
     others: &BTreeMap<String, StreamRoom>,
 ) -> Option<String> {
     let at = format!("streams.{name}.kinds.{kind}.stages.{stage}");
-    if let Some(key) = staged.unknown.first() {
-        return Some(format!(
-            "{at}.{key}: a stream's table for a kind's stage holds the session its agents \
-             open in alone"
-        ));
-    }
     let session = staged.session.as_ref()?;
     theirs(
         name,
@@ -417,17 +403,6 @@ fn kind_theirs(
         &format!("the kind {kind}"),
         others,
     )
-}
-
-/// Why the stream `name`'s table for `kind` refuses every start of the
-/// kind: another key it holds.
-fn kind_other_key(name: &str, kind: &str, table: &KindSessions) -> Option<String> {
-    table.unknown.first().map(|key| {
-        format!(
-            "streams.{name}.kinds.{kind}.{key}: a stream's table for a kind holds the session \
-             its agents open in and its stages' tables alone"
-        )
-    })
 }
 
 /// Why the session `session` the stream `name` names for `named_for` in
@@ -518,19 +493,11 @@ fn unfit_name(field: &str, name: &str) -> Option<String> {
     doors::configured(field, name).err()
 }
 
-/// Why the labels of the stream `name` refuse its starts: a label's table
-/// holding another key, then a label holding more reserved than it is
-/// owed, then what its labels are owed past the stream's bound; none when
+/// Why the labels of the stream `name` refuse its starts: a label holding
+/// more reserved than it is owed, then what its labels are owed past the
+/// stream's bound; none when
 /// none of them holds.
 fn fault_of(name: &str, stream: &Stream) -> Option<String> {
-    let other = stream.labels.iter().find_map(|(label, share)| {
-        share.unknown.first().map(|key| {
-            format!(
-                "streams.{name}.labels.{label}.{key}: a label's table holds owed and reserved \
-                 alone; its stream's pool, points and pace are its budget"
-            )
-        })
-    });
     let more_reserved = || {
         stream.labels.iter().find_map(|(label, share)| {
             (share.reserved > share.owed).then(|| {
@@ -561,7 +528,7 @@ fn fault_of(name: &str, stream: &Stream) -> Option<String> {
             )
         })
     };
-    other.or_else(more_reserved).or_else(past_bound)
+    more_reserved().or_else(past_bound)
 }
 
 /// What places a stage among those waiting: its stream, its stream's

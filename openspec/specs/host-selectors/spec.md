@@ -129,8 +129,8 @@ its folder SHALL match it
 
 ### Requirement: A stream or a label in another table is refused naming its selector
 
-`stream` or `label` in `[repos."<repository>"]`,
-`[repos."<repository>".kinds.<kind>]` or `[kinds.<kind>]` SHALL refuse
+`stream` or `label` in `[repositories."<repository>"]`,
+`[repositories."<repository>".kinds.<kind>]` or `[kinds.<kind>]` SHALL refuse
 the managed layer, and a local layer that gives one SHALL not be taken.
 The words SHALL name the key and the selector that gives it, its match
 and its value as TOML writes them; those tables keep the agents'
@@ -144,12 +144,12 @@ settings alone
 
 #### Scenario: A repository's stream and its kind's
 
-- **WHEN** the same test reads `[repos."acme/acme"] stream = "work"`, and then `[repos."acme/acme".kinds.fix] stream = "personal"`
-- **THEN** the first is refused naming `repos."acme/acme".stream` and the selector with `match = { repository = "acme/acme" }` and `stream = "work"`, and the second naming `repos."acme/acme".kinds.fix.stream` and the selector with `match = { repository = "acme/acme", kind = "fix" }` and `stream = "personal"`
+- **WHEN** the same test reads `[repositories."acme/acme"] stream = "work"`, and then `[repositories."acme/acme".kinds.fix] stream = "personal"`
+- **THEN** the first is refused naming `repositories."acme/acme".stream` and the selector with `match = { repository = "acme/acme" }` and `stream = "work"`, and the second naming `repositories."acme/acme".kinds.fix.stream` and the selector with `match = { repository = "acme/acme", kind = "fix" }` and `stream = "personal"`
 
 #### Scenario: A kind's settings beside them
 
-- **WHEN** the same test reads `[kinds.fix.agents] model = "haiku"` and `[repos."acme/acme".agents] keep_open = "2h"`, and no stream or label in either table
+- **WHEN** the same test reads `[kinds.fix.agents] model = "haiku"` and `[repositories."acme/acme".agents] keep_open = "2h"`, and no stream or label in either table
 - **THEN** the configuration is read, a fix's agents taking `haiku` and every kind's in `acme/acme` `2h`
 
 #### Scenario: An old key in the local layer
@@ -174,12 +174,12 @@ selector, status naming each with its pin
 
 #### Scenario: A selector added locally
 
-- **WHEN** the same test reads a local selector of `match = { repository = "/r" }` with `stream = "nightly"` and `[streams.nightly] agents = 1`, over a managed layer with no selector of that match
+- **WHEN** the same test reads a local selector of `match = { repository = "/r" }` with `stream = "nightly"` and `[streams.nightly] max_agents = 1`, over a managed layer with no selector of that match
 - **THEN** the local layer is taken, and a chore of `/r` runs in `nightly`, from `host-repository`
 
 #### Scenario: The selectors pinned
 
-- **WHEN** the unit test `selectors_pinned` reads a managed layer pinning `"selectors"` with a selector of `match = { kind = "fix" }` and `stream = "work"`, and a local layer giving that selector `stream = "personal"` and `[streams.work] agents = 3`
+- **WHEN** the unit test `selectors_pinned` reads a managed layer pinning `"selectors"` with a selector of `match = { kind = "fix" }` and `stream = "work"`, and a local layer giving that selector `stream = "personal"` and `[streams.work] max_agents = 3`
 - **THEN** `work`'s three agents are taken, the selector is passed over, a fix is given `work` from the managed layer, and status names the selector `{ kind = "fix" }` with the pin
 
 #### Scenario: Local selectors at fault

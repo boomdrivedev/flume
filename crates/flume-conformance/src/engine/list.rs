@@ -695,13 +695,7 @@ fn a_streams_sessions_for_its_kinds_and_stages(_: &()) -> Outcome {
         "work",
         "release",
         Some(KindSessions {
-            stages: BTreeMap::from([(
-                "review".to_string(),
-                StageSession {
-                    session: design(),
-                    ..StageSession::default()
-                },
-            )]),
+            stages: BTreeMap::from([("review".to_string(), StageSession { session: design() })]),
             ..KindSessions::default()
         }),
     );

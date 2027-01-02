@@ -10716,7 +10716,7 @@ mod tests {
                 "<set>",
                 ConfigLayer::Managed,
             ),
-            value("streams.work.agents", "3", ConfigLayer::Local),
+            value("streams.work.max_agents", "3", ConfigLayer::Local),
             value("streams.work.pool", "\"work\"", ConfigLayer::Managed),
             value("streams.work.priority", "30", ConfigLayer::Local),
         ];
@@ -10733,7 +10733,7 @@ mod tests {
             }),
             vec![
                 "  the host's local layer is taken, setting:".to_string(),
-                "    streams.work.agents = 3".to_string(),
+                "    streams.work.max_agents = 3".to_string(),
                 "    streams.work.priority = 30".to_string(),
                 "    streams.work.bound passed over: the managed layer pins streams.work"
                     .to_string(),

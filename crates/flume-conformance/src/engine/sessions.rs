@@ -10,8 +10,8 @@
 //! (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 //! A launch names a session for every stage or one, before its stream's,
 //! and no other layer gives one. A stream's table for a kind or a stage
-//! holding another key, or naming a session another stream's agents open
-//! in by that stream's word, refuses the starts that read it, every other
+//! naming a session another stream's agents open in by that stream's word
+//! refuses the starts that read it, every other
 //! start running; the place keeps its stream's room and shares. Status
 //! gives each agent's session and each stream's with where it came from,
 //! each session a stream names for its kinds and stages with each one's
@@ -23,7 +23,6 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
 use flume_seams::*;
-use std::collections::BTreeMap;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -133,14 +132,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_the_kind_does_not_hold,
         },
         Scenario {
-            name: "sessions: a stream's table for a kind holding another key refuses that kind's starts on that stream alone, naming the table and the key, until it is mended",
+            name: "sessions: a stream's session for a kind that is another stream's own refuses that kind's starts on that stream alone, naming the table and its session, until it is mended",
             cites: &["S107", "4", "199"],
-            run: a_tables_other_key,
+            run: a_kinds_session_that_is_another_streams_mended,
         },
         Scenario {
-            name: "sessions: a stream's table for a stage holding another key refuses that stage's start, naming the table and the key, and the stages before it start",
+            name: "sessions: a stream's session for a stage that is another stream's own refuses that stage's start, naming the table and its session, and the stages before it start",
             cites: &["4", "182", "199"],
-            run: a_stages_tables_other_key,
+            run: a_stages_session_that_is_another_streams,
         },
         Scenario {
             name: "sessions: a stream's session for a kind that is another stream's own refuses the kind's starts naming both streams and the session, and the stream's other starts run",
@@ -163,9 +162,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: room_and_shares_unchanged,
         },
         Scenario {
-            name: "sessions: a stage waiting for room whose stream's table for its kind comes to hold another key is refused at the next settle, whatever room its stream has",
+            name: "sessions: a stage waiting for room whose stream comes to name another stream's session for its kind is refused at the next settle, whatever room its stream has",
             cites: &["4", "70", "199"],
-            run: a_waiting_stage_whose_table_comes_to_hold_another_key,
+            run: a_waiting_stage_whose_kinds_session_becomes_another_streams,
         },
     ]
 }
@@ -562,14 +561,13 @@ fn stream_status(
 fn the_sessions_a_stream_names_for_its_kinds_and_stages(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     named(
         &world,
         "work",
         "release",
         None,
         &[("review", "work-design")],
-        &[],
     );
     world.host.set_value(
         "streams.work.kinds.research.session",
@@ -675,21 +673,13 @@ fn the_tables_at_fault_in_status(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
     two_streams(&world);
-    named(
-        &world,
-        "work",
-        "research",
-        Some("work-design"),
-        &[],
-        &["pool"],
-    );
+    named(&world, "work", "research", Some("personal"), &[]);
     named(
         &world,
         "work",
         "release",
         Some("work-release"),
         &[("review", "personal")],
-        &[],
     );
     let research = placed_on(&world, "work", "research", "one", Settings::default())?;
     let (work, json) = stream_status(&world, "work")?;
@@ -718,8 +708,8 @@ fn the_tables_at_fault_in_status(_: &()) -> Outcome {
         "the research table's fault and the refusal of its start"
     );
     ensure!(
-        words.contains("streams.work.kinds.research.pool"),
-        "the research table's fault names not the table and the key: {words}"
+        words.contains("streams.work.kinds.research.session"),
+        "the research table's fault names not the table and its session: {words}"
     );
     let names: Vec<&str> = work
         .sessions
@@ -728,7 +718,7 @@ fn the_tables_at_fault_in_status(_: &()) -> Outcome {
         .collect();
     ensure_eq!(
         names,
-        vec!["personal", "work-design", "work-release"],
+        vec!["personal", "work-release"],
         "the sessions the stream work names, each at fault or not"
     );
     ensure_eq!(
@@ -773,14 +763,13 @@ fn kinds_of_the_repository(world: &World) {
 }
 
 /// The stream `stream`'s table for `kind`: `session`, each stage's
-/// session by its name, and the table's other keys.
+/// session by its name.
 pub(super) fn named(
     world: &World,
     stream: &str,
     kind: &str,
     session: Option<&str>,
     stages: &[(&str, &str)],
-    unknown: &[&str],
 ) {
     world.host.set_kind_sessions(
         stream,
@@ -794,12 +783,10 @@ pub(super) fn named(
                         (*stage).to_string(),
                         StageSession {
                             session: Some((*session).to_string()),
-                            unknown: vec![],
                         },
                     )
                 })
                 .collect(),
-            unknown: unknown.iter().map(|key| (*key).to_string()).collect(),
         }),
     );
 }
@@ -871,7 +858,7 @@ fn refused_with(world: &World, id: &PlaceId, stage: &str) -> Result<String, Stri
 fn a_kinds_session(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     placed_on(&world, "work", "research", "one", Settings::default())?;
     placed_on(&world, "work", "change", "two", Settings::default())?;
     let fix = fix_on(&world, Some("work"), "three")?;
@@ -915,7 +902,6 @@ fn a_stages_session(_: &()) -> Outcome {
         "release",
         None,
         &[("review", "work-review")],
-        &[],
     );
     placed_on(&world, "work", "release", "one", Settings::default())?;
     delivered(&world, "release", "one", "build");
@@ -948,7 +934,6 @@ fn a_stages_session_before_its_kinds(_: &()) -> Outcome {
         "release",
         Some("work-release"),
         &[("review", "work-review")],
-        &[],
     );
     placed_on(&world, "work", "release", "one", Settings::default())?;
     delivered(&world, "release", "one", "build");
@@ -976,7 +961,7 @@ fn another_streams_word(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
     two_streams(&world);
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     placed_on(&world, "personal", "research", "one", Settings::default())?;
     ensure_eq!(
         opened(&world, "research", "one", "explore"),
@@ -994,10 +979,10 @@ fn another_streams_word(_: &()) -> Outcome {
 fn a_kinds_session_changed_between_starts(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     let id = placed_on(&world, "work", "research", "one", Settings::default())?;
     world.settle(&id);
-    named(&world, "work", "research", Some("work-research"), &[], &[]);
+    named(&world, "work", "research", Some("work-research"), &[]);
     world.settle(&id);
     ensure_eq!(
         opened(&world, "research", "one", "explore"),
@@ -1039,7 +1024,7 @@ fn in_session(session: &str) -> Settings {
 fn a_launchs_session_over_the_streams_word_for_a_kind(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     placed_on(&world, "work", "research", "one", in_session("review"))?;
     delivered(&world, "research", "one", "explore");
     for stage in ["explore", "write"] {
@@ -1066,7 +1051,6 @@ fn a_launchs_session_over_the_streams_word_for_a_stage(_: &()) -> Outcome {
         "release",
         None,
         &[("review", "work-review")],
-        &[],
     );
     placed_on(&world, "work", "release", "one", in_session("elsewhere"))?;
     delivered(&world, "release", "one", "build");
@@ -1089,7 +1073,7 @@ fn a_launchs_session_over_the_streams_word_for_a_stage(_: &()) -> Outcome {
 fn a_pane_before_the_streams_word_for_a_kind(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
-    named(&world, "work", "inquiry", Some("work-design"), &[], &[]);
+    named(&world, "work", "inquiry", Some("work-design"), &[]);
     let mut inquiry = Launch {
         stream: Some("work".into()),
         ..launch("inquiry", "one", Some("x"))
@@ -1125,7 +1109,7 @@ fn a_pane_before_the_streams_word_for_a_kind(_: &()) -> Outcome {
 
 fn a_kind_no_place_runs(_: &()) -> Outcome {
     let world = World::new();
-    named(&world, "work", "writeback", Some("x"), &[], &[]);
+    named(&world, "work", "writeback", Some("x"), &[]);
     let id = placed_on(&world, "work", "change", "one", Settings::default())?;
     world.settle(&id);
     ensure_eq!(
@@ -1143,7 +1127,7 @@ fn a_kind_no_place_runs(_: &()) -> Outcome {
 
 fn a_stage_the_kind_does_not_hold(_: &()) -> Outcome {
     let world = World::new();
-    named(&world, "work", "change", None, &[("review", "x")], &[]);
+    named(&world, "work", "change", None, &[("review", "x")]);
     let id = placed_on(&world, "work", "change", "one", Settings::default())?;
     world.settle(&id);
     write_change(&world, "one");
@@ -1163,25 +1147,18 @@ fn a_stage_the_kind_does_not_hold(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_tables_other_key(_: &()) -> Outcome {
+fn a_kinds_session_that_is_another_streams_mended(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
     two_streams(&world);
-    named(
-        &world,
-        "work",
-        "research",
-        Some("work-design"),
-        &[],
-        &["label"],
-    );
+    named(&world, "work", "research", Some("personal"), &[]);
     let research = placed_on(&world, "work", "research", "one", Settings::default())?;
     let change = placed_on(&world, "work", "change", "two", Settings::default())?;
     placed_on(&world, "personal", "research", "three", Settings::default())?;
     let words = refused_with(&world, &research, "explore")?;
     ensure!(
-        words.contains("streams.work.kinds.research.label"),
-        "the refusal names not the table and the key: {words}"
+        words.contains("streams.work.kinds.research.session"),
+        "the refusal names not the table and its session: {words}"
     );
     ensure_eq!(
         opened(&world, "research", "one", "explore"),
@@ -1205,7 +1182,7 @@ fn a_tables_other_key(_: &()) -> Outcome {
         session("personal"),
         "the research place's agent on personal"
     );
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     let retried = world
         .engine
         .retry(&research, Retry::Stage("explore".into()), None, false);
@@ -1227,23 +1204,11 @@ fn a_tables_other_key(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_stages_tables_other_key(_: &()) -> Outcome {
+fn a_stages_session_that_is_another_streams(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
-    world.host.set_kind_sessions(
-        "work",
-        "release",
-        Some(KindSessions {
-            stages: BTreeMap::from([(
-                "review".to_string(),
-                StageSession {
-                    session: Some("work-review".into()),
-                    unknown: vec!["pool".into()],
-                },
-            )]),
-            ..KindSessions::default()
-        }),
-    );
+    two_streams(&world);
+    named(&world, "work", "release", None, &[("review", "personal")]);
     let id = placed_on(&world, "work", "release", "one", Settings::default())?;
     ensure_eq!(
         opened(&world, "release", "one", "build"),
@@ -1253,8 +1218,8 @@ fn a_stages_tables_other_key(_: &()) -> Outcome {
     delivered(&world, "release", "one", "build");
     let words = refused_with(&world, &id, "review")?;
     ensure!(
-        words.contains("streams.work.kinds.release.stages.review.pool"),
-        "the refusal names not the table and the key: {words}"
+        words.contains("streams.work.kinds.release.stages.review.session"),
+        "the refusal names not the table and its session: {words}"
     );
     ensure_eq!(
         opened(&world, "release", "one", "review"),
@@ -1276,7 +1241,7 @@ fn another_streams_own_session(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
     two_streams(&world);
-    named(&world, "work", "research", Some("personal"), &[], &[]);
+    named(&world, "work", "research", Some("personal"), &[]);
     let research = placed_on(&world, "work", "research", "one", Settings::default())?;
     let fix = fix_on(&world, Some("work"), "two")?;
     let words = refused_with(&world, &research, "explore")?;
@@ -1301,7 +1266,7 @@ fn two_streams_naming_one_session_for_a_kind(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
     for stream in ["work", "personal"] {
-        named(&world, stream, "research", Some("design"), &[], &[]);
+        named(&world, stream, "research", Some("design"), &[]);
     }
     for (stream, name) in [("work", "one"), ("personal", "two")] {
         let id = placed_on(&world, stream, "research", name, Settings::default())?;
@@ -1323,7 +1288,7 @@ fn a_streams_own_session_named_for_a_kind(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
     world.host.set_stream_session("work", Some("office"));
-    named(&world, "work", "research", Some("office"), &[], &[]);
+    named(&world, "work", "research", Some("office"), &[]);
     placed_on(&world, "work", "research", "one", Settings::default())?;
     ensure_eq!(
         opened(&world, "research", "one", "explore"),
@@ -1355,7 +1320,7 @@ fn room_and_shares_unchanged(_: &()) -> Outcome {
             ..Stream::default()
         }),
     );
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    named(&world, "work", "research", Some("work-design"), &[]);
     let research = placed_on(&world, "work", "research", "one", Settings::default())?;
     let fix = placed_on(&world, "work", "fix", "two", Settings::default())?;
     let chore = placed_on(&world, "work", "chore", "three", Settings::default())?;
@@ -1410,7 +1375,7 @@ fn room_and_shares_unchanged(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_waiting_stage_whose_table_comes_to_hold_another_key(_: &()) -> Outcome {
+fn a_waiting_stage_whose_kinds_session_becomes_another_streams(_: &()) -> Outcome {
     let world = World::new();
     kinds_of_the_repository(&world);
     world.host.set_stream(
@@ -1420,7 +1385,8 @@ fn a_waiting_stage_whose_table_comes_to_hold_another_key(_: &()) -> Outcome {
             ..Stream::default()
         }),
     );
-    named(&world, "work", "research", Some("work-design"), &[], &[]);
+    world.host.set_stream("personal", Some(Stream::default()));
+    named(&world, "work", "research", Some("work-design"), &[]);
     let fix = fix_on(&world, Some("work"), "one")?;
     let research = placed_on(&world, "work", "research", "two", Settings::default())?;
     ensure_eq!(
@@ -1428,19 +1394,12 @@ fn a_waiting_stage_whose_table_comes_to_hold_another_key(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "the research place behind the fix"
     );
-    named(
-        &world,
-        "work",
-        "research",
-        Some("work-design"),
-        &[],
-        &["label"],
-    );
+    named(&world, "work", "research", Some("personal"), &[]);
     world.engine().settle(None);
     let words = refused_with(&world, &research, "explore")?;
     ensure!(
-        words.contains("streams.work.kinds.research.label"),
-        "the refusal names not the table and the key: {words}"
+        words.contains("streams.work.kinds.research.session"),
+        "the refusal names not the table and its session: {words}"
     );
     ensure_eq!(
         world.terminal.opened_at(&fix),

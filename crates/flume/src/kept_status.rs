@@ -1952,7 +1952,7 @@ pub(crate) mod tests {
             std::fs::write(&file, "agents = ").unwrap();
             let wrong = stamp();
             assert_eq!(wrong.moved(&none), host, "made");
-            std::fs::write(&file, "[streams.work]\nagents = 3\n").unwrap();
+            std::fs::write(&file, "[streams.work]\nmax_agents = 3\n").unwrap();
             let right = stamp();
             assert_eq!(right.moved(&wrong), host, "mended");
             assert_eq!(stamp().moved(&right), BTreeSet::new(), "as it was");

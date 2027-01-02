@@ -2,8 +2,7 @@
 # to nix/tests/files/every-key.toml and read whole by flume's own reader of
 # the host's configuration. It sets
 # host.multiplexer and neither host.terminal nor a stream's points or
-# pace, which the module does not declare, and one key no declaration
-# names that flume's reader passes over. Each place's stream and label
+# pace, which the module does not declare. Each place's stream and label
 # are given by `selectors`, a repository by its address and by its
 # folder under `~`, and no kind's or repository's table gives either. Every value is one flume reads
 # without a fault: `printed` where a multiplexer or a terminal app is
@@ -12,14 +11,14 @@
 # one attribute, and `[set]` with its version and two tools.
 {
   host = {
-    agents = 8;
+    max_agents = 8;
     ends_expire = "48h";
     max_settles = 4;
     multiplexer = "printed";
     pool = "work";
     terminal_app = "printed";
     view = "terminal";
-    pin = [ "streams.work.agents" ];
+    pin = [ "streams.work.max_agents" ];
     clones = "~/.local/share/boomdrive/repositories";
     main_checkouts = "~/Code";
     fetcher = "sluice";
@@ -33,7 +32,7 @@
 
   streams = {
     work = {
-      agents = 5;
+      max_agents = 5;
       priority = 10;
       pool = "work";
       threshold = 60;
@@ -66,7 +65,7 @@
         name = "work-1";
         program = "scribe";
         env.SCRIBE_HOME = "$HOME/.scribe-work-1";
-        agents = 4;
+        max_agents = 4;
       }
       {
         name = "work-2";
@@ -146,12 +145,10 @@
           mode.scribe = "ask-first";
         };
       };
-      # No declaration names it, and flume's reader passes over it.
-      undeclared = "passes as written";
     };
   };
 
-  repos = {
+  repositories = {
     "acme/acme" = {
       agents.effort = "medium";
       kinds.fix.agents = {

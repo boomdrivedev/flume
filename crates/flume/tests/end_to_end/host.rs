@@ -884,7 +884,7 @@ fn the_bound_the_configuration_states() {
         None
     );
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, "[host]\nagents = 2\n").unwrap();
+    std::fs::write(&file, "[host]\nmax_agents = 2\n").unwrap();
     let config = HostConfig::read(&file).unwrap();
     assert_eq!(host(&scratch, config.clone()).bound(), Some(2));
     assert_eq!(
@@ -982,7 +982,7 @@ fn no_sources_directory() {
     let file = scratch.path("config/flume/config.toml");
     assert_eq!(sources(&scratch, &file), BTreeMap::new());
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, "[host]\nagents = 2\n").unwrap();
+    std::fs::write(&file, "[host]\nmax_agents = 2\n").unwrap();
     let config = HostConfig::read(&file).unwrap();
     assert_eq!(config.agents, Some(2));
     assert_eq!(host(&scratch, config).sources(), BTreeMap::new());
@@ -998,7 +998,7 @@ fn each_fault_is_its_sources_own() {
     // no fault of the file's.
     let scratch = Scratch::new("source-faults");
     let (file, dir) = configuration(&scratch);
-    std::fs::write(&file, "[host]\nagents = 3\n").unwrap();
+    std::fs::write(&file, "[host]\nmax_agents = 3\n").unwrap();
     let given = "kinds_dir = \"/srv/kinds/x\"\n";
     for (name, text) in [
         ("acme", "kinds_dir = \"/srv/kinds/acme\"\n"),
@@ -1085,6 +1085,78 @@ fn a_sources_directory_that_cannot_be_listed_fails_the_configuration() {
 }
 
 #[test]
+fn a_sources_unknown_key_names_the_closest() {
+    // Each key that flume does not know named, with the closest that a
+    // source's file takes where one is close
+    // (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    let scratch = Scratch::new("sources-key");
+    let (file, dir) = configuration(&scratch);
+    std::fs::write(
+        dir.join("acme.toml"),
+        "kind_dir = \"/opt/kinds/acme\"\ncolour = 3\n",
+    )
+    .unwrap();
+    let read = sources(&scratch, &file);
+    let HostSourceRead::CouldNotRead { reason } = &read["acme"].read else {
+        panic!("the source read: {read:?}");
+    };
+    for words in [
+        "`kind_dir` is no key of a source's file: the closest is `kinds_dir`",
+        "`colour` is no key of a source's file: it takes `kinds_dir` and `roles`",
+    ] {
+        assert!(reason.contains(words), "{reason}");
+    }
+}
+
+/// `flume status` over the command line, on a host whose managed file is
+/// of the old layout: refused naming the file and each key to change.
+#[test]
+fn a_file_of_old_keys_is_refused_whole() {
+    let scratch = Scratch::new("old-keys");
+    let (file, _) = configuration(&scratch);
+    std::fs::write(
+        &file,
+        "[host]\nagents = 6\n[repos.\"acme/web\".agents]\nmodel = \"opus\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(scratch.path("state/flume")).unwrap();
+    std::fs::create_dir_all(scratch.path("home")).unwrap();
+    let user = resident::user_scratch();
+    let flume = |words: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_flume"));
+        command
+            .args(words)
+            .current_dir(&scratch.root)
+            .env(resident::USER_SCRATCH, &user)
+            .env("HOME", scratch.path("home"))
+            .env("XDG_CONFIG_HOME", scratch.path("config"))
+            .env("XDG_STATE_HOME", scratch.path("state"))
+            .env("XDG_DATA_HOME", scratch.path("data"));
+        command
+    };
+    let served = flume_host::FlumeHost::serve(
+        flume(&["host", "--every", flume_host::EVERY]),
+        user.clone(),
+        weir_resident::kit::LIMIT,
+    );
+    let ran = flume(&["status"]).output().unwrap();
+    served.stop();
+    let _ = std::fs::remove_dir_all(&user);
+    let words = format!(
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    for named in [
+        file.to_str().unwrap(),
+        "[host] agents is now max_agents",
+        "[repos.\"acme/web\"] is now [repositories.\"acme/web\"]",
+    ] {
+        assert!(words.contains(named), "{named}: {words}");
+    }
+}
+
+#[test]
 fn the_local_layer_declares_no_source() {
     // The sources are the managed layer's, read from `sources/` beside
     // `config.toml` whether the local layer is taken or not, and a local
@@ -1093,11 +1165,11 @@ fn the_local_layer_declares_no_source() {
     let scratch = Scratch::new("local-sources");
     let (managed, dir) = configuration(&scratch);
     let local = scratch.path("config/flume/config.local.toml");
-    std::fs::write(&managed, "[host]\nagents = 8\n").unwrap();
+    std::fs::write(&managed, "[host]\nmax_agents = 8\n").unwrap();
     std::fs::write(dir.join("acme.toml"), "kinds_dir = \"/srv/kinds/acme\"\n").unwrap();
     let declared = |config: &HostConfig| config.sources.keys().cloned().collect::<Vec<_>>();
 
-    std::fs::write(&local, "[streams.work]\nagents = 3\n").unwrap();
+    std::fs::write(&local, "[streams.work]\nmax_agents = 3\n").unwrap();
     let taken = HostConfig::read_layers(&managed, &local).expect("the configuration read");
     assert_eq!(taken.configuration.local, LocalLayer::Taken);
     assert_eq!(declared(&taken), ["acme"]);
@@ -1884,8 +1956,8 @@ fn the_host_reads_both_layers_and_writes_neither() {
     let local = dir.join("config.local.toml");
     std::fs::write(
         &managed,
-        "[host]\nagents = 8\npin = [\"streams.work.session\"]\n\
-         [streams.work]\nagents = 6\npool = \"work\"\n\
+        "[host]\nmax_agents = 8\npin = [\"streams.work.session\"]\n\
+         [streams.work]\nmax_agents = 6\npool = \"work\"\n\
          [pools.work]\nstrategy = \"fill-first\"\n\
          accounts = [{ name = \"w\", program = \"agent\", env = { AGENT_HOME = \"~/.agent-w\" } }]\n\
          [[selectors]]\nmatch = { kind = \"fix\" }\nlabel = \"construction\"\n",
@@ -1908,7 +1980,7 @@ fn the_host_reads_both_layers_and_writes_neither() {
 
     std::fs::write(
         &local,
-        "[streams.work]\nagents = 3\npriority = 30\nsession = \"office\"\n\
+        "[streams.work]\nmax_agents = 3\npriority = 30\nsession = \"office\"\n\
          [[selectors]]\nmatch = { kind = \"fix\" }\nlabel = \"operation\"\n",
     )
     .unwrap();
@@ -1931,7 +2003,7 @@ fn the_host_reads_both_layers_and_writes_neither() {
         )
     );
     assert_eq!(
-        value(&answer, "streams.work.agents"),
+        value(&answer, "streams.work.max_agents"),
         (serde_json::json!("3"), serde_json::json!("local"))
     );
     assert_eq!(
@@ -1958,7 +2030,7 @@ fn the_host_reads_both_layers_and_writes_neither() {
 
     std::fs::write(
         &local,
-        "[streams.work]\nagents = 3\n\
+        "[streams.work]\nmax_agents = 3\n\
          [pools.work]\nstrategy = \"least-busy\"\naccounts = [{ name = \"l\", program = \"agent\" }]\n",
     )
     .unwrap();
@@ -1971,7 +2043,7 @@ fn the_host_reads_both_layers_and_writes_neither() {
     assert_eq!(answer["streams"]["work"]["agents"], 6);
     assert_eq!(answer["label"]["name"], "construction");
     assert_eq!(
-        value(&answer, "streams.work.agents"),
+        value(&answer, "streams.work.max_agents"),
         (serde_json::json!("6"), serde_json::json!("managed"))
     );
     assert_eq!((as_it_stands(&managed), as_it_stands(&local)), before);

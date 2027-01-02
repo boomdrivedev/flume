@@ -20,13 +20,13 @@ every stream's agents together (70, 143, C.7).
 
 #### Scenario: Two streams declared
 
-- **WHEN** the host's configuration gives `[host] agents = 8`, `[streams.work]` with `agents = 5`, `priority = 10` and `pool = "work"`, and `[streams.personal]` with `agents = 3`
+- **WHEN** the host's configuration gives `[host] max_agents = 8`, `[streams.work]` with `max_agents = 5`, `priority = 10` and `pool = "work"`, and `[streams.personal]` with `max_agents = 3`
 - **THEN** the host reads three streams, `work`, `personal` and `default`, `personal` at priority zero and `default` bounded by the host's eight alone (143, C.7)
 
 #### Scenario: No streams
 
 - **WHEN** the host's configuration declares no stream
-- **THEN** every place runs in `default`, bounded by `[host] agents` alone (70)
+- **THEN** every place runs in `default`, bounded by `[host] max_agents` alone (70)
 
 ### Requirement: Status gives each place's stream and each stream's queue
 
@@ -56,13 +56,15 @@ no title its name (105, 143, 186, 190, C.7).
 
 `multiplexer` and `terminal_app` SHALL be names and `title` a text, and
 `view` SHALL be `terminal` or `app`, any other value refusing the
-configuration; `[host] terminal` SHALL be read as `[host] multiplexer`,
-a `[host]` giving both refused naming both (186, 190, C.7).
+configuration; `[host] terminal`, the older name of `[host]
+multiplexer`, SHALL refuse the configuration naming `multiplexer`
+(186, 190, C.7;
+`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
 
 #### Scenario: The word written before
 
 - **WHEN** the host's configuration gives `[host] terminal = "herdr"`, and then `[host] terminal = "herdr"` and `multiplexer = "printed"` together
-- **THEN** the first reads the host's multiplexer `herdr`, and the second is refused naming `terminal` and `multiplexer` (C.7)
+- **THEN** each is refused as `[host] terminal is now multiplexer` (C.7)
 
 #### Scenario: A view no word names
 
@@ -109,8 +111,8 @@ key (70, 143, C.7).
 
 #### Scenario: A host's bound of zero
 
-- **WHEN** the managed layer gives `[host] agents = 0`
-- **THEN** reading the configuration is refused naming `[host] agents` and that it is a whole number from 1 (70, C.7)
+- **WHEN** the managed layer gives `[host] max_agents = 0`
+- **THEN** reading the configuration is refused naming `[host] max_agents` and that it is a whole number from 1 (70, C.7)
 
 ### Requirement: Each attached drive has a stream of its own
 
@@ -145,7 +147,7 @@ the stream
 
 #### Scenario: A drive's stream that the host does not declare
 
-- **WHEN** the engine scenario `a_drives_stream_takes_the_hosts_settings` gives `[host] agents = 4` and `pool = "work"`, attaches the host to `drv-a`, named `vpp`, and launches a fix naming `drv-a`
+- **WHEN** the engine scenario `a_drives_stream_takes_the_hosts_settings` gives `[host] max_agents = 4` and `pool = "work"`, attaches the host to `drv-a`, named `vpp`, and launches a fix naming `drv-a`
 - **THEN** its agent opens in the session `vpp`, from `stream-name`, on an account of `work`, and status gives `vpp` at priority zero with no bound of its own, its multiplexer from `host` and its title `vpp` from `stream-name`
 
 #### Scenario: Drives of any name
@@ -155,7 +157,7 @@ the stream
 
 #### Scenario: The host declares the drive's stream
 
-- **WHEN** the engine scenario `a_declared_drives_stream_keeps_its_settings` declares `[streams.vpp]` with `agents = 1`, attaches the host to `drv-a`, named `vpp`, and launches two fixes naming `drv-a`
+- **WHEN** the engine scenario `a_declared_drives_stream_keeps_its_settings` declares `[streams.vpp]` with `max_agents = 1`, attaches the host to `drv-a`, named `vpp`, and launches two fixes naming `drv-a`
 - **THEN** both fixes run in `vpp`, from `drive`, one agent runs, and the other fix waits on the host naming `vpp`'s bound of one
 
 ### Requirement: A drive given another name keeps its running sessions

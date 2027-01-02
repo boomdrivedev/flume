@@ -9,10 +9,8 @@
 //! starts first, whatever the priorities, and a stage starts only while
 //! its stream's room passes what the stream's other labels hold reserved
 //! and do not use; no agent is ended for what a label is owed. A stream
-//! whose labels are owed more than its bound, whose label holds more
-//! reserved than it is owed, or whose label's table holds any key but
-//! `owed` and `reserved`, `reserve` and `keep_free` among them, starts no
-//! stage, each refused naming why
+//! whose labels are owed more than its bound, or whose label holds more
+//! reserved than it is owed, starts no stage, each refused naming why
 //! (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 
 use super::settling::{construct_begun, write_change};
@@ -58,21 +56,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "labels: what a label is owed, set by the local layer's streams.work.labels.operation.owed, is held from the next start",
             cites: &["181", "S85"],
             run: what_a_label_is_owed_set_locally,
-        },
-        Scenario {
-            name: "labels: a pool in a label's table refuses each start of its stream, naming the key",
-            cites: &["182", "4", "S85"],
-            run: a_pool_in_a_labels_table,
-        },
-        Scenario {
-            name: "labels: a label's table naming reserve refuses each start of its stream, naming the key, and the label is owed nothing",
-            cites: &["181", "182", "4"],
-            run: a_labels_table_naming_reserve,
-        },
-        Scenario {
-            name: "labels: a label's table naming keep_free refuses each start of its stream, naming the key, and the label holds nothing reserved",
-            cites: &["181", "182", "4"],
-            run: a_labels_table_naming_keep_free,
         },
         Scenario {
             name: "labels: labels owed past their stream's bound refuse each start of the stream, naming the stream, what its labels are owed and its bound",
@@ -137,7 +120,6 @@ pub fn shared(world: &World, stream: &str, agents: Option<u32>, shares: &[(&str,
                         Share {
                             owed: *owed,
                             reserved: *reserved,
-                            unknown: vec![],
                         },
                     )
                 })
@@ -595,86 +577,6 @@ fn fix_refused(world: &World) -> Result<String, String> {
         .refused_setting
         .clone()
         .ok_or_else(|| "the refusal gives no words".to_string())
-}
-
-fn a_pool_in_a_labels_table(_: &()) -> Outcome {
-    let world = World::new();
-    world.host.set_share(
-        "work",
-        "operation",
-        Some(Share {
-            owed: 1,
-            reserved: 0,
-            unknown: vec!["pool".into()],
-        }),
-    );
-    let words = fix_refused(&world)?;
-    ensure!(
-        words.contains("streams.work.labels.operation.pool"),
-        "the refusal names not the key: {words}"
-    );
-    Ok(())
-}
-
-/// The label `label` of the stream `work` as status gives it.
-fn label_in_status(world: &World, label: &str) -> Result<LabelStatus, String> {
-    host(world)?
-        .streams
-        .into_iter()
-        .find(|stream| stream.name == "work")
-        .ok_or("status gives no stream work")?
-        .labels
-        .into_iter()
-        .find(|status| status.name == label)
-        .ok_or_else(|| format!("status gives work no label {label}"))
-}
-
-fn a_labels_table_naming_reserve(_: &()) -> Outcome {
-    let world = World::new();
-    world.host.set_share(
-        "work",
-        "operation",
-        Some(Share {
-            owed: 0,
-            reserved: 0,
-            unknown: vec!["reserve".into()],
-        }),
-    );
-    let words = fix_refused(&world)?;
-    ensure!(
-        words.contains("streams.work.labels.operation.reserve"),
-        "the refusal names not the key: {words}"
-    );
-    ensure_eq!(
-        label_in_status(&world, "operation")?.owed,
-        0,
-        "what operation is owed"
-    );
-    Ok(())
-}
-
-fn a_labels_table_naming_keep_free(_: &()) -> Outcome {
-    let world = World::new();
-    world.host.set_share(
-        "work",
-        "operation",
-        Some(Share {
-            owed: 2,
-            reserved: 0,
-            unknown: vec!["keep_free".into()],
-        }),
-    );
-    let words = fix_refused(&world)?;
-    ensure!(
-        words.contains("streams.work.labels.operation.keep_free"),
-        "the refusal names not the key: {words}"
-    );
-    ensure_eq!(
-        label_in_status(&world, "operation")?.reserved,
-        0,
-        "what operation holds reserved"
-    );
-    Ok(())
 }
 
 fn owed_past_the_bound(_: &()) -> Outcome {

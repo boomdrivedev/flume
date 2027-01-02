@@ -93,7 +93,7 @@ Import `flume.darwinModules.default` on nix-darwin, or
     enable = true;
     settings = {
       host = {
-        agents = 4;
+        max_agents = 4;
         multiplexer = "herdr";
       };
       pools.work = {
@@ -185,9 +185,9 @@ part of it is optional:
 [host]
 # The bound on agents running at once, every caller's counted together;
 # with none, every stage starts at once.
-agents = 4
+max_agents = 4
 # Where agents run: "herdr", or "printed" for a command flume prints.
-terminal = "herdr"
+multiplexer = "herdr"
 ```
 
 flume keeps its state under `$XDG_STATE_HOME/flume`,
@@ -306,7 +306,7 @@ Its manifest names no version of flume's: herdr lists it as
 `unversioned`.
 
 It needs `flume` and `jq` on the `PATH` herdr's server runs with, and
-`terminal = "herdr"` under `[host]`. It keeps no process and runs no
+`multiplexer = "herdr"` under `[host]`. It keeps no process and runs no
 settle. It brings:
 
 - **a startup**, run by herdr once as each server starts, which writes

@@ -17,15 +17,15 @@ plugin = "review"
 run = ["claims", "print"]
 
 [host]
-agents = 8
 clones = "~/.local/share/boomdrive/repositories"
 ends_expire = "48h"
 fetcher = "sluice"
 inbox = "millpond"
 main_checkouts = "~/Code"
+max_agents = 8
 max_settles = 4
 multiplexer = "printed"
-pin = ["streams.work.agents"]
+pin = ["streams.work.max_agents"]
 pool = "work"
 sources = ["drv-a"]
 terminal_app = "printed"
@@ -33,9 +33,6 @@ view = "terminal"
 
 [host.kinds]
 only = ["flume/fix", "timber/apply"]
-
-[kinds.change]
-undeclared = "passes as written"
 
 [kinds.change.agents]
 effort = "high"
@@ -78,7 +75,7 @@ strategy = "most-left"
 threshold = 90
 
 [[pools.work.accounts]]
-agents = 4
+max_agents = 4
 name = "work-1"
 program = "scribe"
 
@@ -92,13 +89,13 @@ program = "scribe"
 [pools.work.accounts.env]
 SCRIBE_HOME = "~/.scribe-work-2"
 
-[repos."acme/acme".agents]
+[repositories."acme/acme".agents]
 effort = "medium"
 
-[repos."acme/acme".kinds.fix.agents]
+[repositories."acme/acme".kinds.fix.agents]
 effort = "low"
 
-[repos."acme/acme".kinds.fix.agents.stages.code]
+[repositories."acme/acme".kinds.fix.agents.stages.code]
 model = "sonnet"
 
 [[selectors]]
@@ -144,7 +141,7 @@ sluice = "0.125.0"
 [streams.personal]
 
 [streams.work]
-agents = 5
+max_agents = 5
 multiplexer = "printed"
 pool = "work"
 priority = 10

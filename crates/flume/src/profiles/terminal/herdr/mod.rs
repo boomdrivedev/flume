@@ -264,7 +264,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The profile's name in the host's configuration, `[host] terminal`.
+/// The profile's name in the host's configuration, `[host] multiplexer`.
 pub const NAME: &str = "herdr";
 
 /// The bound on a herdr call that states none.

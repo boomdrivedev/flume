@@ -213,7 +213,7 @@ fn a_person_amends_a_place_and_status_gives_it() {
     // The place waits for room, so its first agent gets each amendment in
     // its prompt.
     let of = Amended::new("amend-person", None);
-    of.host.configure("[host]\nagents = 1\n");
+    of.host.configure("[host]\nmax_agents = 1\n");
     of.launch("fix", "one");
     of.launch("fix", "two");
     let waits = of.status("fix--two");
