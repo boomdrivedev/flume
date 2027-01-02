@@ -1405,6 +1405,15 @@ change@14's propose prompt SHALL say on one line that a changed requirement of a
 - **WHEN** change@14's three prompts are rendered for a place
 - **THEN** propose holds "A changed requirement of a spec keeps every scenario that it had, and stays under 500 characters." and the other two do not
 
+### Requirement: None of flume's own kinds is a sounding
+
+None of flume's own kinds SHALL be a sounding, and none of their prompts SHALL send a question to one (`the-family-has-no-sounding`).
+
+#### Scenario: The names of the kinds built in
+
+- **WHEN** the test `flumes_own_kinds_are_built_in` reads flume's own kinds
+- **THEN** each is a version of fix, chore or change
+
 ### Requirement: change@14's proposal names each rule that its work must keep
 
 change@14's propose prompt SHALL have its agent name, in the proposal and the design, each rule that the work must keep, as `<name>@<version>` (`a-plan-and-a-brief-name-each-rule-that-their-work-must-keep`). No other prompt SHALL say it.

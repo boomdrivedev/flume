@@ -1974,6 +1974,15 @@ Where a landing place would be submitted, due or by a retry, and the files at it
 - **WHEN** the unit test `a_quiet_subscription_stays_until_its_client_closes_it` has a client subscribe, the answer stays the same for three minutes on a paused clock, and then differs
 - **THEN** the connection stays open, the client gets the new document on it, and flume host ends it once the client closes it
 
+### Requirement: A read of the held state is no change
+
+An event that only says that a file of flume's state folder was opened, read, or closed after a read SHALL count as no change. An event of flume's log, of a lock or of a file of flume's stores SHALL count as none either (`flume-host-answers-status-from-the-status-it-keeps`).
+
+#### Scenario: A read and a write of one file
+
+- **WHEN** the unit test `a_read_of_the_held_state_changes_nothing` gives the watch each event of an open and a read of a place's file, each event that makes, writes, renames or removes it, and a write of flume's log, of a lock and of a store's file
+- **THEN** only the events that make, write, rename or remove the place's file count as a change
+
 ### Requirement: Each change names the parts of the status that it changed
 
 A settle, a commit, a message and a file event in a place's folder SHALL name their place. A change of no place SHALL name the host's part, and one that does not say what it changed SHALL name every part (flume-host-answers-status-from-the-status-it-keeps).
