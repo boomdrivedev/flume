@@ -786,20 +786,6 @@ On a relay that it was offered, a page SHALL ask for one start by the line `{"gi
 - **WHEN** a fix's agent has ended, and an ask comes of a member who does not stand and then of one who does, who asks for the start 1
 - **THEN** the first is refused for `touch`, and the second gets the line with `ended` and then the start's prompt, with no terminal asked
 
-### Requirement: The computer says which asks it takes
-
-The first line of each relay that `flume host` carries SHALL have `takes` beside what it holds: the names of the asks that the computer answers there, `given` and `size`, or `given` alone for a place whose agent has ended. No later line SHALL have it. A page asks only what it names, and a first line without it is an older computer's, which takes neither.
-
-#### Scenario: The first line of a relay
-
-- **WHEN** the unit test `the_first_line_says_what_the_computer_takes` opens a relay with a screen, with a screen past a line's limit and with an ended place's line, and then gives each another line
-- **THEN** the first two say `given` and `size`, the third `given`, and no second line has `takes`
-
-#### Scenario: A page that knows both asks, and an older computer
-
-- **WHEN** such a page reads the first line of an older computer, and then that of this one
-- **THEN** it asks the first for nothing, and gets its answer from the second for each ask
-
 ### Requirement: Neither side ends a relay at the other's newer line
 
 `flume host` SHALL answer a page's line that it does not know with `untyped`, and the relay SHALL go on. It SHALL send a `given` line to a page that asked for it alone, since an older page leaves the relay at a line with none of `screen`, `unread` and `untyped`.

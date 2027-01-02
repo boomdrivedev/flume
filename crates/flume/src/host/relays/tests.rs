@@ -616,9 +616,7 @@ async fn an_older_page_gets_no_line_that_it_does_not_know() {
     let mut open = page.open(&offered);
     let read =
         |line: &Value| older_page_reads(line).unwrap_or_else(|| panic!("it leaves at {line}"));
-    let first = open.line(&mut desk).await;
-    assert!(first["takes"].is_array(), "{first}");
-    assert_eq!(read(&first), "screen");
+    assert_eq!(read(&open.line(&mut desk).await), "screen");
     open.say(&mut desk, json!({ "keys": ["hyper+x"] }));
     assert_eq!(read(&open.line(&mut desk).await), "untyped");
     open.say(&mut desk, json!({ "text": "yes" }));
@@ -645,49 +643,6 @@ async fn an_older_page_gets_no_line_that_it_does_not_know() {
     assert_eq!(read(&open.line(&mut desk).await), "unread");
     open.say(&mut desk, json!({ "text": "yes" }));
     assert_eq!(read(&open.line(&mut desk).await), "untyped");
-}
-
-/// What a page that knows both asks sends on a relay whose first line is
-/// `first`: each that the computer said there that it takes, and no other.
-fn page_asks(first: &Value) -> Vec<Value> {
-    let asks = [
-        ("given", json!({ "given": { "stage": "code", "start": 1 } })),
-        ("size", json!({ "size": { "columns": 120, "rows": 40 } })),
-    ];
-    let takes = first["takes"].as_array().cloned().unwrap_or_default();
-    asks.into_iter()
-        .filter(|(name, _)| takes.contains(&json!(name)))
-        .map(|(_, ask)| ask)
-        .collect()
-}
-
-/// A page asks an older computer neither, whose first line says nothing of
-/// what it takes; and this one both, each of which it answers as itself.
-#[tokio::test]
-async fn a_page_asks_only_a_computer_that_said_it_knows_the_ask() {
-    for first in [
-        flume_core::RelayLine::Screen("> ".into()),
-        flume_core::RelayLine::Unread("slow".into()),
-    ] {
-        let older = serde_json::to_value(first).unwrap();
-        assert!(page_asks(&older).is_empty(), "{older}");
-    }
-
-    let computer = Computer::new();
-    let (place, _) = computer.fix("one");
-    let mut desk = computer.desk();
-    let mut page = Page::new(&relay(1), &place);
-    desk.asked(page.asked.clone());
-    let (_, offered) = frame(&mut desk).await;
-    let mut open = page.open(&offered);
-    let first = open.line(&mut desk).await;
-    let asks = page_asks(&first);
-    assert_eq!(asks.len(), 2, "{first}");
-    for (ask, answer) in asks.into_iter().zip(["given", "screen"]) {
-        open.say(&mut desk, ask);
-        let line = open.line(&mut desk).await;
-        assert!(line.get(answer).is_some(), "{line}");
-    }
 }
 
 /// A computer that meets a line of a page that it does not know, as an older
