@@ -8,5 +8,7 @@
 # Rust client, which flume's drive store takes.
 [toolchain]
 channel = "1.99.1"
-components = ["clippy", "rustfmt"]
+# proto sets up this list alone, without the profile's own components, so they
+# are listed too: a fresh machine has no cargo otherwise.
+components = ["cargo", "clippy", "rust-std", "rustc", "rustfmt"]
 profile = "minimal"

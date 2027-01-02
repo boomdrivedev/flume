@@ -33,8 +33,8 @@ setup = ["devenv", "proto"]
 # A key names a check as a branch requires it, a tag or a task.
 [place]
 "#check-static" = ["hosts"]
-"#check-fast" = ["hosts"]
-"#check-tools" = ["hosts"]
+"#check-fast" = ["forge"]
+"#check-tools" = ["forge"]
 "#check-openspec" = ["hosts"]
 "site:release" = ["forge"]
 
@@ -87,7 +87,11 @@ reviews = 0
 
 # Only the pool has a runner for linux-x64.
 [branches."bolt/*".systems_for]
+"#check-fast" = ["linux-x64"]
+"#check-tools" = ["linux-x64"]
 "site:release" = ["linux-x64"]
 
 [branches.main.systems_for]
+"#check-fast" = ["linux-x64"]
+"#check-tools" = ["linux-x64"]
 "site:release" = ["linux-x64"]
