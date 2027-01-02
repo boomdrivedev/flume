@@ -107,8 +107,17 @@ Where a branch may go and git refuses to delete it, the place SHALL stay held wi
 
 #### Scenario: A branch that git does not delete
 
-- **WHEN** a fix lands, git refuses to delete its branch over several settles with words that hold a token, then with other words, and then deletes it
-- **THEN** status gives each cause in git's words with no token, the log holds one line for each cause, and the settle after git deletes the branch removes the place
+- **WHEN** a fix lands, git refuses to delete its branch over several settles with words that hold a token and then the secret of a start, then with other words that hold the two the other way around, and then deletes it
+- **THEN** status gives each cause in git's words with `<secret>` in place of each of the two, the log holds one line for each cause, and the settle after git deletes the branch removes the place
+
+### Requirement: Each secret in a tool's words is hidden
+
+In a tool's words that flume's log or a status gives, `<secret>` SHALL stand in place of each secret, whatever its kind, the order the secrets stand in and how often each stands there: the secret of a start, and a value with the form of a credential. All else SHALL stay as the tool said it, each path among it. Words in which a secret would still be found SHALL be hidden whole (`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: Secrets of each kind, in each order
+
+- **WHEN** the unit test `each_secret_is_hidden_whatever_its_kind_and_order` gives words that hold a token and a start's secret, and two starts' secrets, each pair in both orders
+- **THEN** no secret is left, the rest stands as it was, and the first secret found is the one that stands first
 
 ### Requirement: Nothing removed while over cannot be read
 

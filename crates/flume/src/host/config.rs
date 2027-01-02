@@ -1262,6 +1262,18 @@ fn unit_at_fault<'a>(
 /// every one of a program's own settings
 /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 fn without_secrets(words: String, path: &[&str], value: &Value) -> String {
+    let mut secrets = vec![];
+    secrets_at(path, value, &mut secrets);
+    // One that holds another goes before it, so that no part of it stays.
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    secrets
+        .iter()
+        .fold(words, |words, secret| words.replace(secret.as_str(), SET))
+}
+
+/// Adds to `secrets` each string of `value`, at `path`, that could be a
+/// secret, as it is and as TOML writes it with its quotes left.
+fn secrets_at(path: &[&str], value: &Value, secrets: &mut Vec<String>) {
     match value {
         Value::String(text) => {
             let own = path
@@ -1269,26 +1281,28 @@ fn without_secrets(words: String, path: &[&str], value: &Value) -> String {
                 .any(|run| run[0] == "programs" && run[2] == "settings");
             let name = path.last().copied().unwrap_or_default();
             if text.is_empty() || !(own || flume_core::shaped_as_credential(name, text)) {
-                return words;
+                return;
             }
-            // As TOML writes it, its quotes left, then as it is.
             let written = value.to_string();
             let written = written.trim_matches(|c| c == '"' || c == '\'');
-            let words = match written.is_empty() {
-                true => words,
-                false => words.replace(written, SET),
-            };
-            words.replace(text.as_str(), SET)
+            if !written.is_empty() {
+                secrets.push(written.to_string());
+            }
+            secrets.push(text.clone());
         }
-        Value::Array(items) => items
-            .iter()
-            .fold(words, |words, item| without_secrets(words, path, item)),
-        Value::Table(table) => table.iter().fold(words, |words, (name, inner)| {
-            let mut at = path.to_vec();
-            at.push(name);
-            without_secrets(words, &at, inner)
-        }),
-        _ => words,
+        Value::Array(items) => {
+            for item in items {
+                secrets_at(path, item, secrets);
+            }
+        }
+        Value::Table(table) => {
+            for (name, inner) in table {
+                let mut at = path.to_vec();
+                at.push(name);
+                secrets_at(&at, inner, secrets);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -6000,6 +6014,26 @@ label = "inception"
             !values.iter().any(|(_, value)| value.contains(".agent-w")),
             "a variable's value in {values:?}"
         );
+    }
+
+    #[test]
+    fn words_give_no_part_of_a_value_that_holds_another() {
+        // Two own settings, one the start of the other, in each order
+        // (no-tool-repeats-a-secret-or-a-private-name).
+        let (short, long) = ("blue-kettle", "blue-kettle-on-the-hob");
+        for (first, second) in [(short, long), (long, short)] {
+            let table: Table =
+                toml::from_str(&format!("a = \"{first}\"\nb = \"{second}\"")).unwrap();
+            let path = ["agents", "programs", "agent", "settings"];
+            assert_eq!(
+                without_secrets(
+                    format!("no {first}, no {second}"),
+                    &path,
+                    &Value::Table(table)
+                ),
+                format!("no {SET}, no {SET}")
+            );
+        }
     }
 
     #[test]

@@ -111,6 +111,38 @@ fn a_secret_is_found_where_it_stands() {
     }
 }
 
+/// tidying's "Secrets of each kind, in each order": the first secret is the
+/// one that stands first, and no secret is left in words for the log or the
+/// status, whatever its kind and the order that the secrets stand or are
+/// known in (no-tool-repeats-a-secret-or-a-private-name).
+#[test]
+fn each_secret_is_hidden_whatever_its_kind_and_order() {
+    let (token, longer) = (token(), format!("{SECRET_OF_A_START}-and-more"));
+    let another = "another-start";
+    let mut known = known();
+    known.secrets = vec![SECRET_OF_A_START.into(), another.into(), longer.clone()];
+    for secrets in [
+        [token.as_str(), SECRET_OF_A_START],
+        [SECRET_OF_A_START, token.as_str()],
+        [another, SECRET_OF_A_START],
+        [SECRET_OF_A_START, another],
+        [longer.as_str(), token.as_str()],
+        [token.as_str(), longer.as_str()],
+    ] {
+        let [first, second] = secrets;
+        let words = format!("held at /srv/x by {first} and {second}, twice {first}");
+        let at = "held at /srv/x by ".len();
+        let found = Some((at, at + first.len()));
+        assert_eq!(secret_in(&words, &known), found, "{words}");
+        assert_eq!(sure_secret_in(&words, &known), found, "{words}");
+        assert_eq!(
+            without_secrets(&words, &known),
+            "held at /srv/x by <secret> and <secret>, twice <secret>",
+            "{words}"
+        );
+    }
+}
+
 #[test]
 fn the_secrets_of_a_place_are_held_until_its_starts_end() {
     let live = LiveSecrets::default();

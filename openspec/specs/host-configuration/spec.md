@@ -160,6 +160,11 @@ its log as it starts. None SHALL give a value that could be a secret
 - **WHEN** a value shaped as a credential, or one of a program's own settings, stands where the local layer's fault lies
 - **THEN** neither form gives it, the words giving `<set>` in its place
 
+#### Scenario: A value that holds another
+
+- **WHEN** the unit test `words_give_no_part_of_a_value_that_holds_another` gives two such values, one the start of the other, in each order
+- **THEN** the words give `<set>` in place of each and no part of either
+
 ### Requirement: A stream's view, terminal app and title are the managed layer's
 
 A stream's `view`, `terminal_app` and `title`, and every key of

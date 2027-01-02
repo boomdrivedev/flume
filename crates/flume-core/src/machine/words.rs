@@ -74,10 +74,10 @@ pub fn holds_secret(words: &str, known: &Known) -> bool {
 }
 
 /// Where `words` first hold one of `known`'s secrets, or a value shaped as a
-/// credential: for one of a shape, the words around it that weir cleans as
-/// one, less what weir keeps of them.
+/// credential, whichever stands first: for one of a shape, the words around
+/// it that weir cleans as one, less what weir keeps of them.
 pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
-    named_secret(words, known).or_else(|| shaped_secret(words, &shaped_as_secret))
+    first_secret(words, known, &shaped_as_secret)
 }
 
 /// Where the words of a person first hold a sure secret ([`sure_secret`]), and
@@ -85,7 +85,16 @@ pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
 /// is never refused for a likeness.
 pub(crate) fn sure_secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
     let sure = |words: &str| sure_secret(words, &Known::default());
-    named_secret(words, known).or_else(|| shaped_secret(words, &sure))
+    first_secret(words, known, &sure)
+}
+
+/// Where `words` first hold one of `known`'s secrets or a value that `is` one
+/// of a credential; the known one where both start there.
+fn first_secret(words: &str, known: &Known, is: &dyn Fn(&str) -> bool) -> Option<(usize, usize)> {
+    [named_secret(words, known), shaped_secret(words, is)]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(start, _)| *start)
 }
 
 /// The JSON Pointer of the first text within `value`, itself at `at`, that is
@@ -126,18 +135,11 @@ pub fn unsayable(set: &QuestionSet, known: &Known) -> Option<String> {
     ))
 }
 
-/// `words` with each secret that [`secret_in`] finds replaced, and all else
-/// as it was said, each path among it: for this computer's own log and
-/// status, never for an event, which holds [`clean`]'s.
+/// `words` that no member signed with each secret hidden, as [`hiding`] hides
+/// them, and all else as it was said, each path among it: for this computer's
+/// own log and status, never for an event, which holds [`clean`]'s.
 pub(crate) fn without_secrets(words: &str, known: &Known) -> String {
-    let (mut shown, mut rest) = (String::new(), words);
-    while let Some((start, end)) = secret_in(rest, known).filter(|(start, end)| start < end) {
-        shown.push_str(&rest[..start]);
-        shown.push_str(SECRET);
-        rest = &rest[end..];
-    }
-    shown.push_str(rest);
-    shown
+    hiding(words, known, &[]).words
 }
 
 /// Words as a reader is shown them, and whether a secret was hidden in them.
@@ -236,12 +238,15 @@ pub(crate) fn hiding(words: &str, known: &Known, signed: &[(usize, usize)]) -> S
     shown
 }
 
+/// Where `words` first hold one of `known`'s secrets, the longest of those
+/// that start there.
 fn named_secret(words: &str, known: &Known) -> Option<(usize, usize)> {
     known
         .secrets
         .iter()
         .filter(|secret| !secret.is_empty())
-        .find_map(|secret| Some((words.find(secret.as_str())?, secret.len())))
+        .filter_map(|secret| Some((words.find(secret.as_str())?, secret.len())))
+        .min_by_key(|(at, length)| (*at, std::cmp::Reverse(*length)))
         .map(|(at, length)| (at, at + length))
 }
 

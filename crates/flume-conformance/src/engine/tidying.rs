@@ -522,9 +522,12 @@ fn a_branch_that_git_does_not_delete(_: &()) -> Outcome {
     let held_by =
         |at: &str| format!("error: cannot delete branch 'fix/one' used by worktree at '{at}'");
     let stays = |at: &str| format!("the branch fix/one stays: {}", held_by(at));
+    let held = world.held(&id).ok_or("the place is not held")?;
+    let start = held.stages.iter().find_map(|stage| stage.start.as_ref());
+    let secret = start.ok_or("no start")?.secret.0.clone();
     world
         .place
-        .refuse_branches(Some(&format!("{} {token}", held_by("/elsewhere"))));
+        .refuse_branches(Some(&format!("{} {token} {secret}", held_by("/elsewhere"))));
     deliver_fix(&world, &id);
     let said = || -> Vec<String> {
         let lines = world.host.logged.calls().into_iter();
@@ -534,7 +537,7 @@ fn a_branch_that_git_does_not_delete(_: &()) -> Outcome {
         Phase::Gone { stopped, .. } => Ok(stopped),
         other => Err(format!("the place's phase: {other:?}")),
     };
-    let first = format!("{} <secret>", stays("/elsewhere"));
+    let first = format!("{} <secret> <secret>", stays("/elsewhere"));
     for _ in 0..3 {
         world.settle(&id);
         ensure_eq!(stopped()?, Some(first.clone()), "why, in status");
@@ -547,9 +550,12 @@ fn a_branch_that_git_does_not_delete(_: &()) -> Outcome {
     ensure!(world.place.log.count("remove_branch") > 1, "no second try");
     ensure!(!world.place.exists(&id.0), "the worktree stands");
 
-    world.place.refuse_branches(Some(&held_by("/another")));
+    world
+        .place
+        .refuse_branches(Some(&format!("{} {secret} {token}", held_by("/another"))));
     world.settle(&id);
-    ensure_eq!(stopped()?, Some(stays("/another")), "the new cause");
+    let second = format!("{} <secret> <secret>", stays("/another"));
+    ensure_eq!(stopped()?, Some(second), "the new cause");
     ensure_eq!(said().len(), 2, "the lines once the cause changed");
 
     world.place.refuse_branches(None);
